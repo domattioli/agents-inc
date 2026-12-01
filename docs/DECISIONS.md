@@ -1007,7 +1007,7 @@ Status: accepted, ruled by the operator on 2026-11-23 before spike S2 ran. Phase
 
 The different-vendor review was done once by sol on 2026-11-23 (needs-fixes, then fixed). A second review of the final text is not required unless the text changes materially.
 
-## D92 — Scout requests from a DelegateAgent delegate (2026-12-01, status: accepted by the operator 2026-12-01 in principle; text pending cross-vendor review; spec 046 slice 1)
+## D92 — Scout requests from a DelegateAgent delegate (2026-12-01, status: accepted by operator ruling 2026-12-01; spec 046 slice 1)
 
 A Codex delegate inside DelegateAgent gets Grunt scout work done on the same terms as a native Anthropic subagent. Native case today: a Claude subagent may start a nested subagent with the Agent tool (DELEGATION-MODEL, Agent-tool subagents nest; chain Opus to Sonnet to Haiku verified). That is a harness capability; whether a given call is permitted follows D89 (host policy, agent gate) and D59 (a governed Lead never uses the Agent tool). Where it is permitted, the host permission flow approves or denies each call, the supervisor sees the nested agent and its transcript under the session `subagents/` directory, and `host_ledger` records the Agent call from its PostToolUse payload when the agents-inc hooks are wired. Rung limits come from D46.3: a Workhorse sub-delegates only to the Grunt rung, from an enumerated allowlist, within the mandate's depth cap; a Grunt never sub-delegates.
 
@@ -1021,6 +1021,8 @@ A DelegateAgent delegate runs Codex read-only with no shell network (Codex MCP s
 The DelegateAgent read-only sandbox is the Codex shell flag; Codex MCP servers configured by the operator remain a separate access path and are not changed by this entry.
 
 Out of this slice: network rules, read paths outside cwd and write access for DelegateAgent delegates (later 046 slices). A Grunt's own write authority is unchanged by this entry.
+
+The different-vendor review (D46) was done by sol through DelegateAgent on 2026-12-01: needs-fixes in rounds 1 to 4, each fixed; round 5 approve-with-nits. Open nit: an unsupported client protocol version falls back to 2024-11-05, not the newest supported version, so such a client gets no scout count.
 
 ## D94 — Install-time default for free-provider guest authorization (2026-12-01, status: accepted by operator ruling 2026-12-01, amends D76 conditions (1) and (2) and the AGENTS.md confidential-inputs rule; spec 051, issue #194)
 
