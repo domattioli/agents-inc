@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import {
   agentMeta, agentName, shortModel, agentRows, color, compose, describe, EMPTY, isFreeRun, KEEP_RUNS, newState, normalizeView, parse, resetState,
-  runState, slotsFor, stampOf, startFreeRun, treeRuns,
+  runState, slotsFor, stampOf, MODELS, treeRuns,
 } from './tree'
 import type { TreeRow } from './tree'
 
@@ -10,7 +10,7 @@ const run = (id: string, state: string, meta = 'luna · dispatch'): TreeRow => (
 
 test('tree: agentMeta names the provider of an agents-inc type and never shows a raw type prefix', () => {
   expect(agentMeta('agents-inc:luna')).toBe('OpenAI')
-  expect(agentMeta('agents-inc:codestral')).toBe('')
+  expect(agentMeta('agents-inc:codestral')).toBe('Mistral')
   expect(agentMeta('Explore')).toBe('Claude')
   expect(agentMeta('general-purpose')).toBe('Claude')
   expect(agentMeta('general-purpose', 'sonnet')).toBe('Claude')
@@ -72,26 +72,11 @@ test('tree: stampOf turns an ISO time into a run dir stamp', () => {
   expect(stampOf('nope')).toBe('')
 })
 
-test('tree: startFreeRun writes run.json kind free, output rows and a run.end row', async () => {
-  const wrote: Record<string, string> = {}
-  const f = await startFreeRun(async (p, t) => void (wrote[p] = t), 'gemini', 'task', '/w/task.txt')
-  await f.out('one\ntwo\npart')
-  await f.end(0)
-  const rj = Object.keys(wrote).find(k => k.endsWith('/run.json'))!
-  expect(JSON.parse(wrote[rj]!).kind).toBe('free')
-  const ev = wrote[rj.replace('run.json', 'events.jsonl')]!
-  expect(ev).toContain('two')
-  expect(ev).toContain('part')
-  expect(ev).toContain('"run.end"')
-})
-
-test('tree: a free run that exits 4 ends unverified, not red', async () => {
-  const wrote: Record<string, string> = {}
-  const f = await startFreeRun(async (p, t) => void (wrote[p] = t), 'gemini', 'task', '/w/task.txt')
-  await f.end(4)
-  const ev = wrote[Object.keys(wrote).find(k => k.endsWith('/events.jsonl'))!]!
-  expect(ev).toContain('"outcome":"unverified"')
-  expect(color(runState([{ event: { type: 'run.end', outcome: 'unverified' } }]))).toBe('cyan')
+test('tree: each model has a native type or a supported dispatch model', () => {
+  for (const name of ['gemini-flash', 'codestral', 'nemotron-ultra']) {
+    expect(MODELS.find(m => m.value === name)?.native?.subagentType.startsWith('agents-inc:')).toBe(true)
+  }
+  for (const m of MODELS) expect(Boolean(m.native) || ['terra', 'sol', 'astra'].includes(m.value)).toBe(true)
 })
 
 test('tree: agentRows nests children under the parent and lists one row per agent id', () => {
@@ -120,11 +105,11 @@ test('tree: treeRuns keeps running runs, drops finished runs from before the ses
 test('tree: compose puts the job rows first and numbers every row', () => {
   const s = newState()
   s.base = [run('r1', 'done')]
-  s.jobs.set('5', { stamp: '5', kind: 'free', model: 'gemini', task: ' do  it ', sig: 's', state: 'starting', note: '', dir: 'd', slots: '', before: new Set() })
+  s.jobs.set('5', { stamp: '5', kind: 'native', model: 'gemini-flash', task: ' do  it ', sig: 's', state: 'starting', note: '', dir: 'd', slots: '', before: new Set() })
   const rows = compose(s)
   expect(rows.map(r => [r.n, r.kind])).toEqual([[1, 'job'], [2, 'run']])
   expect(rows[0]!.label).toBe('do it')
-  expect(rows[0]!.meta).toBe('gemini · agent.sh')
+  expect(rows[0]!.meta).toBe('gemini-flash · native')
 })
 
 test('tree: resetState empties every map and set of the pane state and sets the cwd', () => {

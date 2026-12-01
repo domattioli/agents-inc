@@ -13,6 +13,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import native_names
@@ -43,6 +44,7 @@ DEFAULT_OFF = frozenset({"sol", "terra", "astra"})
 NATIVE_MODELS: dict[str, dict] = {**{n: {"provider": "codex", "slug": None} for n in CODEX_NICKS}, **_free_nicknames()}
 ALLOW_FILE = "native-allow.json"
 PROBE_FILE = "native-probes.json"
+DAILY_FILE = "native-daily-limit.json"
 PROBE_TTL_S = 7 * 86400
 SENDS = ("the whole conversation on every step: the task, the system prompt, the tool catalog and every tool result, "
          "including the contents of files the agent reads")
@@ -99,6 +101,22 @@ def _write_json(path: Path, data: dict) -> None:
     with os.fdopen(fd, "w", encoding="utf-8") as fh: fh.write(json.dumps(data, indent=1) + "\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
+
+
+def record_daily_limit(paths: InstallPaths, provider: str, reset_epoch: float, now: float) -> None:
+    data = _read_json(paths.state / DAILY_FILE)
+    data[provider] = {"reset_epoch": reset_epoch, "at_epoch": now}
+    _write_json(paths.state / DAILY_FILE, data)
+
+
+def daily_limit(paths: InstallPaths, provider: str, now: float | None = None) -> float | None:
+    record = _read_json(paths.state / DAILY_FILE).get(provider)
+    reset = record.get("reset_epoch") if isinstance(record, dict) else None
+    return reset if isinstance(reset, (int, float)) and reset > (time.time() if now is None else now) else None
+
+
+def _utc_iso(epoch: float) -> str:
+    return datetime.fromtimestamp(epoch, timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _real(p: str | Path) -> str: return os.path.realpath(os.path.expanduser(str(p)))
@@ -220,7 +238,9 @@ def status_one(paths: InstallPaths, nick: str, cwd: str = ".") -> dict:
     elif not has_key: reason = f"no {entry['provider']} key (WB_NATIVE_KEY_MISSING; checked {', '.join(native_http.key_places(entry['provider']))})"
     elif probe == "fail": reason = f"chat only, no tools ({probe_reason})"
     elif probe != "pass": reason = probe_reason
-    elif authorized: reason = "ready"
+    elif authorized:
+        reset = daily_limit(paths, entry["provider"])
+        reason = f"free daily limit spent; resets {_utc_iso(reset)}" if reset is not None else "ready"
     else: reason = f"needs workspace allow: operator runs `agents-inc native allow {entry['provider']} --workspace {_canon(cwd)}`"
     return {"nickname": nick, "provider": entry["provider"], "slug": entry["slug"], "kind": "stateless",
             "offered": switch == "on" and has_key and (probe == "pass" or chat_only), "reason": reason,
@@ -353,6 +373,11 @@ def _step(paths, nick, cwd, prompt, timeout, out, err, env, seen: dict) -> int:
     if authorization(paths, provider, cwd) is None:
         err.write(f"agents-inc native step: {NEEDS_AUTH}: {json.dumps(needs_authorization(nick, provider, cwd))}\n")
         return native_http.EXIT_NOT_OFFERED
+    if provider == "openrouter":
+        reset = daily_limit(paths, provider)
+        if reset is not None:
+            err.write(f"agents-inc native step: openrouter free daily limit spent: hit a usage or rate limit; resets {_utc_iso(reset)} (X-RateLimit-Reset); nothing was sent\n")
+            return native_http.EXIT_QUOTA
     key = native_http.read_key(paths.home, provider)
     try:
         if len(prompt) > entry["max_input_chars"]:
@@ -370,6 +395,11 @@ def _step(paths, nick, cwd, prompt, timeout, out, err, env, seen: dict) -> int:
                                       timeout=timeout or STEP_TIMEOUT_S, env=env, stats=stats, on_retry=on_retry, **policy)
         if stats.get("retries"): err.write(f"agents-inc native step: {nick} succeeded after {stats['retries']} retries\n")
     except native_http.StepError as exc:
+        if provider == "openrouter" and exc.code == native_http.EXIT_QUOTA and getattr(exc, "exhausted", False):
+            now = time.time()
+            wait = native_http.header_wait(exc.headers, now)
+            reset = now + wait if wait is not None else (int(now // 86400) + 1) * 86400
+            record_daily_limit(paths, provider, reset, now)
         err.write(f"agents-inc native step: {native_http.scrub(exc.text, key)}\n")
         return exc.code
     native_http.progress(err, "usage", usage)
