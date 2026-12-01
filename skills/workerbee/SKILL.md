@@ -711,7 +711,7 @@ Load `references/cli-and-interop.md` when you need launcher command syntax or ho
 | A gate is ambiguous | Treat as RED. Never rationalize a marginal gate into a pass |
 | A price cannot be established | Leave it absent. Never write `0.0` to make a total look complete |
 | A permission classifier blocks a dispatch | Report it. Never rephrase to slip past |
-| Dispatch exits 69 with `detail=caller-sandboxed` | Add `"agents-inc *"` to `sandbox.excludedCommands` and rerun as one plain command (no env prefix, `cd` or `&&`). Not `dangerouslyDisableSandbox` (auto mode refuses it) and not `AGENTS_INC_ALLOW_SANDBOXED=1` for Codex (nested sandbox, rc 71). Never retry unchanged (D65, D66) |
+| Dispatch exits 69 with `detail=caller-sandboxed` | Ask the operator to add `{"sandbox": {"excludedCommands": ["agents-inc *"]}}` to `<project>/.claude/settings.local.json` or the user-wide Claude Code settings file, then rerun `agents-inc dispatch` as one plain command: no `cd`, `&&`, `;`, pipe, redirect, heredoc, `$(...)` or env prefix. The session never disables the sandbox (`dangerouslyDisableSandbox`) and never edits settings files itself; hand the setting to the operator. |
 | Operator changes the premise mid-flight | Kill the running delegate before it reports against the old one |
 | Delegate needs to commit under `workspace-write` | Expect `Operation not permitted`. Land the commit yourself |
 | Non-Claude vendor chosen with no Step 0.5 gate line stated | Non-compliant dispatch. Do not send it |

@@ -40,7 +40,7 @@ You can skip this section. Claude alone is enough.
 2. Repeat with `mistral` and `openrouter` if you want them.
 3. Keys are saved to `~/.config/workerbees/.env` with mode `0600`. The agent never sees the raw key.
 
-A skipped key only removes that provider from the pool. Optional providers get only small `extract` and `summarize` jobs.
+A skipped key only removes that provider from the pool. Through dispatch, optional providers get small `extract`, `summarize` and `classify` jobs. As native agent types they can do general work in a workspace you authorize.
 
 Never type a key into a command or paste it into a chat with a model. If a real key ends up in a chat, replace it.
 

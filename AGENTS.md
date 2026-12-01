@@ -58,8 +58,8 @@ Help the operator complete authorized work. Weigh harm from action and needless 
 Use an available native subagent when the session permits delegation and offers the requested model. In Codex, reserve agents-inc dispatch for authorized Claude integration tests and use Haiku for live Claude tests. If a delegate is unavailable, continue independent work and report any unmet review requirement.
 
 - Incremental spend is capped at $0 per task. Pause and report quota exhaustion. Do not add a paid API fallback.
-- Governed dispatch requires Claude. Optional providers may handle only allowed Grunt work in that route. Current optional-provider routing is limited to `extract` and `summarize` tasks.
-- Confidential inputs may reach optional providers only after explicit per-workspace authorization.
+- Governed dispatch requires Claude. Optional providers may handle only allowed Grunt work in that route. Governed dispatch routes optional providers to `extract`, `summarize` and `classify` tasks (D75); the native route allows general work in an authorized workspace (D76).
+- Confidential inputs may reach optional providers only after explicit per-workspace authorization. An install-time `all` choice authorizes ordinary work in every workspace but never confidential inputs: under `all`, keep confidential data out of guest agent runs unless the workspace has an explicit grant, and mark a confidential workspace with `native deny` until it has one (D94).
 - A worker never accepts its own output. Use deterministic verification, then a reviewer; the reviewer comes from a different vendor for canon edits and irreversible changes, and may share the vendor for routine code (D46). Record the result in the ledger.
 - `WORKERBEES_GOVERNANCE` defaults to `off`. Do not describe the governed path as enabled by default.
 - Optional provider keys go through the hidden local prompt. Never put a key in a command argument or model prompt. The non-coder key store is `~/.config/workerbees/.env` with mode `0600`; operator storage rules are in `docs/DECISIONS.md`.
