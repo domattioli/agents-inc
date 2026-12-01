@@ -353,6 +353,19 @@ export function pickReply(messages: readonly string[], stdout: string, allowed?:
   return parseReply(stdout, allowed)
 }
 
+export function replyShape(text: string): string {
+  const trimmed = text.trimStart()
+  const start = trimmed.startsWith('{') ? '{' : trimmed.startsWith('[') ? '[' : trimmed.startsWith('```') ? 'code fence' : 'other text'
+  let keys: string[] | null = null
+  try {
+    const value: unknown = JSON.parse(trimmed)
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) keys = Object.keys(value)
+  } catch { /* The shape records only whether parsing succeeded. */ }
+  const safe = keys?.filter(k => /^[A-Za-z_]{1,24}$/.test(k)).sort() ?? []
+  const shown = safe.slice(0, 8)
+  return `length=${text.length}; empty=${text.length === 0}; starts=${start}; object=${keys !== null}${keys === null ? '' : `; keys=${shown.join(',')}; other_keys=${keys.length - shown.length}`}`
+}
+
 export function parseReply(stdout: string, allowed?: ReadonlySet<string>): Reply | string {
   for (let start = stdout.indexOf('{'); start >= 0; start = stdout.indexOf('{', start + 1)) {
     let depth = 0
@@ -895,6 +908,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
           }
           chunk = stream.next()
           if (n.done) {
+            lastRaw = stdout
             lastOut = stdout.slice(0, RESULT_CAP)
             if (pending) take(pending)
             for (const text of lines.splice(0)) yield { kind: 'thinking', index: 0, text }
@@ -947,6 +961,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     // it with the reply it answers (spec 038 R3). A thread adapter sends the follow-up text alone.
     const stateless = adapter.kind === 'stateless'
     let lastOut = ''
+    let lastRaw = ''
     const more = (text: string) => (stateless ? `${full()}\nYour previous reply:\n${lastOut || '(empty)'}\n${text}` : text)
 
     const st = S.agents.get(id) ?? newAgentState(adapter, S)
@@ -1061,7 +1076,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     st.threadTotal = S.threadTotals.get(threadPath(S, id, st.n)) ?? st.threadTotal
     $.ui.log(`${S.log} step ${e.index} of ${id} took ${ms} ms, prompt ${chars} chars, ${resumed ? 'resumed' : 'fresh'} thread, system ${system.length} catalog ${catalog(offeredTools, types, hand).length} conversation ${render(sentMessages).length} chars, ${names.length} tools, handback ${hand ? 'on' : 'off'}, messages ${messages.length} sent ${sentBefore}, codex_tools ${acc.tools.length ? acc.tools.join(' ') : 'none'}, usage ${acc.usage ? `in ${acc.usage.input_tokens} cached ${acc.usage.cached_input_tokens} out ${acc.usage.output_tokens}` : 'none'}, sys-fp ${fp} len ${sysText.length} changed ${fpFlag} sent ${resumed ? 'no' : 'yes'}`, { to: 'debug' })
     const tokens = acc.usage
-    const failure = run.failed ? (run.fail ?? `${S.agent} failed: run failed`) : typeof reply === 'string' ? `${S.agent} failed: unparsable reply` : null
+    const failure = run.failed ? (run.fail ?? `${S.agent} failed: run failed`) : typeof reply === 'string' ? (adapter.kind === 'stateless' ? `${S.agent} failed: unparsable reply (${reply}; shape: ${replyShape(lastRaw)})` : `${S.agent} failed: unparsable reply`) : null
     const before = S.ran.get(id)?.usage ?? ZERO
     S.ran.set(id, {
       outcome: wasAborted ? 'aborted' : failure === null ? 'done' : failure.startsWith(S.quota) ? 'quota-paused' : 'failed',
