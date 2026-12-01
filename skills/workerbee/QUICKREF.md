@@ -24,7 +24,7 @@
 
 | rung | Anthropic | Codex | use |
 |---|---|---|---|
-| executive | fable | astra | judgment only: operator dialogue, decisions, briefs, verification, final acceptance; delegates all writing |
+| executive | fable | astra | judgment only: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance; delegates all writing |
 | orchestrator | opus | sol | briefs that need design or scope judgment, review, gates |
 | workhorse | sonnet | terra | default for anything that writes: code, docs, git and PR mechanics |
 | grunt | haiku | luna | scouts, summaries, triage and task-authorized edits |
@@ -76,7 +76,7 @@ MUST lines that are easy to drop:
 
 - Caveman absent or unreadable: the prompt says `caveman NOT installed -> checked by hand`; an unreadable skill file gets `caveman unreadable -> checked by hand` and is not a block.
 - Sub-delegation follows D46 ruling 3. A Lead on the Executive or Orchestrator rung may sub-delegate to any lower rung, only via `agents-inc dispatch`; never the Agent tool (D59). A Workhorse delegate sub-delegates only to the Grunt rung, with an enumerated allowlist. A Grunt never sub-delegates. The delegate echoes `SUB-DELEGATE MODEL: <slug> -- allowlist match: yes` before any nested call.
-- `LESSON-CANDIDATE` relays one level up the chain, never skipping. A scout check for duplicates and contradictions runs before it reaches the Executive. Only the Executive presents it to the operator.
+- `LESSON-CANDIDATE` relays one level up the chain, never skipping. A scout check for duplicates and contradictions runs before it reaches the CoS. Only the CoS presents it to the operator (D83 item 12).
 - Dispatch work that touches an agents-inc issue: fetch SKILL.md Step 11 first.
 - `poll.sh` reports state, never content. Do not pipe a delegate's log into context.
 
@@ -93,7 +93,7 @@ Bulk findings travel by file path; the hand-back carries counts only. See specki
 - GREEN with no supervisor harness output: treat as RED.
 - Ambiguous gate: treat as RED.
 - Permission classifier blocks a dispatch: report it, do not rephrase around it.
-- Sandboxed Claude Code session: Ask the operator to add `{"sandbox": {"excludedCommands": ["agents-inc *"]}}` to `<project>/.claude/settings.local.json` or the user-wide Claude Code settings file, then rerun `agents-inc dispatch` as one plain command: no `cd`, `&&`, `;`, pipe, redirect, heredoc, `$(...)` or env prefix. The session never disables the sandbox (`dangerouslyDisableSandbox`) and never edits settings files itself; hand the setting to the operator.
+- Sandboxed Claude Code session: Ask the operator to add `{"sandbox": {"excludedCommands": ["agents-inc dispatch *"]}}` to `<project>/.claude/settings.local.json` or the user-wide Claude Code settings file, then rerun `agents-inc dispatch` as one plain command: no `cd`, `&&`, `;`, pipe, redirect, heredoc, `$(...)` or env prefix. The session never disables the sandbox (`dangerouslyDisableSandbox`) and never edits settings files itself; hand the setting to the operator.
 - Dispatch exits 69 with `detail=caller-sandboxed` or `caller-sandboxed-codex`: apply the route in the bullet above. Never retry unchanged (D65, D66).
 - For a required approval, use the host's approval flow. Proceed when granted. On denial, report the blocked step and continue independent work.
 - Workers inherit operator hooks. A hook that needs host state must check `AGENTS_INC_WORKER` and write only under `$TMPDIR`; agents-inc does not change operator hooks.

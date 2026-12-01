@@ -42,7 +42,7 @@ Small composable interfaces; provider-agnostic; declarative versioned config; de
 Smallest complete vertical slice first: registry → graph edge → policy decision → typed message → dispatcher → one supervisor → one worker → one denied request → one successful request → audit/tracing for both. Then expand only where it fits.
 
 ## Operator constraints for THIS repo (added by CTO)
-*(Cross-reference, 2026-09-06: this section instantiates constitution P2 / `AGENTS.md` labor rules under budget modality — it is a runtime-cost filter over the ladder rungs, not a competing rule. See `DomI/specs/consumers/agents_Inc/memory/constitution.md` P2 and root `AGENTS.md` "Project rules".)*
+*(Cross-reference, 2026-09-06: this section applies the `AGENTS.md` labor rules (the rung ladder, D27 and D78) under budget modality. It is a runtime-cost filter over the ladder rungs, not a competing rule. See root `AGENTS.md` "Project rules".)*
 - Prompt policy
   - **Agent prompts**
     - Use caveman ultra for every agent prompt.

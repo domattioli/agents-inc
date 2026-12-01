@@ -5,7 +5,7 @@ version: 2.0.0
 
 # Delegation model
 
-Machine-facing. Caveman ultra. Canonical figure for P2 (labor ladder) + speckit pipeline phase ownership. Terms per `CONTEXT.md`; rulings D43 (CoS), D46 (Lead, chain), D48 (fan-out), D51 (broker), D54 (questions). Cross-referenced from `AGENTS.md` and `DomI/specs/consumers/agents_Inc/memory/constitution.md` P2 — not restated there (P0).
+Machine-facing. Caveman ultra. Canonical figure for the labor ladder (D27, D78) + speckit pipeline phase ownership. Terms per `CONTEXT.md`; rulings D43 (CoS), D46 (Lead, chain), D48 (fan-out), D51 (broker), D54 (questions). Cross-referenced from `AGENTS.md`; not restated there.
 
 Example request used throughout: "add input validation to the export endpoint. opus, haiku."
 
