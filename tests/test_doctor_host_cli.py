@@ -68,6 +68,7 @@ class ReviewFindingsTest(unittest.TestCase):
                          ["PIN_NOT_IN_CATALOG astra:", "PIN_NOT_IN_CATALOG sol:"])
 
 
+@unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
 class CheckInstallHostCliTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

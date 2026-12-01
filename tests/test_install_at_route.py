@@ -212,6 +212,7 @@ REAL_HOOK = Path(__file__).resolve().parents[1] / "skills/codex-bridge/scripts/a
 
 
 @unittest.skipUnless(shutil.which("jq"), "at_route.sh needs jq")
+@unittest.skipIf(os.name == "nt", "requires bash wrapper")
 class AtRouteCodexRouteTest(unittest.TestCase):
     """D54: Codex aliases go through `agents-inc run --model <alias> --no-tools`, prompt on stdin; no bridge."""
 

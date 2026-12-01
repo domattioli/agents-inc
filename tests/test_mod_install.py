@@ -30,6 +30,7 @@ def _rmtree(path):
     shutil.rmtree(path, onerror=lambda func, p, _: (os.chmod(p, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC), func(p)))
 
 
+@unittest.skipIf(os.name == "nt", "requires a Unix shell executable fixture")
 class ModInstallTest(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp()).resolve()

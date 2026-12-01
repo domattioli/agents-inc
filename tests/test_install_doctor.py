@@ -210,6 +210,11 @@ class SandboxExclusionTest(DoctorWarningsTest):
         self.assertNotIn("WB_SANDBOX_API_DOMAIN_MISSING", check_install(self.paths, models=self.models, **HOST).warnings)
 
 
+def _remove_readonly(func, path, exc_info):
+    os.chmod(path, 0o700)
+    func(path)
+
+
 class GitSourceStaleTest(unittest.TestCase):
     """#174: after a clean git install only a commit that changes a bundle path is stale; work in progress is not."""
     def git(self, *argv, cwd=None):
@@ -311,7 +316,7 @@ class GitSourceStaleTest(unittest.TestCase):
 
     def test_non_git_source_keeps_base_behaviour(self):
         import shutil
-        shutil.rmtree(self.source / ".git")
+        shutil.rmtree(self.source / ".git", onerror=_remove_readonly if os.name == "nt" else None)
         out = self.install()
         self.assertIsNone(self.record()); self.assertNotIn("--source", out)
         self.assertIsNone(self.stale())
@@ -419,7 +424,7 @@ class GitSourceStaleTest(unittest.TestCase):
     def test_git_removed_inside_parent_repo_uses_digest_compare(self):
         import shutil
         self.install()
-        shutil.rmtree(self.source / ".git")
+        shutil.rmtree(self.source / ".git", onerror=_remove_readonly if os.name == "nt" else None)
         self.git("init", "-q", cwd=self.raw)
         for key, value in (("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")):
             self.git("config", key, value, cwd=self.raw)

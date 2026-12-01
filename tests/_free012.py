@@ -101,6 +101,8 @@ class Capsys:
 def hermetic(monkeypatch, tmp_path):
     """Set HOME to tmp_path, block all network calls via urllib.request.urlopen."""
     monkeypatch.setenv("HOME", str(tmp_path))
+    if os.name == "nt":
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
 
     def raise_on_urlopen(*args, **kwargs):
         raise RuntimeError("Network call attempted in hermetic test: urllib.request.urlopen called")

@@ -32,7 +32,7 @@ class NativeCli(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"; self.home.mkdir()
         self.ws = Path(self.tmp.name) / "ws"; self.ws.mkdir()
         self.paths = InstallPaths.for_home(self.home)
-        env = mock.patch.dict(os.environ, {"HOME": str(self.home)}); env.start(); self.addCleanup(env.stop)
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home), **({"USERPROFILE": str(self.home)} if os.name == "nt" else {})}); env.start(); self.addCleanup(env.stop)
         os.environ.pop("AGENTS_INC_MODEL_MAP", None)
 
     def key(self):
@@ -98,6 +98,7 @@ class NativeCli(unittest.TestCase):
         run(["native", "on", "gemini-flash"])
         self.assertTrue(self.status()["offered"])
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_first_start_asks_second_does_not(self):
         self.key(); self.probe()
         scratch = Path(self.tmp.name) / "scratchpad"

@@ -119,6 +119,7 @@ class _FakeHome(unittest.TestCase):
         self.assertLess(abs(age.total_seconds()), 120)
 
 
+@unittest.skipIf(os.name == "nt", "requires bash wrappers")
 class RouteReportTest(_FakeHome):
     # FR-001, SC-001
     def test_ok_report_clears_old_error_and_sets_last_checked(self):
@@ -147,6 +148,7 @@ class RouteReportTest(_FakeHome):
         self.assertFresh(self.read()["openrouter"]["last_checked"])
 
 
+@unittest.skipIf(os.name == "nt", "requires bash wrappers")
 class RouteStatusTest(_FakeHome):
     def _rows(self):
         proc = self.run_script(ROUTE, "status")
@@ -179,6 +181,7 @@ class RouteStatusTest(_FakeHome):
         self.assertEqual(proc.stdout.strip(), "gemini-flash")
 
 
+@unittest.skipIf(os.name == "nt", "requires bash wrappers")
 class WrapperRefreshTest(_FakeHome):
     """FR-003a: a standalone wrapper call refreshes the backend entry."""
 

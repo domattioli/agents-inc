@@ -33,6 +33,7 @@ sys.exit(int(os.environ.get("FAKE_RC", "0")))
 """
 
 
+@unittest.skipIf(os.name == "nt", "requires Unix executable fixtures and process groups")
 class RunThreadTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -197,6 +198,7 @@ class RuiReplayTest(unittest.TestCase):
         self.assertEqual(self.tools_lines, [])
 
 
+@unittest.skipIf(os.name == "nt", "requires Unix executable fixtures and process groups")
 class BurnWatchTest(unittest.TestCase):
     """A host-tools run that loops on request_user_input is stopped at a cap (2026-11-11: 20 calls, 380k tokens)."""
 
