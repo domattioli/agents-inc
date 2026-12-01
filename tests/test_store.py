@@ -16,6 +16,7 @@ class TestStoreBasics(unittest.TestCase):
     def tearDown(self) -> None:
         """Close store."""
         self.store.close()
+        self.conn.close()
 
     def test_store_init_with_connection(self) -> None:
         """Store init via sqlite3.Connection works."""
@@ -81,6 +82,7 @@ class TestStoreRouteFreeze(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_route_same_model_returns_same_id(self) -> None:
         """ensure_route with same (provider,route_name,model) returns same route_id."""
@@ -136,6 +138,7 @@ class TestStoreForeignKeyEnforcement(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_insert_node_missing_request_fk_raises(self) -> None:
         """Inserting node with non-existent request_id raises IntegrityError."""
@@ -185,6 +188,7 @@ class TestStoreFactTableUniquenessDuplicate(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_duplicate_run_raises(self) -> None:
         """Duplicate run PK raises IntegrityError."""
@@ -253,6 +257,7 @@ class TestStoreNoStoredDerivedColumns(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def _get_columns(self, table_name: str) -> list[str]:
         """Get all column names from table."""
@@ -307,6 +312,7 @@ class TestStoreAppendEvent(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_append_event_allocates_seq_0(self) -> None:
         """First append_event for node allocates seq=0."""
@@ -361,6 +367,7 @@ class TestStoreUsageViewAccess(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_usage_from_append_event_in_node_usage_view(self) -> None:
         """Usage row written via append_event is reachable via node_usage view."""
@@ -415,6 +422,7 @@ class TestStoreComplexScenarios(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_full_dispatch_scenario(self) -> None:
         """Full dispatch flow: run→family→request→node→events."""
@@ -471,6 +479,7 @@ class TestStoreRouteIdempotentRevert(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_route_revert_returns_same_route_id(self) -> None:
         """ensure_route: haiku -> sonnet -> haiku returns same route_id for haiku (rev0)."""
@@ -516,6 +525,7 @@ class TestStoreAppendEventAtomicity(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_append_event_usage_violation_rolls_back(self) -> None:
         """append_event with usage violation raises IntegrityError and rolls back both event and usage."""
@@ -553,6 +563,7 @@ class TestStoreGovernanceDocumentVersions(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.store.close()
+        self.conn.close()
 
     def test_governance_document_version_strings_round_trip(self) -> None:
         """ensure_governance_document stores and retrieves governance_version and policy_version."""

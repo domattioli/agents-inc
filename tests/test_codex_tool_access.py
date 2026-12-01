@@ -205,6 +205,7 @@ class RungArgvTest(unittest.TestCase):
         self.assertFalse(any("TMPDIR" in a for a in _argv("sol", tools=True)))
 
 
+@unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
 class ProfileTest(unittest.TestCase):
     def test_deny_list_and_grants(self):
         prof = permission_profile(Path("/w"), False, home=Path("/h"))
@@ -697,6 +698,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@unittest.skipIf(os.name == "nt", "Codex skill TOML and symlinks require POSIX paths")
 class DeniedSkillArgsTest(unittest.TestCase):
     def test_skills_linked_into_local_are_disabled(self):
         import tempfile
@@ -723,6 +725,7 @@ class LeadBuilderContainmentTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "outside cwd"):
                 runtime.build_codex_argv(Path("/bin/codex"), "terra", "low", cwd, {runtime.MODEL_ALIASES["terra"]: ["low"]}, tools=True, write=True, lead_dir=lead)
 
+    @unittest.skipIf(os.name == "nt", "Codex skill TOML and symlinks require POSIX paths")
     def test_nested_skill_into_local_is_disabled(self):
         import tempfile
         from agents_inc.install import runtime
@@ -734,6 +737,7 @@ class LeadBuilderContainmentTest(unittest.TestCase):
             self.assertIn("bundle/skills/foo/SKILL.md", runtime._denied_skill_args(home)[1])
 
 
+@unittest.skipIf(os.name == "nt", "Codex skill TOML and symlinks require POSIX paths")
 class SkillLoopTest(unittest.TestCase):
     def test_symlink_loop_is_walked_once(self):
         import tempfile

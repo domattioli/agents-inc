@@ -375,7 +375,7 @@ def broad_cwd(cwd) -> str | None:
     homes: list[Path] = []
     try:
         homes.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
-    except (KeyError, OSError):
+    except (AttributeError, KeyError, OSError):
         pass
     homes.append(Path.home())  # $HOME, which can differ from the account's home
     for home in dict.fromkeys(homes):

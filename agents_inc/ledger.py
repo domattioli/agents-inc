@@ -501,6 +501,7 @@ def load(workspace: Path) -> Ledger:
     # Fallback: try sqlite if JSONL missing (sqlite-only mode compatibility)
     db_file = workspace / ".workerbees" / "workerbees.db"
     if db_file.exists():
+        conn = None
         try:
             import sqlite3
             conn = sqlite3.connect(str(db_file))
@@ -580,9 +581,11 @@ def load(workspace: Path) -> Ledger:
                 )
                 nodes[node_id] = node
 
-            conn.close()
         except Exception as e:
             warnings.append(f"Failed to load from sqlite: {e}")
+        finally:
+            if conn is not None:
+                conn.close()
 
     return Ledger(nodes=nodes, warnings=warnings)
 
@@ -665,7 +668,8 @@ def _lint_sqlite(workspace: Path) -> list[Finding]:
 
     db_file = workspace / ".workerbees" / "workerbees.db"
     findings: list[Finding] = []
-    with sqlite3.connect(str(db_file)) as conn:
+    from contextlib import closing
+    with closing(sqlite3.connect(str(db_file))) as conn, conn:
         conn.row_factory = sqlite3.Row
         family_ids = [r[0] for r in conn.execute(
             "SELECT family_id FROM family ORDER BY family_id"

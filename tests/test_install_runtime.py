@@ -25,6 +25,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertIn("features.shell_tool=false", argv)
         self.assertEqual(argv[-1], "-")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_profile_file_inside_denied_dir_is_readable(self):
         from agents_inc.install.runtime import permission_profile
         with tempfile.TemporaryDirectory() as raw:

@@ -86,16 +86,16 @@ def calls_today(provider: str, now: datetime | None = None, db_path: str | None 
     # Try to read from usage DB
     db_count = 0
     try:
-        conn = sqlite3.connect(db_path)
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT COUNT(*) FROM usage WHERE backend = ? AND day = ?",
-            (provider, today)
-        )
-        result = cursor.fetchone()
-        if result:
-            db_count = result[0]
-        conn.close()
+        from contextlib import closing
+        with closing(sqlite3.connect(db_path)) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COUNT(*) FROM usage WHERE backend = ? AND day = ?",
+                (provider, today)
+            )
+            result = cursor.fetchone()
+            if result:
+                db_count = result[0]
     except (sqlite3.Error, FileNotFoundError, OSError):
         # DB missing or unreadable, use default 0
         pass

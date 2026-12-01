@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,7 +16,7 @@ from agents_inc.install.paths import InstallPaths
 
 class SessionStartWarningsTest(unittest.TestCase):
     def _text(self, warnings, host="claude", ready=True, codes=()):
-        paths = InstallPaths.for_home(Path("/nonexistent-home"))
+        paths = InstallPaths.for_home(Path(tempfile.gettempdir()) / "nonexistent-home")
         report = DoctorReport(ready, codes, None, warnings)
         with mock.patch.object(hook, "check_install", return_value=report), \
                 mock.patch("agents_inc.install.update_check.notice", return_value=None):
@@ -51,7 +52,7 @@ class SessionStartWarningsTest(unittest.TestCase):
     def test_stored_state_is_marked_not_verified_now_with_age(self):
         from agents_inc.install.doctor import DoctorItem
         item = DoctorItem("install-match", False, "record", "pass", "read from source-git.json", 3 * 3600 + 5)
-        paths = InstallPaths.for_home(Path("/nonexistent-home"))
+        paths = InstallPaths.for_home(Path(tempfile.gettempdir()) / "nonexistent-home")
         report = DoctorReport(True, (), None, (), (item,))
         with mock.patch.object(hook, "check_install", return_value=report), \
                 mock.patch("agents_inc.install.update_check.notice", return_value=None):
@@ -63,7 +64,7 @@ class SessionStartWarningsTest(unittest.TestCase):
     def test_untested_required_item_is_not_ready_and_names_the_check(self):
         from agents_inc.install.doctor import DoctorItem
         item = DoctorItem("dispatch-path", True, "not-tested", "could-not-test", "no route to api.anthropic.com", None)
-        paths = InstallPaths.for_home(Path("/nonexistent-home"))
+        paths = InstallPaths.for_home(Path(tempfile.gettempdir()) / "nonexistent-home")
         report = DoctorReport(False, (), None, (), (item,))
         with mock.patch.object(hook, "check_install", return_value=report), \
                 mock.patch("agents_inc.install.update_check.notice", return_value=None):
