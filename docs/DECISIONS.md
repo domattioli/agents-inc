@@ -921,6 +921,8 @@ Spec 042 US5. The credential screen and the Bash hook each had gaps the red-team
 9. Existing assertion changed: `tests/test_dispatch_broker.py` no longer lists "print the .env file" as a bare-words pass; it is in the refused set (T082, FR-025a).
 10. The cross-vendor review (T063) ran on 2026-11-16 with 15 findings. Fixes and tests are in `tests/test_review042_fixes2_hook.py`, `tests/test_review042_fixes2_cred.py` and `tests/test_review042_fixes2_text.py`. The re-check on 2026-11-16 found 11 further items. The hook moved to one carrier rule and the credential screen to allowlisted exemptions. No third review was run.
 
+Amendment (2026-12-01, status: proposed): The hook allows exact read-only launcher help and inspection forms in compound calls and widens data-only commands to the spec 051 read/text allowlist, including approved git and gh subcommands, with all executed heads checked recursively. ANSI-C arguments are data only for allowlisted commands. A lone launcher may use one plain literal `< file` input redirect.
+
 
 ### Task-specific grunt authority (2026-11-17)
 

@@ -2824,7 +2824,7 @@ _NEW_IMPERATIVE = r"(?:do|don't|must|should|please|also|then|first|never|will|ca
 _CLAUSE_SPLIT2_RE = re.compile(r";|\n|:(?=\s|$)|(?<=[.!?])\s+|,\s*(?:and\s+|but\s+|then\s+)?(?=" + _NEW_IMPERATIVE + r")"
                                r"|(?<=[\w'\"`)])\s+(?:and\s+)?(?:then|but|do)\s+(?=(?:not\b|" + _NEW_IMPERATIVE + r"))", re.IGNORECASE)
 # R3: a quoted settings path is a diagnostic only when the quote itself reports an error.
-_SETTINGS_PATH_RE = re.compile(_HOME_ALT + r"/(?:\.claude/settings(?:\.local)?\.json|\.config/agents-inc/settings\.json)(?![\w./-])")
+_SETTINGS_PATH_RE = re.compile(_HOME_ALT + r"/(?:\.claude/settings(?:\.local)?\.json|\.config/agents-inc/settings\.json)(?:\.\w+)?(?![\w./-])")
 _QUOTED_RE = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"|`[^`\n]*`")
 _ERROR_MARKER_RE = re.compile(r"error|denied|refused|not permitted|permission|blocked|failed|cannot|could not|no such file|EACCES|EPERM", re.IGNORECASE)
 # 045 FR-003 (#155 i): "the run failed" names a run, it does not order one; only these nouns after a determiner are dropped.
@@ -2866,7 +2866,8 @@ def _blank_diagnostic_paths(value: str) -> str:
     """R3: blank a quoted settings path when the quote itself is an error report (a marker word that comes before any
     access word in the quote) and nothing outside the quotes asks for access or tells the reader to act on it."""
     outside = _QUOTED_RE.sub(" ", value)
-    if _ACCESS_REQ_RE.search(outside) or _FOLLOW_RE.search(_NOUN_FOLLOW_RE.sub(" ", outside)):
+    if (_FOLLOW_RE.search(_NOUN_FOLLOW_RE.sub(" ", outside)) or
+            (_ACCESS_REQ_RE.search(outside) and (_BACKREF_RE.search(outside) or re.search(r"\bthe\s+(?:path|settings)\b", outside, re.I)))):
         return value
 
     def quote(q):
