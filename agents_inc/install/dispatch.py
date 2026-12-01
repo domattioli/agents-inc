@@ -426,7 +426,7 @@ def write_capability(kind: str | None, spec: dict, bash_allow=(), check_grants: 
         return "a Lead runs Workers"
     if kind == "free":
         return None  # the wrapper sends text to the provider; the provider has no file or shell access
-    if kind == "codex":  # write False: the Codex permission profile grants cwd read only (runtime.permission_profile)
+    if kind == "codex":  # write False: the Codex permission profile grants no writes (reads: D93 read parity, runtime.permission_profile)
         return None if spec.get("codex_write") is False else "Codex write access is on (CODEX_WRITE, or PERMISSION_MODE acceptEdits/bypassPermissions)"
     if kind == "claude":
         mode = spec.get("permission_mode")

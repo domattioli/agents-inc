@@ -101,6 +101,19 @@ class ParityHomeWallTest(unittest.TestCase):
             profile = permission_profile(Path('/w'), False, home=Path('/h'), read_parity=True)
         self.assertEqual(profile['"/elsewhere/codexhome"'], 'none')
 
+    def test_codex_home_equal_to_cwd_still_denies_auth(self):
+        with mock.patch.dict(os.environ, {'CODEX_HOME': '/w'}):
+            profile = permission_profile(Path('/w'), True, home=Path('/h'), read_parity=True)
+        self.assertEqual(profile['"/w/auth.json"'], 'none')
+        self.assertEqual(profile['"/w"'], 'write')
+
+    def test_tool_free_broker_profile_has_no_parity(self):
+        from agents_inc.install.runtime import build_codex_argv
+        argv = build_codex_argv(Path('/x/codex'), 'luna', 'medium', Path('/w'), {'gpt-5.6-luna': ['medium']},
+                                {'luna': 'gpt-5.6-luna'}, tools=False,
+                                extra_deny=(Path('/run'),), read_parity=True)
+        self.assertNotIn('"/"="read"', ' '.join(argv))
+
     def test_no_home_wall_without_parity(self):
         with mock.patch.dict(os.environ, {'CODEX_HOME': '/elsewhere/codexhome'}):
             profile = permission_profile(Path('/w'), False, home=Path('/h'), read_parity=False)

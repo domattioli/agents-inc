@@ -163,8 +163,11 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
             grants[f'"{real_home}/{name}"' if name.endswith("*") else _toml_key(real_home / name)] = "none"
         # A CODEX_HOME outside ~/.codex holds auth.json too; deny it unless it is cwd or a granted folder (sol D93 review).
         custom = os.environ.get("CODEX_HOME")
-        if custom and Path(os.path.realpath(custom)) != Path(os.path.realpath(cwd)):
-            grants[_toml_key(Path(os.path.realpath(custom)))] = "none"
+        if custom:
+            real_custom = Path(os.path.realpath(custom))
+            grants[_toml_key(real_custom / "auth.json")] = "none"  # always, even when CODEX_HOME is cwd (sol D93 re-review)
+            if real_custom != Path(os.path.realpath(cwd)):
+                grants[_toml_key(real_custom)] = "none"
         for glob in codex_secret_denies(SECRET_READ_GLOBS):
             grants[f'"{glob}"'] = "none"
     if write_dir is not None:
@@ -530,11 +533,11 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
         raise ValueError("--lead needs tools on and no --run-dir")
     if lead_dir is not None and worker is not None:
         raise ValueError("a Lead gets the broker server, not the Worker ask_lead server")
-    if not tools and extra_deny:  # a tool-free run reads no files, so read_parity changes nothing here
+    if not tools and extra_deny:
         # Broker Worker without a shell tool (luna): emit the deny profile too, so the D51 promise holds on every rung.
         # `-s` is dropped here only: a sandbox_mode override silently replaces default_permissions (proved 2026-10-04);
-        # the profile grants cwd read only and shell_tool stays off.
-        argv = ([str(executable), "exec", "-m", slug] + common + permission_args(cwd, False, extra_deny=extra_deny, read_parity=read_parity)
+        # the profile grants cwd read (no D93 read parity: a tool-free run reads no files) and shell_tool stays off.
+        argv = ([str(executable), "exec", "-m", slug] + common + permission_args(cwd, False, extra_deny=extra_deny)
                 + no_tool_args(host_tools, slug, host_catalog))
     elif not tools:
         argv = [str(executable), "exec", "-m", slug, "-s", "read-only"] + common + no_tool_args(host_tools, slug, host_catalog)
