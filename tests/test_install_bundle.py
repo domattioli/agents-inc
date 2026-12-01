@@ -19,7 +19,7 @@ class BundleTest(unittest.TestCase):
             self.assertTrue((staged.path / "agents_inc/models.json").is_file())
             self.assertFalse((staged.path / ".env").exists())
             self.assertTrue(verify_bundle(staged.path))
-            receipt = InstallReceipt(staged.digest, Path("/usr/bin/python3"), Path("/usr/bin/codex"))
+            receipt = InstallReceipt(staged.digest, Path("/usr/bin/python3").absolute(), Path("/usr/bin/codex").absolute())
             activate(staged, InstallPaths.for_home(home), receipt)
             self.assertTrue((home / ".local/share/agents-inc/current").is_symlink())
 

@@ -11,6 +11,7 @@ class KeysTest(unittest.TestCase):
         self.env = Path(tempfile.mkdtemp()) / ".env"
         self.opened = []
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_stores_key_0600_and_never_returns_it(self):
         out = setup_key("gemini", self.env, prompt=lambda _: "SECRET123", opener=self.opened.append)
         self.assertEqual(out, "stored")

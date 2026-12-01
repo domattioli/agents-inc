@@ -39,6 +39,7 @@ class Probe(unittest.TestCase):
     def probe(self, srv):
         return native_probe.probe_one(self.paths, "gemini-flash", env={"AGENTS_INC_NATIVE_GEMINI_URL": srv.url})
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_pass_when_the_reply_names_read_and_the_record_is_0600(self):
         with FakeProvider([Reply(200, gemini(READ))]) as srv:
             rec = self.probe(srv)

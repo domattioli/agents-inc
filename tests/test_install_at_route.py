@@ -176,7 +176,7 @@ class AtRouteInstallTest(unittest.TestCase):
         self.bin.mkdir(parents=True); (self.bin / "@haiku").symlink_to(legacy)
         self.settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": LEGACY_COMMAND}]}]}}, indent=2) + "\n", encoding="utf-8")
         before = self.settings.read_bytes()
-        receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3"), None)
+        receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None)
         journal = TransactionJournal(self.paths.journal).begin("install")
         receipt = host_wiring.install_host_wiring(self.paths, receipt, journal)
         host_wiring.install_alias_links(self.paths, receipt, journal)

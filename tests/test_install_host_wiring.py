@@ -13,14 +13,14 @@ from agents_inc.install.transaction import TransactionJournal
 
 
 def _receipt():
-    return InstallReceipt("a" * 64, Path("/usr/bin/python3"), None)
+    return InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None)
 
 
 class ManagedBlockTextTest(unittest.TestCase):
     """D78 R4: heading plus at most 5 body lines; the rules come from role_defaults."""
     def setUp(self):
         from agents_inc.install.host_wiring import block_text
-        self.text = block_text(InstallPaths.for_home(Path("/home/u")))
+        self.text = block_text(InstallPaths.for_home(Path("/home/u").absolute()))
         lines = self.text.splitlines()
         self.body = lines[lines.index(BEGIN) + 1:lines.index(END)]
 
@@ -43,7 +43,7 @@ class ManagedBlockTextTest(unittest.TestCase):
 
     def test_block_is_smaller_than_before(self):
         from agents_inc.install.host_wiring import block_text
-        text = block_text(InstallPaths.for_home(Path("/Users/domattioli")))
+        text = block_text(InstallPaths.for_home(Path("/Users/domattioli").absolute()))
         self.assertLessEqual(len(text.encode()), 1200)  # 1466 bytes for this home before D78, 1153 after
 
     def test_block_still_replaces_an_old_block(self):

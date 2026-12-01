@@ -24,7 +24,7 @@ def _run(codex_path, prepare=None, mod=False):
         for root in (paths.claude_skills, paths.codex_skills):
             root.mkdir(parents=True, exist_ok=True)
             for n in ("workerbee", "codex-bridge"): (root / n).symlink_to(rel)
-        install_host_wiring(paths, InstallReceipt("a" * 64, Path("/usr/bin/python3"), None))
+        install_host_wiring(paths, InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None))
         with mock.patch.object(doctor.InstallReceipt, "load", return_value=_R(codex_path)), \
              mock.patch.object(doctor, "verify_bundle", return_value=True), \
              mock.patch.object(doctor, "_sandbox_exclusion", return_value=[]):  # sandbox warnings are covered in test_install_doctor

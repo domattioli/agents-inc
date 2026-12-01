@@ -34,7 +34,7 @@ class _Luna(unittest.TestCase):
         if codex:
             codex_path = Path(self.tmp.name) / "codex"
             codex_path.write_text("#!/bin/sh\n", encoding="utf-8"); codex_path.chmod(0o755)
-        InstallReceipt("a" * 64, Path("/usr/bin/python3"), codex_path).save_atomic(self.paths.receipt)
+        InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), codex_path).save_atomic(self.paths.receipt)
 
     def write_auth(self):
         self.codex_home.mkdir(exist_ok=True)
@@ -97,6 +97,7 @@ class StatusTests(_Luna):
         report = luna_native.status(self.paths)
         self.assertEqual((report["offered"], report["switch"]), (True, "on"))
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_switch_keeps_other_settings_keys(self):
         self.paths.settings.parent.mkdir(parents=True)
         self.paths.settings.write_text(json.dumps({"agent_gate": "enforce"}), encoding="utf-8")

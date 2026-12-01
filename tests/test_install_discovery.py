@@ -15,7 +15,7 @@ class DiscoveryTest(unittest.TestCase):
                 (release / "skills" / name).mkdir(parents=True)
             old = home / "old-workerbee"; old.mkdir(parents=True); paths.claude_skills.mkdir(parents=True)
             (paths.claude_skills / "workerbee").symlink_to(old)
-            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3"), Path("/usr/bin/codex"))
+            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), Path("/usr/bin/codex").absolute())
             receipt = install_skill_links(paths, release, receipt, adopt_existing_workerbee=True)
             for directory in (paths.claude_skills, paths.codex_skills):
                 for name in ("workerbee", "codex-bridge"):
@@ -28,7 +28,7 @@ class DiscoveryTest(unittest.TestCase):
             home = Path(raw) / "home"; paths = InstallPaths.for_home(home); release = home / "release"
             (release / "skills" / "workerbee").mkdir(parents=True); (release / "skills" / "codex-bridge").mkdir(parents=True)
             (paths.codex_skills / "workerbee").mkdir(parents=True)
-            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3"), Path("/usr/bin/codex"))
+            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), Path("/usr/bin/codex").absolute())
             with self.assertRaisesRegex(RuntimeError, "WB_CONFIG_CONFLICT"):
                 install_skill_links(paths, release, receipt)
 
@@ -37,7 +37,7 @@ class DiscoveryTest(unittest.TestCase):
             home = Path(raw) / "home"; paths = InstallPaths.for_home(home); release = home / "release"
             for name in ("workerbee", "codex-bridge"):
                 (release / "skills" / name).mkdir(parents=True)
-            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3"), Path("/usr/bin/codex"))
+            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), Path("/usr/bin/codex").absolute())
             receipt = install_skill_links(paths, release, receipt)
             managed = paths.codex_skills / "workerbee"; managed.unlink(); managed.symlink_to("/replacement")
             unrelated = paths.codex_skills / "unrelated"; unrelated.mkdir()

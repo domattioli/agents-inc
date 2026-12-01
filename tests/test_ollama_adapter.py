@@ -109,7 +109,7 @@ class TestMemSnapshot(unittest.TestCase):
                 b"50\n",  # kern.memorystatus_level
                 b"total = 5120.00M  used = 1024.00M  free = 4096.00M  (encrypted)\n"  # vm.swapusage
             ]
-            with patch("os.uname") as mock_uname:
+            with patch("os.uname", create=True) as mock_uname:
                 mock_uname.return_value.sysname = "Darwin"
                 snap = ollama.mem_snapshot()
 
@@ -125,7 +125,7 @@ SwapTotal:       2048000 kB
 SwapFree:        1024000 kB
 """
         with patch("pathlib.Path.read_text", return_value=meminfo_text):
-            with patch("os.uname") as mock_uname:
+            with patch("os.uname", create=True) as mock_uname:
                 mock_uname.return_value.sysname = "Linux"
                 snap = ollama.mem_snapshot()
 
@@ -135,7 +135,7 @@ SwapFree:        1024000 kB
 
     def test_unknown_os_no_snapshot(self):
         """Unknown OS returns None."""
-        with patch("os.uname") as mock_uname:
+        with patch("os.uname", create=True) as mock_uname:
             mock_uname.return_value.sysname = "UnknownOS"
             snap = ollama.mem_snapshot()
         self.assertIsNone(snap)

@@ -9,6 +9,7 @@ from agents_inc.install.receipt import InstallReceipt, OwnedPath
 
 
 class InstallReceiptTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "requires POSIX paths and file modes")
     def test_round_trip_is_versioned_and_has_no_sensitive_fields(self):
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "config" / "install.json"

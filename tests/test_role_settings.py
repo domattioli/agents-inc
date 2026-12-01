@@ -117,7 +117,7 @@ class OverrideTest(_Home):
     def test_install_renders_the_block_from_settings(self):
         (self.home / ".claude").mkdir()
         self.roles(small_task_calls=2)
-        install_host_wiring(self.paths, InstallReceipt("a" * 64, Path("/usr/bin/python3"), None), claude_settings=False)
+        install_host_wiring(self.paths, InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None), claude_settings=False)
         self.assertIn("Keep routine reads of 2 or fewer tool calls", (self.home / ".claude/AGENTS.md").read_text(encoding="utf-8"))
 
 
@@ -182,7 +182,7 @@ class SetSurfaceTest(_Home):
     def setUp(self):
         super().setUp()
         self.paths.receipt.parent.mkdir(parents=True, exist_ok=True)  # repair runs only on an installed home
-        InstallReceipt("a" * 64, Path("/usr/bin/python3"), None).save_atomic(self.paths.receipt)
+        InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None).save_atomic(self.paths.receipt)
 
     def test_write_role_keeps_other_keys_and_reset_removes(self):
         self.settings({"agent_gate": "enforce", "legacy_routes": "off"})
@@ -236,7 +236,7 @@ class BlockSizeTest(unittest.TestCase):
         for combo in itertools.product(*grid):
             roles = role_defaults.resolve({"roles": dict(zip(keys, combo))})
             with mock.patch.object(role_defaults, "load", return_value=roles):
-                lines = block_text(InstallPaths.for_home(Path("/home/u"))).splitlines()
+                lines = block_text(InstallPaths.for_home(Path("/home/u").absolute())).splitlines()
             body = lines[lines.index(BEGIN) + 1:lines.index(END)]
             self.assertTrue(body[0].startswith("## agents-inc delegation"))
             self.assertLessEqual(len(body[1:]), 5, combo)

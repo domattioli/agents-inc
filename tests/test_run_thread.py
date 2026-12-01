@@ -41,7 +41,7 @@ class RunThreadTest(unittest.TestCase):
         fake = self.dir / "codex"
         fake.write_text(FAKE, encoding="utf-8")
         fake.chmod(0o755)
-        self.receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
+        self.receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3").absolute(), codex_path=fake)
         self.log = self.dir / "argv.jsonl"
         env = mock.patch.dict(os.environ, {"FAKE_ARGV_LOG": str(self.log)})
         env.start()

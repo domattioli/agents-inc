@@ -30,7 +30,7 @@ def _load_allowlist() -> list[str]:
 
 def mem_snapshot() -> dict | None:
     """Return {total_bytes, free_pct, free_bytes, swap_used_bytes} or None on error."""
-    uname = os.uname().sysname
+    uname = os.uname().sysname if hasattr(os, "uname") else "Windows"
     try:
         if uname == "Darwin":
             # macOS: sysctl calls
@@ -169,14 +169,23 @@ def _estimate_tokens(prompt: str) -> int:
 
 def _acquire_lock(lock_path: Path) -> bool:
     """Acquire exclusive lock LOCK_EX|LOCK_NB. Return file handle if locked, None if busy."""
-    import fcntl
     global _LOCK_HANDLE
+    f = None
     try:
-        f = open(lock_path, "w", encoding="utf-8")
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.name == "nt":
+            import msvcrt
+            f = open(lock_path, "a+b")
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            f = open(lock_path, "w", encoding="utf-8")
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         _LOCK_HANDLE = f
         return f
     except (BlockingIOError, OSError):
+        if f is not None:
+            f.close()
         return None
 
 def _get_breaker_reason(state_dir: Path) -> str | None:

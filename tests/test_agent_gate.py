@@ -213,6 +213,7 @@ class GateModeTest(_Gate):
         self.set_env("  ENFORCE ")
         self.assertEqual(hook.agent_gate_mode(self.paths)[0], "enforce")
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_write_agent_gate_keeps_other_keys_and_rejects_bad_mode(self):
         self.write_settings(json.dumps({"other": 1}))
         hook.write_agent_gate(self.paths, "enforce")

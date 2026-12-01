@@ -115,8 +115,9 @@ def _same_dir(a: str, b: str) -> bool:
 def _canon(p: str | Path) -> str:
     """The realpath with each component spelled as the directory lists it (the on-disk case)."""
     out = _real(p)
-    parts = out.split(os.sep)
-    cur = os.sep
+    drive, tail = os.path.splitdrive(out)
+    parts = tail.split(os.sep)
+    cur = drive + os.sep
     for part in parts[1:]:
         if part == "": continue
         try:

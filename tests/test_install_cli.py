@@ -38,7 +38,7 @@ class CliTest(unittest.TestCase):
             owned = install_convenience_launcher(paths)
             self.assertEqual(owned.kind, "external")
             self.assertTrue(paths.launcher.is_file() and not paths.launcher.is_symlink())
-            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3"), None, (owned,))
+            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None, (owned,))
             receipt.save_atomic(paths.receipt)
             uninstall(paths, receipt)
             self.assertIn("agents_inc.install.cli", paths.launcher.read_text(encoding="utf-8"))
@@ -47,7 +47,7 @@ class CliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             paths = InstallPaths.for_home(Path(raw) / "home")
             paths.launcher.parent.mkdir(parents=True); paths.launcher.symlink_to("/replacement")
-            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3"), Path("/usr/bin/codex"), (OwnedPath(paths.launcher, "symlink"),))
+            receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), Path("/usr/bin/codex").absolute(), (OwnedPath(paths.launcher, "symlink"),))
             receipt.save_atomic(paths.receipt)
             retained = uninstall(paths, receipt)
             self.assertEqual(paths.launcher.readlink(), Path("/replacement"))
@@ -83,7 +83,7 @@ class RunGuardTest(unittest.TestCase):
             paths = InstallPaths.for_home(tmp / "home")
             rel = paths.releases / "h"; rel.mkdir(parents=True)
             paths.current.parent.mkdir(parents=True, exist_ok=True); paths.current.symlink_to(rel)
-            InstallReceipt("a" * 64, Path("/usr/bin/python3"), None).save_atomic(paths.receipt)
+            InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None).save_atomic(paths.receipt)
             with mock.patch.object(cli, "_paths", return_value=paths), mock.patch.object(cli, "_efforts", return_value={}), \
                  mock.patch.object(cli, "run_codex", return_value=0) as rc:
                 err = io.StringIO()

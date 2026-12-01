@@ -1,5 +1,6 @@
 """Native step usage reaches free-model status windows once per call."""
 import datetime
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -30,7 +31,7 @@ class NativeUsageStatuslineTest(unittest.TestCase):
             ingest = [sys.executable, str(ROOT / "scripts/statusline.d/ingest_usage.py"), "--db", str(db)]
             subprocess.run(ingest, env=env, check=True, capture_output=True)
             subprocess.run(ingest, env=env, check=True, capture_output=True)
-            with sqlite3.connect(db) as conn:
+            with closing(sqlite3.connect(db)) as conn:
                 self.assertEqual(conn.execute("SELECT backend, model, input_tokens, output_tokens, cache_read FROM usage").fetchall(),
                                  [("mistral", "codestral-latest", 70, 20, 30)])
             output = home / "out.json"

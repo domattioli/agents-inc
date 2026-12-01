@@ -37,7 +37,7 @@ from .runtime import QUOTA_PATTERN, kill_and_reap
 
 _LIVE_SINK: EventSink | None = None  # spec 027: events.jsonl writer of the dispatch run in progress
 EXIT_CANCELLED = 130  # spec 027 FR-011: the shell's code for a run ended by SIGINT
-CANCEL_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+CANCEL_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, name))
 CANCEL_GRACE_S = 5.0  # `--cancel`: seconds between SIGTERM and SIGKILL
 
 

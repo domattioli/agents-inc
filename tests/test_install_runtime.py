@@ -13,6 +13,7 @@ from agents_inc.install.runtime import MODEL_ALIASES, build_codex_argv, resolve_
 
 
 class RuntimeTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "asserts a POSIX executable path")
     def test_aliases_and_isolated_argv(self):
         tiers = json.loads((Path(__file__).parents[1] / "agents_inc/routing.json").read_text(encoding="utf-8"))["tiers"]
         persona_tier = {"astra": "executive", "sol": "orchestrator", "terra": "workhorse", "luna": "grunt"}
@@ -67,7 +68,7 @@ class RuntimeTest(unittest.TestCase):
 
     def test_unsupported_effort_fails_before_execution(self):
         with self.assertRaises(ValueError):
-            build_codex_argv(Path("/x/codex"), "luna", "ultra", Path("/tmp"), {"gpt-5.6-luna": ["low"]})
+            build_codex_argv(Path("/x/codex").absolute(), "luna", "ultra", Path("/tmp"), {"gpt-5.6-luna": ["low"]})
 
     def test_bundled_catalog_declares_supported_efforts_for_every_alias(self):
         models = json.loads((Path(__file__).parents[1] / "agents_inc/models.json").read_text(encoding="utf-8"))["models"]
@@ -86,7 +87,7 @@ class RuntimeTest(unittest.TestCase):
             # Create receipt
             receipt = InstallReceipt(
                 release_hash="a" * 64,
-                python_path=Path("/usr/bin/python3"),
+                python_path=Path("/usr/bin/python3").absolute(),
                 codex_path=fake_codex
             )
 
@@ -125,7 +126,7 @@ class RuntimeTest(unittest.TestCase):
             # Create receipt
             receipt = InstallReceipt(
                 release_hash="a" * 64,
-                python_path=Path("/usr/bin/python3"),
+                python_path=Path("/usr/bin/python3").absolute(),
                 codex_path=fake_codex
             )
 
@@ -161,7 +162,7 @@ class RuntimeTest(unittest.TestCase):
             # Create receipt
             receipt = InstallReceipt(
                 release_hash="a" * 64,
-                python_path=Path("/usr/bin/python3"),
+                python_path=Path("/usr/bin/python3").absolute(),
                 codex_path=fake_codex
             )
 
@@ -194,7 +195,7 @@ class RuntimeTest(unittest.TestCase):
             # Create receipt
             receipt = InstallReceipt(
                 release_hash="a" * 64,
-                python_path=Path("/usr/bin/python3"),
+                python_path=Path("/usr/bin/python3").absolute(),
                 codex_path=fake_codex
             )
 
@@ -227,7 +228,7 @@ class RuntimeTest(unittest.TestCase):
             # Create receipt
             receipt = InstallReceipt(
                 release_hash="a" * 64,
-                python_path=Path("/usr/bin/python3"),
+                python_path=Path("/usr/bin/python3").absolute(),
                 codex_path=fake_codex
             )
 
@@ -261,7 +262,7 @@ class ToolsOnCollaborationFlagTest(unittest.TestCase):
 
     def _argv(self, model, **kw):
         efforts = {slug: ["medium"] for slug in MODEL_ALIASES.values()}
-        return build_codex_argv(Path("/x/codex"), model, "medium", Path("/work"), efforts, **kw)
+        return build_codex_argv(Path("/x/codex").absolute(), model, "medium", Path("/work"), efforts, **kw)
 
     def test_flag_once_on_every_tools_on_rung(self):
         for model in ("luna", "sol", "terra", "astra"):
@@ -275,7 +276,7 @@ class ToolsOnCollaborationFlagTest(unittest.TestCase):
     def test_resume_inherits_flag_once(self):
         from agents_inc.install.runtime import build_codex_resume_argv
         efforts = {slug: ["medium"] for slug in MODEL_ALIASES.values()}
-        argv = build_codex_resume_argv(Path("/x/codex"), "t-1", "hi", "luna", "medium", Path("/work"), efforts, tools=True)
+        argv = build_codex_resume_argv(Path("/x/codex").absolute(), "t-1", "hi", "luna", "medium", Path("/work"), efforts, tools=True)
         self.assertEqual(argv.count(FLAG), 1)
 
 
@@ -290,7 +291,7 @@ class EmptyReplyReasonTest(unittest.TestCase):
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
             rollout = raw / "rollout.jsonl"
             rollout.write_text("".join(json.dumps(l) + "\n" for l in rollout_lines), encoding="utf-8")
-            receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
+            receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3").absolute(), codex_path=fake)
             err = io.StringIO()
             prompt = raw / "p"; prompt.write_text("x", encoding="utf-8")
             with mock.patch.object(runtime, "thread_rollout", return_value=rollout), \
@@ -309,7 +310,7 @@ class EmptyReplyReasonTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             raw = Path(raw)
             fake = raw / "codex"; fake.write_text(script, encoding="utf-8"); fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-            receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
+            receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3").absolute(), codex_path=fake)
             err, prompt = io.StringIO(), raw / "p"
             prompt.write_text("edit the file", encoding="utf-8")
             with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), open(prompt, encoding="utf-8") as stdin:
@@ -333,7 +334,7 @@ class EmptyReplyReasonTest(unittest.TestCase):
             raw = Path(raw); seen = raw / "seen"
             fake = raw / "codex"; fake.write_text(f"#!/bin/sh\ncat > {seen}\necho ok\n", encoding="utf-8")
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-            receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
+            receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3").absolute(), codex_path=fake)
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 run_codex("luna", "medium", raw, io.StringIO("do it"), receipt, {"gpt-6-luna": ["medium"]}, tools=True)
             text = seen.read_text(encoding="utf-8")
@@ -351,7 +352,7 @@ class EmptyReplyReasonTest(unittest.TestCase):
             fake.write_text(f"#!/bin/sh\ncat >/dev/null\n{lines}exit 0\n", encoding="utf-8")
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
             catalog = raw / "catalog.json"; catalog.write_text("{}", encoding="utf-8")
-            receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
+            receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3").absolute(), codex_path=fake)
             err = io.StringIO()
             with mock.patch.object(runtime, "require_host_tools_catalog", return_value=catalog), \
                  mock.patch.object(runtime, "lead_codex_home", return_value=None), \

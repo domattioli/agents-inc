@@ -22,7 +22,7 @@ from agents_inc.install.runtime import HARD_DENY, PROFILE, build_codex_argv, per
 REPO = Path(__file__).resolve().parents[1]
 MAP = {"astra": "gpt-6-astra", "sol": "gpt-5.6-sol", "terra": "gpt-5.6-terra", "luna": "gpt-5.6-luna"}
 EFF = {slug: ["medium"] for slug in MAP.values()}
-EXE = Path("/x/codex")
+EXE = Path("/x/codex").absolute()
 
 
 def _argv(alias, tools=False, write=False, cwd=Path("/w"), no_tools=False):

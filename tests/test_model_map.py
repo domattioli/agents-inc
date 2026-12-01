@@ -54,12 +54,12 @@ class ModelMapTest(unittest.TestCase):
             self.assertEqual(load_model_map(self.roster, {"AGENTS_INC_MODEL_MAP": "/no/such/file.json"}), MODEL_ALIASES)
 
     def test_receipt_without_codex_roundtrip_and_v1_compat(self):
-        r = InstallReceipt("a" * 64, Path("/usr/bin/python3"), None)
+        r = InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None)
         self.assertEqual(r.schema_version, 2)
         p = Path(self.tmp.name) / "r.json"; r.save_atomic(p)
         self.assertIsNone(InstallReceipt.load(p).codex_path)
         d = json.loads(p.read_text(encoding="utf-8")); d["schema_version"] = 1; d["codex_path"] = "/usr/bin/codex"; p.write_text(json.dumps(d), encoding="utf-8")
-        self.assertEqual(InstallReceipt.load(p).codex_path, Path("/usr/bin/codex"))
+        self.assertEqual(InstallReceipt.load(p).codex_path, Path("/usr/bin/codex").absolute())
 
     def test_codexagent_guard_uses_map(self):
         root = Path(__file__).resolve().parent.parent / "skills/codex-bridge/scripts/codexagent.sh"
