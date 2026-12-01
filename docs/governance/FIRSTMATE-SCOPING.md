@@ -1,0 +1,47 @@
+# Firstmate ideas: scoping note for issue #31
+
+The recommendation is a partial go: pursue host-provided worktree guidance and small ledger evidence pointers. These are two small tasks, with documentation and implementation steps listed below. Do not adopt firstmate itself.
+
+## What changed since the issue was filed
+
+Claude delegates now run as native host subagents (docs/DECISIONS.md D89 line 929; D79 line 789 proposed). The host ledger records their native lifecycle (docs/HOW-IT-WORKS.md lines 28-55).
+
+The direction that agents-inc becomes a mod and drops its own sandbox and gates is not repo canon. D69 Q1 says sandbox, isolation and gate code stays (docs/DECISIONS.md line 710). This note does not rely on that direction.
+
+## Verdicts
+
+| Idea | Verdict | Deciding evidence |
+|---|---|---|
+| Firstmate as Worker execution backend via `agent.sh submit` | NO-GO | Firstmate's README calls it an agent distro, “not a CLI”. Users talk only to its first mate, which dispatches, supervises, escalates and holds merge authority. That duplicates the Supervisor rung and D59 broker authority (docs/DECISIONS.md line 632, D60 line 634). D89 already makes the host's native subagent the Worker route. |
+| Per-task git worktrees | GO, via the host | Agents-inc has no parallel worktrees (docs/HOW-IT-WORKS.md line 457). The Claude Code Agent tool offers worktree isolation, observed in the supervising session rather than repo docs. skills/workerbee/QUICKREF.md line 53 records that a Codex dispatch from a worktree cannot run git. |
+| Stop-hook re-arm for supervision | MOOT for native delegates; NO-GO for governed dispatch for now | The host notifies the parent when a background subagent finishes. Agents-inc records SubagentStart and SubagentStop (agents_inc/host_ledger.py line 271, agents_inc/install/host_wiring.py line 148, mods/agents-inc/hooks/board.tsx line 35). Governed dispatch still polls (QUICKREF Verification: poll every dispatch) and is now a scripts/CI route (D79). Revisit only if polling cost is measured as material. |
+| Ledger evidence pointers | GO, small | `agents-inc ledger append` accepts `--node-id`, `--verdict`, `--status` and usage fields, but no pointer to a PR, branch or report (agents_inc/host_ledger.py lines 329-340). The idea fits the ledger-owns-what-happened ruling (docs/DECISIONS.md D36 line 352). |
+
+## Escalation ownership
+
+The issue asks whether firstmate's first mate or the Supervisor owns escalation. Firstmate is not adopted, so the agents-inc Supervisor keeps escalation.
+
+## Tasks for the go items
+
+- **T1, docs:** Add a worktree paragraph to Native delegation in docs/HOW-IT-WORKS.md. When parallel writers share one repo, brief each native delegate with host worktree isolation. Keep the Codex-in-worktree git limit. Update the comparison table row only after it is true.
+- **T2, docs:** Add the same guidance to the brief checklist in skills/workerbee QUICKREF/SKILL.
+- **T3, code:** Add optional, repeatable `--evidence <url-or-path>` to `agents-inc ledger append`, stored as a list on the row, with a test. Keep the ledger append-only; do not fetch or validate targets.
+- **T4, docs:** Mention `--evidence` in the HOW-IT-WORKS ledger paragraph.
+
+## Proposed ruling
+
+The operator decides whether to add this ruling; it is not yet in DECISIONS.md:
+
+> Worktree isolation comes from the host; agents-inc builds no worktree manager. Ledger rows may carry evidence pointers; a pointer is a reference, never a verdict.
+
+## Not checked
+
+- Firstmate was read from its README only, fetched 2026-12-01. Its code and docs/watcher-continuity.md were not checked.
+- Host worktree isolation for agents-inc guest types such as `agents-inc:luna` was not tested.
+- Dispatch polling cost was not measured.
+
+## Operator decisions
+
+- Accept or reject each verdict.
+- Accept or reject the proposed ruling.
+- Decide whether T3 is worth a code change now.
