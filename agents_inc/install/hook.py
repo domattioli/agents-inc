@@ -11,7 +11,8 @@ from .paths import InstallPaths
 def nudge_text(roles: dict | None = None, *, enforce: bool = False) -> str:
     if enforce:
         return "agents-inc agent gate is enforced. Verify permitted delegate results yourself."
-    return f"agents-inc reminder: {role_defaults.gate_line(roles)} Use Claude Code for any required approvals."
+    return (f"agents-inc reminder: {role_defaults.gate_line(roles)} {role_defaults.free_diff_line(roles)} "
+            "Use Claude Code for any required approvals.")
 
 def route_rule(roles: dict | None = None, *, enforce: bool = False) -> str:
     return f"{role_defaults.ROUTE_LINE} {nudge_text(roles, enforce=enforce)}"
