@@ -47,8 +47,18 @@ class StepError(Exception):
         self.code, self.text = code, text
 
 
+KEY_STORE_ENV = "AGENTS_INC_KEY_STORE"  # D99 override of the key store path
+PROJECTS_ENV_VAR = "AGENTS_INC_PROJECTS_ENV"  # D99 override of the shared env file path
+
+
 def key_store(home: Path) -> Path:
-    return Path(home) / ".config" / "workerbees" / ".env"
+    raw = os.environ.get(KEY_STORE_ENV, "").strip()
+    return Path(raw).expanduser() if raw else Path(home) / ".config" / "workerbees" / ".env"
+
+
+def projects_env(home: Path) -> Path:
+    raw = os.environ.get(PROJECTS_ENV_VAR, "").strip()
+    return Path(raw).expanduser() if raw else Path(home) / PROJECTS_ENV
 
 
 # The per-provider key file the legacy wrapper reads first (gask.sh, mask.sh, oask.sh KEY_FILE), relative to HOME.
@@ -64,7 +74,7 @@ def key_places(provider: str) -> list[str]:
     """The places read_key checks, in order, as ~ paths (names only, never a value)."""
     places = [str(key_store(Path("~")))]
     if provider in KEY_FILES: places.append(f"~/{KEY_FILES[provider]}")
-    places.append(f"~/{PROJECTS_ENV}")
+    places.append(str(projects_env(Path("~"))))
     return places
 
 
@@ -95,7 +105,7 @@ def read_key(home: Path, provider: str) -> str | None:
         except (OSError, UnicodeDecodeError):
             value = ""
         if len(value) >= MIN_KEY_LEN: return value
-    return _env_key(Path(home) / PROJECTS_ENV, provider, MIN_KEY_LEN)
+    return _env_key(projects_env(home), provider, MIN_KEY_LEN)
 
 
 def scrub(text: str, key: str | None) -> str:

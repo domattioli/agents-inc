@@ -137,6 +137,13 @@ def empty_result(session_id="", now=None):
         "blended_usd_per_mtok_d7": {"claude": None, "openai": None}
     }
 
+def resolve_config_path(cli_value="", env=None):
+    """D99: --config, else $AGENTS_INC_STATUSLINE_CONFIG, else config.json beside this script."""
+    env = os.environ if env is None else env
+    chosen = cli_value or env.get("AGENTS_INC_STATUSLINE_CONFIG", "").strip()
+    return expand_path(chosen) if chosen else os.path.join(os.path.dirname(__file__), "config.json")
+
+
 def expand_path(p):
     if not p:
         return p
@@ -425,7 +432,7 @@ def main():
 
         # Load config
         cfg = DEFAULT_CONFIG.copy()
-        config_path = expand_path(args.config) if args.config else os.path.join(os.path.dirname(__file__), "config.json")
+        config_path = resolve_config_path(args.config)
         if os.path.exists(config_path):
             try:
                 with open(config_path, "r", encoding="utf-8") as f:
