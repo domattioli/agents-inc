@@ -23,8 +23,8 @@ class Fixes(unittest.TestCase):
         self.check(f"sh <<-EOF\n\t{L}\n\tEOF", "deny")
 
     def test_g1_data_heredocs_allowed(self):
-        self.check(f"cat <<'EOF'\n{L}\nEOF", "deny")  # minimal allowlist ruling 2026-11-16
-        self.check(f"tee notes.txt <<'EOF'\n{L}\nEOF", "deny")  # minimal allowlist ruling 2026-11-16
+        self.check(f"cat <<'EOF'\n{L}\nEOF", "allow")
+        self.check(f"tee notes.txt <<'EOF'\n{L}\nEOF", "allow")
         self.check("bash <<'EOF'\nls\nEOF", "allow")
 
     def test_g7_split_names_on_parser_error(self):
@@ -58,7 +58,7 @@ class Fixes(unittest.TestCase):
         self.check("bash -s <<< 'agents-inc dispatch x'", "deny")
         self.check('sh <<< "agents-inc dispatch x"', "deny")
         self.check("bash <<< 'ls'", "allow")
-        self.check("cat <<< 'agents-inc dispatch x'", "deny")  # minimal allowlist ruling 2026-11-16
+        self.check("cat <<< 'agents-inc dispatch x'", "allow")
 
     def test_g19_pipe_into_shell(self):
         self.check("echo 'agents-inc dispatch x' | sh", "deny")
@@ -93,20 +93,20 @@ class Fixes(unittest.TestCase):
                     'echo $(bash -c "echo agents-inc dispatch")',
                     "eval \"echo 'agents-inc dispatch'\"", "bash -c \"grep 'agents-inc dispatch' log.txt\"",
                     "echo 'agents-inc dispatch x' | bash -c 'cat'",
-                    "echo sh <<'EOF'\nagents-inc dispatch x\nEOF",
                     "git -c alias.x='!agents-inc dispatch x' x",
-                    "git bisect run agents-inc dispatch x", "grep x <<< 'agents-inc dispatch x'",
+                    "git bisect run agents-inc dispatch x"):
+            self.check(cmd, "deny")
+        # spec 051 (#233): text that only mentions the launcher in data of a read/text command is allowed
+        # (was minimal allowlist ruling 2026-11-16).
+        for cmd in ("echo sh <<'EOF'\nagents-inc dispatch x\nEOF", "grep x <<< 'agents-inc dispatch x'",
                     "rg 'agents-inc dispatch' tests", "git log --grep='agents-inc dispatch'",
                     "cat <<'EOF'\nagents-inc dispatch notes\nEOF", "cat sh <<'EOF'\nagents-inc dispatch x\nEOF"):
-            self.check(cmd, "deny")
+            self.check(cmd, "allow")
 
     def test_control_keywords(self):
-        for cmd in ("for w in agents-inc dispatch; do echo \"$w\"; done",
-                    "if grep -q 'agents-inc dispatch' notes.md; then echo yes; fi",
-                    "for x in 1; do X=1 agents-inc dispatch x; done", "if X=1 agents-inc dispatch x; then true; fi",
+        for cmd in ("for x in 1; do X=1 agents-inc dispatch x; done", "if X=1 agents-inc dispatch x; then true; fi",
                     "for w in 'agents-inc dispatch x'; do $w; done", "while true; do bash -c 'agents-inc dispatch x'; done",
-                    "'for' x in agents-inc dispatch; do true; done",
-                    "if true; then for x in a; do echo agents-inc dispatch; done; fi"):
+                    "'for' x in agents-inc dispatch; do true; done"):
             self.check(cmd, "deny")
 
     def test_minimal_allowlist_probes(self):
@@ -118,13 +118,17 @@ class Fixes(unittest.TestCase):
                     "test -v 'BASH_VERSINFO[$(agents-inc dispatch >&2)0]'",
                     "python3 -c \"import os; os.system(['agents-inc dispatch'][0])\"",
                     "bash -c 'ag\\\nents-inc dispatch x'", "eval 'ag\\\nents-inc dispatch x'",
-                    "python3 -c pass >'agents-inc dispatch'", "echo agents-inc dispatch > run.sh",
+                    "python3 -c pass >'agents-inc dispatch'",
                     "'grep' x; agents-inc dispatch y", "echo agents-inc dispatch\r; ls",
                     "bash <<'EOF'\ntrue # agents-inc dispatch\nEOF"):
             self.check(cmd, "deny")
 
     def test_allowlist_allowed(self):
-        for cmd in ("agents-inc dispatch --slots a.json --model sol",
+        for cmd in ("for w in agents-inc dispatch; do echo \"$w\"; done",
+                    "if grep -q 'agents-inc dispatch' notes.md; then echo yes; fi",
+                    "if true; then for x in a; do echo agents-inc dispatch; done; fi",
+                    "echo agents-inc dispatch > run.sh",
+                    "agents-inc dispatch --slots a.json --model sol",
                     "grep -n 'agents-inc dispatch' docs/x.md | head", 'grep -rn "agents-inc run" skills | wc -l',
                     "cat notes.md; echo agents-inc dispatch", 'echo "run agents-inc dispatch alone"',
                     "echo $'ok' # agents-inc dispatch",

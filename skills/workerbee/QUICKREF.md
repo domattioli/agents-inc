@@ -45,6 +45,17 @@ Roles by rung per D78. Table shows shipped defaults; operator's `roles` settings
 - CLASSIFICATION values: public, internal, confidential.
 - Slots files go in the repo's git-ignored `.scratch/<task>/`, never the scratchpad or /tmp. The relay refuses a path outside the session cwd (`slots-outside-repo`); the dispatch CLI `--slots` does not check.
 - BASH_ALLOW, not ALLOWLIST, grants Bash commands. A task that acts on an external system needs a gate that checks that effect.
+- GATES keys are `argv`, `cwd`, `timeout_s`, `expect_rc`, and `network`; there is no `env` key, so put environment variables in argv as `["env", "NAME=value", "cmd", ...]`.
+- Gates run without a shell under the system PATH; name the project interpreter (`.venv/bin/python -m pytest`) when system python3 lacks the package.
+- A watch-mode runner never exits; pass its run-once flag (`npm test -- --run`, `CI=1`) and keep `timeout_s` low.
+- A failed gate prints `gate failed rc=<n> cmd=<argv> last=<line>` and the status line `gates=<passed>/<total> failed:<program>:rc=<n>`.
+- Delegate Bash is limited to BASH_ALLOW prefixes; dispatch runs GATES after the delegate exits.
+- FILES_IN_SCOPE takes exact paths only: a glob (`*`, `?`, `[`) is refused at launch (`refused-scope`, exit 3). List each file; a file the delegate creates counts as in scope.
+- The `<snapshot>` placeholder is filled only by `agents-inc dispatch`; a prompt rendered for a native Agent brief or by hand must replace it with the path from `pre_dispatch_snapshot.py capture`.
+- A success or failure gate line counts only with a backticked command (lint items 2 and 3). handoff-lint findings are advisory and never make a run red.
+- `--resume <run_dir>` needs `--message <next turn text>`. `agents-inc run --run-dir` needs tools; with `--host-tools` or `--no-tools` leave it out.
+- A long dispatch prints nothing until it ends: run it in the background and poll `<run_dir>/events.jsonl` or `run.json` state.
+- `run spec not mirrored: ...` means only the optional copy of run.json and prompt.md into the home repo was skipped; no ledger record is lost and no action is needed.
 - Coupled work (code plus its tests) goes to one delegate. Two delegates writing in one cwd at the same time trip each other's scope snapshot (`unverified scope-foreign-change`).
 - MCP tool DelegateAgent (deferred in Claude Code; astra, sol, terra, luna) runs Codex `-s read-only`: no file writes, no shell network, no `agents-inc dispatch` or nested codex; Codex MCP servers in the operator's config are a separate path. A token preflight fails within seconds and names a missing Codex login or MCP token. Time limit 300s default/low/medium, 900s high, 1800s xhigh; overall deadline is the limit plus 30s; resume with conversation_id. Write work: `agents-inc dispatch`.
 - DelegateAgent scouts (D92): a Workhorse or higher delegate cannot start a subagent, so it replies with `SCOUT REQUEST:` lines, returned as `scout_requests`. The supervisor grants, trims or refuses each (where the host approves in the native case), runs each granted one as a Grunt read task on the routing-table model, then resumes with conversation_id and `scout_decisions`. Each granted scout stays inside the delegate's original task authority and read scope. The ledger records requests and decisions only when the agents-inc hooks are wired.
@@ -82,8 +93,8 @@ Bulk findings travel by file path; the hand-back carries counts only. See specki
 - GREEN with no supervisor harness output: treat as RED.
 - Ambiguous gate: treat as RED.
 - Permission classifier blocks a dispatch: report it, do not rephrase around it.
-- Sandboxed Claude Code session: two routes (D71). (a) One plain command as the whole Bash call, with `"agents-inc dispatch *"` in `sandbox.excludedCommands` (`agents-inc repair --yes` adds it) (doctor warns `WB_SANDBOX_EXCLUDE_MISSING`). (b) `sandbox.network.allowedDomains ["api.anthropic.com"]` in `~/.claude/settings.json` lets Claude rungs run inside the sandbox (doctor warns `WB_SANDBOX_API_DOMAIN_MISSING`); Codex rungs need route (a). Auto mode denies the agent those settings edits, so hand back to the operator with the exact ask before dispatching.
-- Dispatch exits 69 with `detail=caller-sandboxed` (or `caller-sandboxed-codex`): the sandbox blocks the provider API. Compound markers that void route (a): `cd`, `&&`, `;`, `|`, redirect `>`, heredoc `<<`, `$(...)`, and an env prefix; the hook denies such a compound `agents-inc` call. Write slots in one call, dispatch in the next. Auto mode refuses `dangerouslyDisableSandbox`. Never retry unchanged (D65, D66, D71).
+- Sandboxed Claude Code session: Ask the operator to add `{"sandbox": {"excludedCommands": ["agents-inc *"]}}` to `<project>/.claude/settings.local.json` or the user-wide Claude Code settings file, then rerun `agents-inc dispatch` as one plain command: no `cd`, `&&`, `;`, pipe, redirect, heredoc, `$(...)` or env prefix. The session never disables the sandbox (`dangerouslyDisableSandbox`) and never edits settings files itself; hand the setting to the operator.
+- Dispatch exits 69 with `detail=caller-sandboxed` or `caller-sandboxed-codex`: apply the route in the bullet above. Never retry unchanged (D65, D66).
 - For a required approval, use the host's approval flow. Proceed when granted. On denial, report the blocked step and continue independent work.
 - Workers inherit operator hooks. A hook that needs host state must check `AGENTS_INC_WORKER` and write only under `$TMPDIR`; agents-inc does not change operator hooks.
 - Operator changes the premise: stop the running delegate first.

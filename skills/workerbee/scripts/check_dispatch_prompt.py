@@ -604,6 +604,8 @@ def main() -> int:
         print("COMPLIANT")
     elif missing:
         print(f"NON-COMPLIANT missing elements: [{', '.join(str(m) for m in label_missing(missing))}]")
+        if 2 in missing:
+            print("Rule 2: the SUCCESS GATE line needs a backticked command (the gate runs it); a gate line without one does not count.")
         if 3 in missing:
             print("Rule 3: the FAILURE GATE line needs a backticked command (the gate runs it); a gate line without one does not count.")
         emit_missing(contract_text and (text + "\n" + contract_text) or text, missing)

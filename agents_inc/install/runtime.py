@@ -634,7 +634,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     if write and not tools:
         raise ValueError("--write needs --tools (astra, sol, terra, or luna with --tools; without --no-tools)")
     if write_dir is not None and not tools:
-        raise ValueError("--run-dir needs tools")
+        raise ValueError("--run-dir needs tools: the run directory receives the delegate's sandboxed writes; with --host-tools or --no-tools the caller's host runs every tool, so leave --run-dir out")
     if network and (not tools or lead_dir is not None):
         raise ValueError("--network needs tools on and no --lead")
     if host_tools and tools:

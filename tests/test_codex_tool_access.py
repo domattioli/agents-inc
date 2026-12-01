@@ -289,6 +289,7 @@ class ProfileTest(unittest.TestCase):
             run_codex("sol", "medium", Path("/w"), io.StringIO("p"), SimpleNamespace(codex_path=EXE), EFF,
                       no_tools=True, write_dir=Path("/w/r"))
         self.assertIn("--run-dir needs tools", str(cm.exception))
+        self.assertIn("leave --run-dir out", str(cm.exception))
 
     def test_run_dir_read_only_profile_equals_write(self):
         d = Path("/w/r")
