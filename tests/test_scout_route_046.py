@@ -106,6 +106,10 @@ class ScoutRouteTests(unittest.TestCase):
         new = mod.handle_initialize(1, {"protocolVersion": "2025-06-18"})
         self.assertEqual(new["result"]["protocolVersion"], "2025-06-18")
         self.assertIn("structuredContent", self.run_scout("CONVERSATION_ID=T-1\n"))
+        for bogus in ("9999-01-01", "unknown", None):
+            res = mod.handle_initialize(1, {"protocolVersion": bogus})
+            self.assertEqual(res["result"]["protocolVersion"], "2024-11-05")
+            self.assertNotIn("structuredContent", self.run_scout("CONVERSATION_ID=T-1\n"))
 
     def test_requests_need_resumable_id(self):
         self.addCleanup(mod.handle_initialize, 1, {})

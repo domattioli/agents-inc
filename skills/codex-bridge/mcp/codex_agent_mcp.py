@@ -126,14 +126,16 @@ def send_response(obj):
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
 
+SUPPORTED_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18")
+STRUCTURED_VERSIONS = ("2025-06-18",)
 NEGOTIATED_VERSION = "2024-11-05"
 
 
 def handle_initialize(req_id, params=None):
-    """Handle initialize method; echo a client protocolVersion of 2025-06-18 or later."""
+    """Handle initialize method; echo a supported client protocolVersion, else answer 2024-11-05."""
     global NEGOTIATED_VERSION
     asked = (params or {}).get("protocolVersion") if isinstance(params, dict) else None
-    NEGOTIATED_VERSION = asked if isinstance(asked, str) and asked >= "2025-06-18" else "2024-11-05"
+    NEGOTIATED_VERSION = asked if asked in SUPPORTED_VERSIONS else "2024-11-05"
     return {
         "jsonrpc": "2.0",
         "id": req_id,
@@ -398,7 +400,7 @@ def handle_tools_call(req_id, params):
     if requests:
         content.append({"type": "text", "text": "scout_requests (supervisor decides each; grant, trim or refuse; run each granted one as a Grunt read task under the routing table, then resume with conversation_id and pass scout_decisions): " + json.dumps(requests)})
     result = {"content": content}
-    if requests and NEGOTIATED_VERSION >= "2025-06-18":
+    if requests and NEGOTIATED_VERSION in STRUCTURED_VERSIONS:
         result["structuredContent"] = {"scout_requests": requests}
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
