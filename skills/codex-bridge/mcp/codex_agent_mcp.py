@@ -4,6 +4,8 @@ import sys
 import subprocess
 import os
 import re
+import signal
+import tomllib
 
 # All 4 seats by default (luna, terra, sol, astra), slugs from agents_inc/routing.json (the single alias source, D-pin rule);
 # the luna literal is the fallback. Roster / env-map overrides still replace a slug or add an alias.
@@ -108,7 +110,9 @@ def handle_tools_list(req_id):
                                     "reads files and runs read-only commands under cwd, but writes no files, has no network "
                                     "and cannot run `agents-inc dispatch` or nested codex; ask for file content in the reply, "
                                     "or use `agents-inc dispatch` for write work. Time limit: %ds by default and for "
-                                    "low/medium, %ds high, %ds xhigh; after a timeout, resume with conversation_id."
+                                    "low/medium, %ds high, %ds xhigh; overall deadline is the limit plus 30s. "
+                                    "Preflight checks Codex login and enabled MCP bearer token environment variables; "
+                                    "after a timeout, resume with conversation_id."
                                     % (", ".join(models), DEFAULT_TIMEOUT, TIMEOUT_BY_EFFORT["high"],
                                        TIMEOUT_BY_EFFORT["xhigh"])),
                     "inputSchema": {
@@ -188,6 +192,29 @@ def _result(req_id, text, is_error=False):
     return {"jsonrpc": "2.0", "id": req_id, "result": res}
 
 
+def token_preflight(env, codex_home):
+    auth = os.path.join(codex_home, "auth.json")
+    if not os.path.isfile(auth) and not env.get("OPENAI_API_KEY") and not env.get("CODEX_API_KEY"):
+        return (f"Error: DelegateAgent preflight: no Codex token (no {auth}, OPENAI_API_KEY and "
+                "CODEX_API_KEY unset); run codex login in a terminal")
+    try:
+        with open(os.path.join(codex_home, "config.toml"), "rb") as fh:
+            config = tomllib.load(fh)
+        servers = config.get("mcp_servers", {})
+        if not isinstance(servers, dict):
+            return ""
+        for name, server in servers.items():
+            if not isinstance(server, dict) or server.get("enabled") is False:
+                continue
+            token = server.get("bearer_token_env_var")
+            if isinstance(token, str) and not env.get(token):
+                return (f"Error: DelegateAgent preflight: Codex MCP server {name} needs token {token}, "
+                        "which is unset; set it or disable that server in config.toml")
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
 def handle_tools_call(req_id, params):
     """Handle tools/call method."""
     if params.get("name") != "DelegateAgent":
@@ -223,40 +250,56 @@ def handle_tools_call(req_id, params):
 
     limit = TIMEOUT_BY_EFFORT.get(effort, DEFAULT_TIMEOUT)
     env = dict(os.environ, CODEXAGENT_TIMEOUT=str(limit))
+    codex_home = env.get("CODEX_HOME") or os.path.join(env.get("HOME", os.path.expanduser("~")), ".codex")
+    error = token_preflight(env, codex_home)
+    if error:
+        return _result(req_id, error, True)
 
     try:
-        result = subprocess.run(
+        proc = subprocess.Popen(
             cmd,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=limit + 30,
             cwd=cwd,
             env=env,
-            stdin=subprocess.DEVNULL
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
-        return _result(req_id, _timeout_msg(limit, effort), True)
+        try:
+            stdout, stderr = proc.communicate(timeout=limit + 30)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
+            return _result(req_id, _timeout_msg(limit, effort) +
+                           f"; overall DelegateAgent deadline {limit + 30}s reached, process group killed", True)
     except Exception as e:
         return _result(req_id, f"Error: {str(e)}", True)
 
-    stderr = result.stderr or ""
+    stderr = stderr or ""
     last = _last_line(stderr)
-    if result.returncode == TIMEOUT_EXIT:
+    if proc.returncode == TIMEOUT_EXIT:
         return _result(req_id, _timeout_msg(limit, effort, _thread_id(stderr)), True)
-    if result.returncode != 0 or not (result.stdout or "").strip():
-        if result.returncode != 0:
-            msg = "Error: codex exited %d" % result.returncode
+    if proc.returncode != 0 or not (stdout or "").strip():
+        if proc.returncode != 0:
+            msg = "Error: codex exited %d" % proc.returncode
         else:
             msg = "Error: empty result from codex (exit 0)"
         if last:
             msg += ": " + last
-        if _codex_model_rejected(result.returncode, stderr):
+        if _codex_model_rejected(proc.returncode, stderr):
             msg += MODEL_REJECT_HINT
         elif _codex_auth_failed(stderr):
             msg += ". Codex login failed; run `codex login` in a terminal"
         return _result(req_id, msg, True)
 
-    content = [{"type": "text", "text": result.stdout}]
+    content = [{"type": "text", "text": stdout}]
     for line in stderr.splitlines():
         if line.startswith("CONVERSATION_ID="):
             content.append({"type": "text", "text": "conversation_id: " + line.split("=", 1)[1].strip()})

@@ -796,6 +796,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
         if asked == "unknown" and refused_asks: asked = str(refused_asks)
         line = f"agents-inc run: codex {slug} returned an empty reply (request_user_input calls: {asked})"
         if refused_asks:
+            line = f"agents-inc run: codex {slug} failed: tried unavailable tool request_user_input ({asked} calls)"
             line += ("; cause: the model asked the user a question, and request_user_input is unavailable in "
                      "`codex exec` Default mode. Restate the task so it needs no confirmation, or use a Claude rung")
         sys.stderr.write(line + "\n")
