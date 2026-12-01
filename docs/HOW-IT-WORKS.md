@@ -303,7 +303,7 @@ Moved from the README for release 0.3.0.
 
 ### Reporting chain (0.3.0)
 
-Every dispatch prompt carries a line of the form `REPORTING CHAIN: <delegate> reports to <supervisor>; <supervisor> reports to <executive>; <executive> reports to the operator`. Precedence: explicit slot (`DELEGATE`, `SUPERVISOR`, `EXECUTIVE`), then the setting, then the ladder default. Set the default with `agents-inc models chain supervisor=opus executive=fable`; it writes key `chain` in `~/.config/agents-inc/settings.json`. `agents-inc models chain` with no value lists the setting, and `--clear` removes it. `check_dispatch_prompt.py` rejects a chain whose seat ranks above the seat it reports to. Slot details: [../skills/workerbee/slots.md](../skills/workerbee/slots.md).
+Every dispatch prompt carries a line of the form `REPORTING CHAIN: <delegate> reports to <supervisor>; <supervisor> reports to <executive>; <executive> reports to the operator`. Precedence: explicit slot (`DELEGATE`, `SUPERVISOR`, `EXECUTIVE`), then the setting, then the default: `CoS` for the supervisor (D97), the executive-rung alias of the delegate's vendor for the executive. Set the default with `agents-inc models chain supervisor=opus executive=fable`; it writes key `chain` in `~/.config/agents-inc/settings.json`. `agents-inc models chain` with no value lists the setting, and `--clear` removes it. `check_dispatch_prompt.py` rejects a chain whose seat ranks above the seat it reports to. Slot details: [../skills/workerbee/slots.md](../skills/workerbee/slots.md).
 
 ### Prompt contract
 
@@ -390,7 +390,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 - Verification order
   1. **Verifier** ([../agents_inc/verifier.py](../agents_inc/verifier.py)): deterministic, no model call; quote accuracy, file existence, hash match, arithmetic. About 100–500 ms, $0. FAIL stops and returns to a human.
   2. **Reviewer** ([../agents_inc/reviewer.py](../agents_inc/reviewer.py)): semantic review by a different vendor. About 2–20 s. Returns PASS, FAIL or `same_vendor`; `same_vendor` makes no call and means a person must review.
-  3. **Ledger** ([../agents_inc/ledger.py](../agents_inc/ledger.py)): append-only dual write, `~/.workerbees/ledger.jsonl` and `~/.workerbees/ledger.db`. About 10–50 ms per node.
+  3. **Ledger** ([../agents_inc/ledger.py](../agents_inc/ledger.py)): append-only; the governed pipeline writes `<workspace>/.workerbees/ledger.jsonl` and its SQLite store `workerbees.db` beside it; native host rows go to `<install state>/host-ledger/.workerbees/ledger.jsonl` (JSONL only, `host_ledger.py`). Nothing writes `~/.workerbees/`. About 10–50 ms per node.
   - Decision: ACCEPTED when all gates pass, otherwise NEEDS_REVIEW ([../agents_inc/pipeline.py](../agents_inc/pipeline.py)).
   - Illustrative 500-word summary: Worker haiku 2 s + $0.01, verifier 0.2 s, reviewer terra 8 s + $0.04, ledger 0.05 s; about 10 s + $0.05 in total.
 - Schema

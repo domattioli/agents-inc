@@ -19,6 +19,18 @@ docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/docker/stress_check.sh
 
 A fix must work with no setup beyond `agents-inc install`. Without docker, run `python3 -m unittest discover -s tests -p 'test_*.py'` on Python 3.11 or later.
 
+## Path overrides
+
+Each per-user default location has one environment override. The override is a file path; `~` expands. Set it before you start the tool. Defaults stay as listed (D99).
+
+| Default | Override | Used by |
+|---|---|---|
+| Key store `~/.config/workerbees/.env` | `AGENTS_INC_KEY_STORE` | `agents_inc/keys.py`, `agents_inc/install/native_http.py` |
+| Shared env file `~/Projects/.env` | `AGENTS_INC_PROJECTS_ENV` | the same two modules and `skills/codex-bridge/scripts/gask.sh`, `mask.sh`, `oask.sh` |
+| Statusline config `scripts/statusline.d/config.json` | `AGENTS_INC_STATUSLINE_CONFIG` (the `--config` flag wins) | `scripts/statusline.d/collect_usage.py` |
+
+Tests for the overrides use temporary files and never read a real key file: `tests/test_path_overrides.py`. Statusline details: [scripts/statusline.d/SPEC.md](../scripts/statusline.d/SPEC.md).
+
 ## Pull requests
 
 Work on a feature branch. Open the PR against `development`. Never push to `main` or force-push.
