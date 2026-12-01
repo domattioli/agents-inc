@@ -160,7 +160,22 @@ def _group_gone(pgid: int) -> bool:
         os.killpg(pgid, 0)
     except ProcessLookupError:
         return True
-    return False
+    proc = Path('/proc')
+    if not proc.is_dir():
+        return False
+    # Issue #198: a PID-1 test runner may leave killed children as zombies.
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
+            if int(fields[2]) == pgid and fields[0] != 'Z':
+                return False
+        except FileNotFoundError:
+            continue  # The process exited during the scan.
+        except (OSError, IndexError, ValueError):
+            return False
+    return True
 
 
 class StreamRunTest(unittest.TestCase):
