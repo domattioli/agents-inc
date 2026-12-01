@@ -2588,7 +2588,7 @@ def _resume_turn(args, holder: dict) -> int:
         holder["refusal"] = "refused-resume"
         return EXIT_USAGE
     if not args.message:
-        print("dispatch: --resume needs --message", file=sys.stderr)
+        print("dispatch: --resume needs --message: the text of the next turn, for example --message 'continue from where you stopped'", file=sys.stderr)
         _emit_refusal("resume-refused", "--resume without --message")
         holder["refusal"] = "refused-resume"
         return EXIT_USAGE

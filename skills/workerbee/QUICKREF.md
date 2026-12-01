@@ -45,6 +45,17 @@ Roles by rung per D78. Table shows shipped defaults; operator's `roles` settings
 - CLASSIFICATION values: public, internal, confidential.
 - Slots files go in the repo's git-ignored `.scratch/<task>/`, never the scratchpad or /tmp. The relay refuses a path outside the session cwd (`slots-outside-repo`); the dispatch CLI `--slots` does not check.
 - BASH_ALLOW, not ALLOWLIST, grants Bash commands. A task that acts on an external system needs a gate that checks that effect.
+- GATES keys are `argv`, `cwd`, `timeout_s`, `expect_rc`, and `network`; there is no `env` key, so put environment variables in argv as `["env", "NAME=value", "cmd", ...]`.
+- Gates run without a shell under the system PATH; name the project interpreter (`.venv/bin/python -m pytest`) when system python3 lacks the package.
+- A watch-mode runner never exits; pass its run-once flag (`npm test -- --run`, `CI=1`) and keep `timeout_s` low.
+- A failed gate prints `gate failed rc=<n> cmd=<argv> last=<line>` and the status line `gates=<passed>/<total> failed:<program>:rc=<n>`.
+- Delegate Bash is limited to BASH_ALLOW prefixes; dispatch runs GATES after the delegate exits.
+- FILES_IN_SCOPE takes exact paths only: a glob (`*`, `?`, `[`) is refused at launch (`refused-scope`, exit 3). List each file; a file the delegate creates counts as in scope.
+- The `<snapshot>` placeholder is filled only by `agents-inc dispatch`; a prompt rendered for a native Agent brief or by hand must replace it with the path from `pre_dispatch_snapshot.py capture`.
+- A success or failure gate line counts only with a backticked command (lint items 2 and 3). handoff-lint findings are advisory and never make a run red.
+- `--resume <run_dir>` needs `--message <next turn text>`. `agents-inc run --run-dir` needs tools; with `--host-tools` or `--no-tools` leave it out.
+- A long dispatch prints nothing until it ends: run it in the background and poll `<run_dir>/events.jsonl` or `run.json` state.
+- `run spec not mirrored: ...` means only the optional copy of run.json and prompt.md into the home repo was skipped; no ledger record is lost and no action is needed.
 - Coupled work (code plus its tests) goes to one delegate. Two delegates writing in one cwd at the same time trip each other's scope snapshot (`unverified scope-foreign-change`).
 - MCP tool DelegateAgent (deferred in Claude Code; astra, sol, terra, luna) runs Codex `-s read-only`: no file writes, no network, no `agents-inc dispatch` or nested codex, so no scouts. Time limit 300s default/low/medium, 900s high, 1800s xhigh; resume with conversation_id. Write work or scouts: `agents-inc dispatch`.
 - A Codex delegate (astra, sol, terra, luna) reads only inside the dispatch cwd; dispatch warns on stderr for TASK or FILES_IN_SCOPE paths outside it. Run one dispatch per repo with cwd set to that repo, or inline the text in the brief.

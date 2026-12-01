@@ -266,6 +266,16 @@ class MissingLabelTest(unittest.TestCase):
         self.assertIn("3 failure-gate", res.stdout)
         self.assertIn("FAILURE GATE line needs a backticked command", res.stdout)
 
+    def test_cli_explains_success_gate_needs_command(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "p.md"
+            p.write_text("SUCCESS GATE: all tests pass\n", encoding="utf-8")
+            res = subprocess.run([sys.executable, cdp.__file__, str(p)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("Rule 2: the SUCCESS GATE line needs a backticked command (the gate runs it); a gate line without one does not count.", res.stdout)
+
 class SharedRungSourceTest(unittest.TestCase):
     def test_renderer_and_checker_share_rung_source(self):
         import dispatch_rungs
