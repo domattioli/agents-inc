@@ -268,7 +268,7 @@ def stale_refusal(paths: InstallPaths) -> str:
             f"Operator: run this yourself in a terminal (it edits your Claude user settings, so an agent must not run it): agents-inc repair --source {source}")
 
 def _sandbox_exclusion(paths: InstallPaths) -> list[str]:
-    """#100: a Claude Code session that sandboxes Bash cannot start a dispatch (#94) until `agents-inc dispatch *` (or the legacy `agents-inc *`) sits in
+    """#100: a Claude Code session that sandboxes Bash cannot start a dispatch (#94) until `agents-inc dispatch *` (the supported pattern; the broad `agents-inc *` no longer counts, D98) sits in
     `sandbox.excludedCommands` of ~/.claude/settings.json. Warn only when that settings file exists."""
     settings = paths.home / ".claude/settings.json"
     try:
@@ -277,8 +277,8 @@ def _sandbox_exclusion(paths: InstallPaths) -> list[str]:
     sandbox = data.get("sandbox") if isinstance(data, dict) else None
     excluded = sandbox.get("excludedCommands", []) if isinstance(sandbox, dict) else []
     out = []
-    if not any(e in ("agents-inc *", "agents-inc dispatch *") for e in excluded if isinstance(e, str)):
-        out.append("WB_SANDBOX_EXCLUDE_MISSING")  # the narrow `agents-inc dispatch *` or the legacy `agents-inc *`
+    if "agents-inc dispatch *" not in [e for e in excluded if isinstance(e, str)]:
+        out.append("WB_SANDBOX_EXCLUDE_MISSING")  # only the narrow `agents-inc dispatch *` counts (D98)
     return out
 
 def _mod_missing(release: Path, home: Path, runner, which) -> list[str]:

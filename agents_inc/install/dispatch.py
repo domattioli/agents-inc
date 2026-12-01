@@ -604,7 +604,7 @@ def worker_settings_arg(base: bool, read_only: bool) -> str | None:
     return json.dumps(settings)
 # #94: AGENTS_INC_ALLOW_SANDBOXED=1 lets dispatch start inside another sandbox (tests, a caller that knows better).
 ALLOW_SANDBOXED_ENV = "AGENTS_INC_ALLOW_SANDBOXED"
-SANDBOX_FIX = ('do not retry unchanged; ask the operator to add {"sandbox": {"excludedCommands": ["agents-inc *"]}} to '
+SANDBOX_FIX = ('do not retry unchanged; ask the operator to add {"sandbox": {"excludedCommands": ["agents-inc dispatch *"]}} to '
                '<project>/.claude/settings.local.json or the user-wide Claude Code settings file, then rerun '
                '`agents-inc dispatch` as one plain command: no cd, &&, ;, pipe, redirect, heredoc, $(...) or env prefix. '
                'The session never disables the sandbox (no dangerouslyDisableSandbox) and never edits settings files itself; '
