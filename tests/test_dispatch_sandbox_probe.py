@@ -96,7 +96,7 @@ class LaunchBranchTest(unittest.TestCase):
     def test_fail_refused_with_both_routes(self):
         exc, _ = self._launch("claude", "sonnet", False)
         self.assertEqual(exc.code, "caller-sandboxed")
-        self.assertIn("allowedDomains", dispatch.SANDBOX_FIX)
+        self.assertIn('"excludedCommands": ["agents-inc *"]', dispatch.SANDBOX_FIX)
         self.assertIn("one plain command", dispatch.SANDBOX_FIX)
 
     def test_no_settings_when_not_sandboxed(self):
