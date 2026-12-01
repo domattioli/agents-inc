@@ -57,7 +57,7 @@ D55 in `docs/DECISIONS.md` records this.
 
 ## CoS steps (cutting the release)
 
-Before cleaning the local `.scratch` directory, inspect unpushed commits with `git rev-list --count @{u}..HEAD`, inspect `git stash list`, and review scratch files for patches or other work that has not been committed. Keep files newer than seven days and retain anything needed for active runs or recovery. Remove older unneeded files only after that review; do not delete the directory wholesale.
+Before cleaning the local `.scratch` directory, run `python3 scripts/clear_scratch.py` to print the pre-checks and a dry-run manifest. Review the manifest and add any paths to keep to a keep-list file passed with `--keep-file`, then rerun with `--delete`. Entries with a file newer than seven days and git repositories with unsaved work are never deleted.
 
 1. Before tagging, review the [BenchLM triage evidence](benchlm-triage.md) if a local snapshot is used: refresh it from an authorized source, verify model IDs, job, direct/proxy evidence, cohort and source date, check the applicable data terms, then run `python3 -m agents_inc.benchlm /path/to/snapshot.json`. The command validates structure and freshness, not the correctness of the source data. If no authorized current data is available, leave the advisory off; do not bundle rankings or block the release.
 2. Pre-tag gate. Both commands must pass:
