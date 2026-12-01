@@ -179,11 +179,11 @@ class DispatchCliTest(CliBase):
 
     def test_dry_run_derives_claude_chain(self):
         self.assertEqual(self._chain_line("haiku"), [
-            "REPORTING CHAIN: haiku reports to sonnet; sonnet reports to fable; fable reports to the operator"])
+            "REPORTING CHAIN: haiku reports to CoS; CoS reports to fable; fable reports to the operator"])
 
     def test_dry_run_derives_codex_chain(self):
         self.assertEqual(self._chain_line("luna"), [
-            "REPORTING CHAIN: luna reports to terra; terra reports to astra; astra reports to the operator"])
+            "REPORTING CHAIN: luna reports to CoS; CoS reports to astra; astra reports to the operator"])
 
     def _launch(self, model, stdout=GOOD_REPORT, extra=()):
         calls = {}
