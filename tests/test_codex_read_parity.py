@@ -1,0 +1,82 @@
+"""Codex read parity and the shared secret-file wall."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from agents_inc.install.dispatch import SECRET_READ_GLOBS, worker_settings_arg
+from agents_inc.install.runtime import codex_secret_denies, permission_args, permission_profile
+
+NEW_GLOBS = (
+    '**/.git-credentials', '**/*.jks', '**/*.keystore', '**/*.tfvars', '**/.kube/**',
+    '**/.docker/config.json', '**/secrets.*', '**/service-account*.json', '**/.htpasswd',
+    '**/.config/gh/hosts.yml', '**/.config/gcloud/**',
+)
+SAMPLES = (
+    '.git-credentials', 'test.jks', 'test.keystore', 'test.tfvars', '.kube/test',
+    '.docker/config.json', 'secrets.test', 'service-account-test.json', '.htpasswd',
+    '.config/gh/hosts.yml', '.config/gcloud/test',
+)
+
+
+class ReadParityTest(unittest.TestCase):
+    def test_relative_glob_anchor(self):
+        self.assertEqual(codex_secret_denies(('*.jks', '**/.env')), ('/**/*.jks', '/**/.env'))
+
+    def test_default_profile_unchanged(self):
+        expected = {'":minimal"': 'read', '"/opt/homebrew"': 'read', '"/private/tmp"': 'read',
+                    '"/System/Library/Perl"': 'read', '"/w"': 'write',
+                    '"/h/.codex/generated_images"': 'read', '"/h/.codex/skills"': 'read'}
+        expected.update({f'"/h/{name}"': 'none' for name in
+                         ('.ssh', '.config', '.claude', '.codex-bridge', '.local', '.aws', '.gnupg', '.netrc')})
+        with mock.patch('agents_inc.install.runtime.os.path.realpath', side_effect=lambda p: str(p)), \
+             mock.patch.object(Path, 'is_file', return_value=False), mock.patch.object(Path, 'exists', return_value=False):
+            expected['"/tmp"'] = 'read'
+            self.assertEqual(permission_profile(Path('/w'), True, home=Path('/h'), read_parity=False), expected)
+
+    def test_root_and_codex_home(self):
+        profile = permission_profile(Path('/w'), False, home=Path('/h'), read_parity=True)
+        self.assertEqual(profile['"/"'], 'read')
+        self.assertEqual(profile['"/h/.codex"'], 'none')
+        self.assertEqual(profile['"/h/.codex/skills"'], 'read')
+
+    @unittest.skipUnless(sys.platform == 'darwin' and shutil.which('codex') and
+                         os.environ.get('AGENTS_INC_LIVE_CODEX_SANDBOX') == '1', 'live sandbox disabled')
+    def test_live_sandbox(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            for name in (*SAMPLES, 'ok.txt'):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('sample')
+            args = permission_args(root, True, home=root / 'home', read_parity=True)
+            for name in (*SAMPLES, 'ok.txt'):
+                with self.subTest(name=name):
+                    result = subprocess.run([shutil.which('codex'), 'sandbox', *args, '--', '/bin/cat', str(root / name)],
+                                            cwd=root, capture_output=True, text=True, timeout=60)
+                    if name == 'ok.txt':
+                        self.assertEqual((result.returncode, result.stdout), (0, 'sample'))
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+
+
+def _glob_test(glob, codex):
+    def check(self):
+        if codex:
+            profile = permission_profile(Path('/w'), True, home=Path('/h'), read_parity=True)
+            self.assertEqual(profile[f'"/{glob}"'], 'none')
+        else:
+            self.assertIn(glob, SECRET_READ_GLOBS)
+            denies = json.loads(worker_settings_arg(False, True))['permissions']['deny']
+            self.assertIn(f'Read({glob})', denies)
+    return check
+
+
+for index, glob in enumerate(NEW_GLOBS):
+    setattr(ReadParityTest, f'test_claude_glob_{index}', _glob_test(glob, False))
+    setattr(ReadParityTest, f'test_codex_glob_{index}', _glob_test(glob, True))
