@@ -35,7 +35,7 @@ export const normalizeView = (v: Partial<View> | undefined): View => ({ ...EMPTY
 export const isFreeRun = (r: { meta?: string }): boolean => / · (agent\.sh|free dispatch)$/.test(String(r.meta ?? ''))
 
 // One start made from this pane. Lives in memory only; keyed by launch stamp.
-export type JobKind = 'native' | 'dispatch' | 'free'
+export type JobKind = 'native' | 'dispatch'
 export type Job = {
   stamp: string
   kind: JobKind
@@ -103,7 +103,7 @@ export const compose = (s: PaneState): TreeRow[] => {
     id: j.stamp,
     label: j.task.replace(/\s+/g, ' ').trim(),
     state: j.state,
-    meta: `${j.model} · ${j.kind === 'free' ? 'agent.sh' : j.kind}`,
+    meta: `${j.model} · ${j.kind}`,
     note: j.note,
   }))
   return [...jobs, ...s.base].map((r, i) => ({ ...r, n: i + 1 }))
@@ -119,11 +119,10 @@ export const MODELS: Pick[] = [
   { value: 'terra', label: 'terra · OpenAI (dispatch)' },
   { value: 'sol', label: 'sol · OpenAI (dispatch)' },
   { value: 'astra', label: 'astra · OpenAI (dispatch)' },
-  { value: 'gemini', label: 'gemini · free (agent.sh)' },
-  { value: 'mistral', label: 'mistral · free (agent.sh)' },
-  { value: 'openrouter', label: 'openrouter · free (agent.sh)' },
+  { value: 'gemini-flash', label: 'gemini-flash · Gemini (native)', native: { subagentType: 'agents-inc:gemini-flash' } },
+  { value: 'codestral', label: 'codestral · Mistral (native)', native: { subagentType: 'agents-inc:codestral' } },
+  { value: 'nemotron-ultra', label: 'nemotron-ultra · OpenRouter (native)', native: { subagentType: 'agents-inc:nemotron-ultra' } },
 ]
-export const FREE = new Set(['gemini', 'mistral', 'openrouter'])
 export const EFFORTS = ['low', 'medium', 'high', 'max'].map(v => ({ value: v, label: v }))
 
 // A short model name for display: an alias as is (sonnet), a full id without a leading `claude-` and a trailing version or
@@ -244,32 +243,6 @@ export const stampOf = (iso: string): string => {
   return Number.isNaN(t) ? '' : new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
 }
 export const isoStamp = (): string => stampOf(new Date().toISOString())
-
-// A free-model start (agent.sh) writes a run-style dir under RUNS: run.json with kind 'free', and
-// events.jsonl with one agent_message row per output line and a closing run.end row. No gates, no ledger row.
-export const startFreeRun = async (write: (path: string, text: string) => Promise<unknown>, model: string, task: string, slots: string) => {
-  const base = `${RUNS}/${isoStamp()}-${model}-free${String(Date.now()).slice(-6)}`
-  const rows: string[] = []
-  const row = (event: any) => rows.push(JSON.stringify({ event }))
-  const flush = () => write(`${base}/events.jsonl`, rows.join('\n') + '\n')
-  await write(`${base}/run.json`, JSON.stringify({ model, kind: 'free', slots, task, via: 'agent.sh' }, null, 1))
-  row({ type: 'item.completed', item: { type: 'agent_message', text: `agent.sh submit --backend ${model} (no gates, no ledger row)` } })
-  await flush()
-  let partial = ''
-  return {
-    out: async (text: string) => {
-      const parts = (partial + text).split('\n')
-      partial = parts.pop() ?? ''
-      for (const l of parts) if (l.trim()) row({ type: 'item.completed', item: { type: 'agent_message', text: l } })
-      if (parts.length) await flush()
-    },
-    end: async (code: number | null) => {
-      if (partial.trim()) row({ type: 'item.completed', item: { type: 'agent_message', text: partial } })
-      row({ type: 'run.end', outcome: code === 0 ? 'green' : code === 4 ? 'unverified' : 'red', rc: code })
-      await flush()
-    },
-  }
-}
 
 type ListedAgent = { id: string; type?: string; name?: string; description?: string; status?: string; parentId?: string }
 

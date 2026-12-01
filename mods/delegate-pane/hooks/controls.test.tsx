@@ -135,22 +135,17 @@ test('the new-agent form starts luna as a native subagent', async ($, on) => {
   await ui.unmount()
 })
 
-test('a free model starts through agent.sh, not dispatch', async ($, on) => {
-  const seen: string[][] = []
-  on('fs.write', () => ({ value: undefined as any }))
-  on('process.spawn', async function* (_$, e) {
-    seen.push([...e.argv])
-    yield { stream: 'stdout', text: 'hi\n' }
-    return { value: { code: 0, signal: null } }
-  })
+test('codestral starts as a native subagent without a process', async ($, on) => {
+  const spawned: any[] = []
+  const processes: string[][] = []
+  on('agent.spawn', (_$, e: any) => { spawned.push(e); return { model: 'codestral' } as any })
+  on('process.spawn', async function* (_$, e) { processes.push([...e.argv]); return { value: { code: 0, signal: null } } })
   await start($, on)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui.select({ key: 'model', value: 'gemini' })
+  await ui.select({ key: 'model', value: 'codestral' })
   await ui.input({ key: 'task', text: 'summarize README.md' })
-  const argv = seen.find(a => a.includes('submit')) ?? []
-  expect(argv[0]?.endsWith('skills/codex-bridge/scripts/agent.sh')).toBe(true)
-  expect(argv[argv.indexOf('--backend') + 1]).toBe('gemini')
-  expect(seen.some(a => a.includes('dispatch'))).toBe(false)
+  expect(spawned[0]?.subagent_type ?? spawned[0]?.subagentType).toBe('agents-inc:codestral')
+  expect(processes.length).toBe(0)
   await ui.unmount()
 })
 
@@ -237,46 +232,6 @@ test('a dispatch job row ends once its run dir appears', async ($, on) => {
   await ui.unmount()
 })
 
-test('a free job row ends done or failed with its exit code, with no stop control', async ($, on) => {
-  on('fs.write', () => ({ value: undefined as any }))
-  on('process.spawn', async function* () {
-    yield { stream: 'stdout', text: 'all good\n' }
-    return { value: { code: 0, signal: null } }
-  })
-  await start($, on)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.select({ key: 'model', value: 'mistral' })
-  await ui.input({ key: 'task', text: 'free task' })
-  expect((await ui.find({ type: 'Button', text: /free task/ }))?.text).toContain('done')
-  expect((await ui.find({ type: 'Text', text: /exit 0: all good/ }))?.text).toContain('all good')
-  expect(await ui.find({ type: 'Button', text: /cancel/ })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('a free start writes a run-style dir: run.json kind free, output rows, run.end', async ($, on) => {
-  const wrote: Record<string, string> = {}
-  on('fs.write', ($2: any, e: any) => {
-    wrote[e.path] = e.text ?? e.content ?? e.data ?? ''
-    return { value: undefined as any }
-  })
-  on('process.spawn', async function* () {
-    yield { stream: 'stdout', text: 'line one\nline two\n' }
-    return { value: { code: 0, signal: null } }
-  })
-  await start($, on)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.select({ key: 'model', value: 'gemini' })
-  await ui.input({ key: 'task', text: 'free run dir' })
-  await ui.find({ type: 'Button', text: /free run dir/ })
-  const rj = Object.keys(wrote).find(k => /agents-inc-runs\/\d{8}T\d{6}Z-gemini-free\d+\/run\.json$/.test(k))
-  expect(rj).toBeDefined()
-  expect(JSON.parse(wrote[rj!]!).kind).toBe('free')
-  const ev = wrote[rj!.replace('run.json', 'events.jsonl')]!
-  expect(ev).toContain('line two')
-  expect(ev).toContain('"run.end"')
-  await ui.unmount()
-})
-
 // 3 HONEST FORM
 test('the form shows effort only for dispatch models and says what the others use', async ($, on) => {
   await start($, on)
@@ -285,9 +240,9 @@ test('the form shows effort only for dispatch models and says what the others us
     await ui.select({ key: 'model', value: 'luna' })
     expect(await ui.find({ key: 'effort' })).toBeUndefined()
     expect((await ui.find({ type: 'Text', text: /effort: session's/ }))?.text).toContain("session's")
-    await ui.select({ key: 'model', value: 'gemini' })
+    await ui.select({ key: 'model', value: 'gemini-flash' })
     expect(await ui.find({ key: 'effort' })).toBeUndefined()
-    expect((await ui.find({ type: 'Text', text: /backend default/ }))?.text).toContain('backend default')
+    expect((await ui.find({ type: 'Text', text: /effort: session's/ }))?.text).toContain("session's")
     expect(await ui.find({ type: 'Text', text: /read-only · writes only report.md/ })).toBeUndefined()
     await ui.select({ key: 'model', value: 'sol' })
     expect(await ui.find({ key: 'effort' })).toBeDefined()

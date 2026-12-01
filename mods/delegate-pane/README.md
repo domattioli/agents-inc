@@ -15,7 +15,7 @@ Under the feed, the pane lists who delegates to whom. It replaces the retired `a
 
 ## New agent and message
 
-- The new-agent form starts a delegate from a model and, for dispatch models, an effort. A free model (Gemini, Mistral, OpenRouter) starts through `agent.sh`. A new job shows as one row until its agent or run directory appears.
+- The new-agent form starts a delegate from a model and, for dispatch models, an effort. A free model (Gemini, Mistral, OpenRouter) starts as a native agents-inc type. A new job shows as one row until its agent or run directory appears.
 - The message box sends text to the row you pick. A message to a finished dispatch run resumes it. A free run takes no messages: the pane says `this run takes no messages`.
 - Below 34 columns the form and the message box fold behind one line, `▸ new agent / message`. The tree stays. Click the line to unfold both; the pane keeps the choice for the session.
 
