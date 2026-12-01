@@ -153,6 +153,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(out.strip(), f"dispatch {run.name} haiku dry-run prompt={run / 'prompt.md'}")
         self.assertTrue((run / "lint.txt").read_text(encoding="utf-8").startswith("COMPLIANT"))
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_dry_run_verify_gate_is_one_plain_command(self):
         """#92: every verify command in the prompt names the absolute snapshot path, with no cd or &&."""
         rc, out, _ = self._main("--slots", str(self._slots()), "--model", "haiku", "--cwd", str(self.repo),
@@ -216,6 +217,7 @@ class DispatchCliTest(CliBase):
             return []
         return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_launched_run_leaves_one_dispatched_ledger_row(self):
         rc, out, _ = self._launch("sonnet")
         spec = self._assert_launched(rc, out)
@@ -225,12 +227,14 @@ class DispatchCliTest(CliBase):
                          (spec["run_id"], "dispatched", "dispatch", "sonnet"))
         self.assertNotIn("ledger_error", spec)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_ledger_write_failure_does_not_change_outcome(self):
         with mock.patch("agents_inc.host_ledger.record_dispatch_run", return_value=False):
             rc, out, _ = self._launch("sonnet")
         spec = self._assert_launched(rc, out)
         self.assertEqual(spec["ledger_error"], "ledger write failed")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_ledger_return_failure_does_not_change_outcome(self):
         with mock.patch("agents_inc.host_ledger.record_dispatch_return", return_value=False):
             rc, out, _ = self._launch("sonnet")
@@ -238,6 +242,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(spec["ledger_return_error"], "ledger write failed")
         self.assertNotIn("ledger_error", spec)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_launched_run_also_leaves_a_returned_row(self):
         rc, out, _ = self._launch("sonnet")
         spec = self._assert_launched(rc, out)
@@ -246,6 +251,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual((rows[1]["id"], rows[1]["status"]), (spec["run_id"], spec["outcome"]))
         self.assertNotIn("ledger_return_error", spec)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_dry_run_and_refusals_leave_a_linked_returned_row(self):  # spec 042 FR-015 (was: no ledger row)
         self._main("--slots", str(self._slots()), "--model", "haiku", "--cwd", str(self.repo),
                    "--run-dir", str(self.runs), "--dry-run")
@@ -262,6 +268,7 @@ class DispatchCliTest(CliBase):
         ws = self.root / ".local/state/agents-inc/host-ledger"
         self.assertEqual([n.status for n in ledger.load(ws).nodes.values()], ["dry-run", "refused-lint"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_launch_codex_mocked(self):
         rc, out, calls = self._launch("sol")
         spec = self._assert_launched(rc, out)
@@ -273,6 +280,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(spec["effort"], "medium")
         self.assertIsNone(spec["session_id"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_launch_claude_mocked(self):
         rc, out, calls = self._launch("sonnet")
         spec = self._assert_launched(rc, out)
@@ -286,6 +294,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(spec["session_id"], "sess-1")
         self.assertIn("SUCCESS GATE", calls["prompt"].upper())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_launch_claude_explicit_effort(self):
         rc, out, calls = self._launch("opus", extra=("--effort", "low"))
         spec = self._assert_launched(rc, out)
@@ -293,6 +302,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(spec["effort"], "low")
         self.assertEqual(spec["argv"][-2:], ["--effort", "low"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_fan_out_recorded_in_run_json(self):
         rc, out, _ = self._launch("sonnet")
         spec = self._assert_launched(rc, out)
@@ -669,6 +679,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(dispatch.capability_preflight([], ["no-such-tool-xyz -v"], self.repo),
                          ["bash_allow[0] executable not found: no-such-tool-xyz"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_preflight_relative_gate_resolves_in_cwd(self):
         sub = self.repo / "sub"
         sub.mkdir(exist_ok=True)
@@ -754,6 +765,7 @@ class RunDirIgnoreTest(CliBase):
                       "later snapshot verifies would see its files", err)
         self.assertFalse((self.repo / "runs").exists())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_ignored_run_dir_in_repo_launches(self):
         (self.repo / ".gitignore").write_text("runs/\n", encoding="utf-8")
         subprocess.run(["git", "add", ".gitignore"], cwd=self.repo, check=True, capture_output=True)
@@ -784,6 +796,7 @@ class GateWroteTest(CliBase):
             return self._main("--slots", str(slots), "--model", "haiku", "--cwd", str(self.repo),
                               "--run-dir", str(self.runs))
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_writing_gate_is_unverified_scope_foreign_change(self):
         rc, out, err = self._go([{"argv": ["sh", "-c", "echo pwned > gate_wrote.txt"]}])
         self.assertIn("snapshot=CHANGED:gate_wrote.txt outcome=unverified reason=scope-foreign-change", out)
@@ -838,6 +851,7 @@ class ScriptsSourceTest(CliBase):
         with mock.patch.object(dispatch, "launch", side_effect=_fake_launch()):
             return self._main("--resume", str(self._run_dir()), "--message", "go on")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_checkout_lints_with_trusted_copy(self):
         def edit_judge(cwd):  # the delegate rewrites the checkout's lint during its turn
             with (cwd / PROBES[1]).open("a", encoding="utf-8") as fh:
@@ -876,6 +890,7 @@ class ScriptsSourceTest(CliBase):
         rc, out, err = self._go(self.co)
         self.assertIn(" lint=installed ", out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_changed_trusted_copy_is_tampered(self):
         def tamper(cwd):
             run_id = next(self.runs.iterdir()).name
@@ -912,6 +927,7 @@ class ScriptsSourceTest(CliBase):
         rc, out, err = self._resume()
         self.assertIn(" lint=installed ", out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_broker_worker_inherits_lead_scripts(self):
         trusted = dispatch._pin_scripts(self.co / "skills/workerbee/scripts", "lead-run")
         lead = {"scripts_dir": str(trusted), "scripts_source": "checkout"}

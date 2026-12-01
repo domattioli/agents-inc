@@ -83,6 +83,7 @@ class FreeLaunchUnitTest(unittest.TestCase):
         for slug in ("gemini-3.1-pro-preview", "mistral-large-latest", "codestral", "CODESTRAL-LATEST", "luna", "", None):
             self.assertFalse(free_launch.is_free(slug), slug)
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_wrapper_argv_has_no_prompt(self):
         argv = free_launch.wrapper_argv("gemini-3.8-flash", Path("/w"))
         self.assertEqual(argv, ["bash", "/w/gask.sh", "--tier", "digest"])
@@ -117,6 +118,7 @@ class FreeLaunchUnitTest(unittest.TestCase):
 
 
 class RunTest(FreeBase):
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_green_with_report_gate_for_each_slug(self):
         for slug, entry in free_launch.FREE_MODELS.items():
             with self.subTest(slug=slug):
@@ -139,6 +141,7 @@ class RunTest(FreeBase):
                 self.assertEqual(spec["wrapper_sha256"], hashlib.sha256(wrapper.read_bytes()).hexdigest())
                 self.assertEqual((run_dir / "stdout.md").read_text(encoding="utf-8"), "ok reply")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_prompt_on_stdin_never_argv_and_no_snapshot_in_prompt(self):
         rc, out, err, run_dir = self._go("codestral-latest")
         self.assertEqual(rc, 0, out + err)
@@ -150,6 +153,7 @@ class RunTest(FreeBase):
             self.assertNotIn(leak, prompt)
         self.assertTrue((run_dir / "snapshot.json").is_file())  # captured after the wrapper call, before the gates
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_fan_out_defaults_to_zero_and_skips_fan_out_check(self):
         slots = self._free_slots(GATES=[REPORT_GATE])
         data = json.loads(slots.read_text(encoding="utf-8"))
@@ -162,12 +166,14 @@ class RunTest(FreeBase):
         self.assertEqual(spec["fan_out"], {"width": 0, "total": 0, "depth": 0})
         self.assertNotIn("workers_spawned_attempts", spec)
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_no_gates_is_unverified_exit_four(self):
         rc, out, err, run_dir = self._go("ministral-3b-latest", self._free_slots(GATES=[]))
         self.assertEqual(rc, 4, out + err)
         self.assertIn("outcome=unverified reason=no-gates", out)
         self.assertNotIn("outcome=green", out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_empty_reply_is_red_no_report_with_or_without_gates(self):
         rc, out, err, run_dir = self._go("ministral-3b-latest", self._free_slots(GATES=[]), env={"FAKE_REPLY": ""})
         self.assertEqual(rc, 1, out + err)
@@ -177,11 +183,13 @@ class RunTest(FreeBase):
         self.assertEqual(rc, 1, out + err)
         self.assertIn("outcome=red reason=no-report", out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_failing_report_gate_is_red_gate_failed(self):
         rc, out, err, run_dir = self._go("gemini-3.8-flash", env={"FAKE_REPLY": "something else"})
         self.assertEqual(rc, 1, out + err)
         self.assertIn("outcome=red reason=gate-failed", out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_report_token_expands_to_saved_reply_path(self):
         gate = {"argv": [sys.executable, "-c", "import sys; print(sys.argv[1])", "{report}"]}
         rc, out, err, run_dir = self._go("gemini-3.8-flash", self._free_slots(GATES=[gate]))
@@ -191,6 +199,7 @@ class RunTest(FreeBase):
         self.assertTrue(excerpt.endswith("/" + run_dir.name + "/stdout.md"), excerpt)  # excerpt path prefix is redacted
         self.assertEqual(spec["gate_results"][0]["argv"][-1], "{report}")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_gate_writing_into_repo_is_unverified_scope_foreign_change(self):
         gate = {"argv": ["sh", "-c", "echo pwned > gate_wrote.txt"]}
         rc, out, err, run_dir = self._go("codestral-latest", self._free_slots(GATES=[gate]))
@@ -203,6 +212,7 @@ class RunTest(FreeBase):
         self.assertEqual(rc, 1, out + err)
         self.assertIn("outcome=red reason=rc-nonzero", out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_clean_reply_quoting_429_is_not_quota(self):
         rc, out, err, run_dir = self._go("gemini-3.8-flash", env={"FAKE_REPLY": "ok reply: error 429 rate limit exceeded"})
         self.assertEqual(rc, 0, out + err)
@@ -267,6 +277,7 @@ class RefusalTest(FreeBase):
     def test_refused_classification_confidential_without_authorization(self):
         self._refused("refused-classification", self._free_slots(CLASSIFICATION="confidential (client notes)"))
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_confidential_with_workspace_authorization_runs(self):
         auth = self.repo / ".workerbees" / "authorization.json"
         auth.parent.mkdir()
@@ -279,6 +290,7 @@ class RefusalTest(FreeBase):
     def test_refused_fan_out(self):
         self._refused("refused-fan-out", self._free_slots(FAN_OUT="width 1, total 2, depth 1"))
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_zero_fan_out_is_accepted(self):
         rc, out, err, _ = self._go(self.MODEL, self._free_slots(FAN_OUT="width 0, total 0, depth 0", GATES=[REPORT_GATE]))
         self.assertEqual(rc, 0, out + err)
@@ -290,6 +302,7 @@ class RefusalTest(FreeBase):
     def test_refused_grants_bash_allow(self):
         self._refused("refused-grants", self._free_slots(BASH_ALLOW=["git status"]))
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_plan_and_default_permission_modes_are_accepted(self):
         for mode in ("plan", "default"):
             with self.subTest(mode=mode):
@@ -322,6 +335,7 @@ class RefusalTest(FreeBase):
     def test_refused_inputs_missing_file(self):
         self._refused("refused-inputs", self._free_slots(INPUT_FILES=["nope.txt"]))
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_input_files_reach_the_prompt_and_run_json(self):
         body = "alpha line\nbeta line\n"
         (self.repo / "a.txt").write_text(body, encoding="utf-8")
@@ -349,6 +363,7 @@ class RefusalTest(FreeBase):
         slots = {"TASK_KIND": "extract", "CLASSIFICATION": "public (x)"}
         self.assertIsNone(free_launch.pre_checks(slots, None, {"optional_allowed_tasks": ["extract"]}, self.repo))
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_resume_of_a_free_run_exits_2(self):
         rc, out, err, run_dir = self._go(self.MODEL)
         self.assertEqual(rc, 0, out + err)
@@ -432,33 +447,42 @@ class FailureTest(FreeBase):
             self.assertIn(detail_has, spec["reason_detail"])
         return spec
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_redacted_reply_rc4(self):
         self._fail("google/gemma-4-31b-it:free", 4, "oask: reply holds redaction placeholders: [PERSON_NAME] (exit 4)",
                    1, "redacted-reply")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_provider_key_missing_rc2(self):
         self._fail("gemini-3.8-flash", 2, "gask error: no API key (checked a and b)", 2, "provider-key-missing")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_other_rc2_is_rc_nonzero(self):
         self._fail("codestral-latest", 2, "error: invalid tier 'x'", 2, "rc-nonzero")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_spend_guard_rc3_is_wrapper_refused(self):
         self._fail("google/gemma-4-31b-it:free", 3, "oask: REFUSED — 'x' is not a ':free' model.", 1, "wrapper-refused")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_gemini_429_is_quota_exit_75(self):
         self._fail("gemini-3.8-flash", 1, "gemini error 429: Resource has been exhausted", 75, "quota-paused")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_oask_429_is_quota_exit_75(self):
         self._fail("nvidia/nemotron-3.5-lightning:free", 1, "oask error 429: Rate limit exceeded", 75, "quota-paused")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_mask_429_is_quota_exit_75(self):
         self._fail("codestral-latest", 1, "mistral error 429: Too many requests", 75, "quota-paused")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_cannot_reach_is_blocked_exit_69_with_host(self):
         spec = self._fail("codestral-latest", 1, "mistral error: cannot reach api.mistral.ai: [Errno 8]", 69, "blocked",
                           "api.mistral.ai")
         self.assertNotIn(" ", spec["reason_detail"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_gemini_timeout_is_blocked_exit_69_with_host(self):
         self._fail("gemini-3.8-flash", 1, "gemini timeout after 60s (connect timeout 10s)", 69, "blocked",
                    "generativelanguage.googleapis.com")
@@ -466,6 +490,7 @@ class FailureTest(FreeBase):
     def test_http_500_is_rc_nonzero(self):
         self._fail("gemini-flash-lite-latest", 1, "gemini error 500: boom", 1, "rc-nonzero")
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_usage_recorded_in_run_json(self):
         rc, out, err, run_dir = self._go("gemini-3.8-flash", env={"FAKE_STDERR": "[gemini gemini-3.8-flash | in 12 out 3]"})
         self.assertEqual(rc, 0, out + err)
@@ -486,6 +511,7 @@ class FailureTest(FreeBase):
         spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertIn("cooldown", spec["reason_detail"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_expired_cooldown_runs(self):
         until = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
         from agents_inc import free_health
@@ -494,6 +520,7 @@ class FailureTest(FreeBase):
         self.assertEqual(rc, 0, out + err)
         self.assertEqual(len(self._calls()), 1)
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_cap_ends_quota_paused_with_no_wrapper_call(self):
         from agents_inc import router
         with mock.patch.object(router, "_at_cap", lambda provider, now: provider == "gemini"):
@@ -540,6 +567,7 @@ class ReachabilityTest(FreeBase):
         self.assertIn("generativelanguage.googleapis.com", json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["reason_detail"])
         self.assertEqual(self._calls(), [])
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_sandboxed_reachable_run_proceeds(self):
         with mock.patch.object(dispatch, "caller_sandbox", lambda env=None: "SANDBOX_RUNTIME is set"), \
                 mock.patch.object(free_launch, "tcp_probe", lambda host, timeout=3.0: True):
@@ -551,6 +579,7 @@ class ReachabilityTest(FreeBase):
 class CatalogRefusalTest(FreeBase):
     """Spec 037 FR-014 / T023: a catalog entry that lists the task as bad refuses before any call."""
 
+    @unittest.skipIf(os.name == "nt", "dispatch wrappers require a POSIX shell")
     def test_bad_task_entry_is_refused_task(self):
         catalog = self.root / "models.json"
         catalog.write_text(json.dumps({"models": {"codestral-latest": {"tasks_bad": ["summarize"]}}}), encoding="utf-8")

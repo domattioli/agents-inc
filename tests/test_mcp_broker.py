@@ -268,6 +268,7 @@ class McpBrokerTest(unittest.TestCase):
         self.assertEqual(sum(1 for ln in lines if "tool=" in ln), 2)
         self.assertNotIn("=", "".join(ln.split(" ", 1)[1].replace("tool=", "") for ln in lines))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_log_never_follows_a_link(self):
         victim = self.root / "victim.txt"
         victim.write_text("keep", encoding="utf-8")
@@ -327,6 +328,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.addCleanup(self.tmp.cleanup)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_helper_creates_symlinks_and_config(self):
         home = runtime.lead_codex_home("gpt-5.6-terra")
         self.addCleanup(shutil.rmtree, home, True)
@@ -344,6 +346,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         with self.assertRaisesRegex(FileNotFoundError, "WB_CODEX_AUTH_MISSING"):
             runtime.lead_codex_home("gpt-5.6-terra")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_run_codex_env_deny_and_cleanup(self):
         done = SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
         eff = {"gpt-5.6-terra": ["medium"]}
@@ -402,6 +405,7 @@ class LeadCodexHomeTest(unittest.TestCase):
             seen["err"] = err.getvalue()
         return seen
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_lead_dir_denied_even_under_cwd(self):
         cwd = self.root / "repo"
         run_dir = cwd / "lead-run"
@@ -409,6 +413,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         seen = self._run(run_dir, cwd)
         self.assertIn(f'"{os.path.realpath(run_dir)}"="none"', " ".join(seen["argv"]))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_lead_env_is_minimal_when_env_is_none(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -420,6 +425,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertLessEqual(set(seen["env"]), {"PATH", "HOME", "USER", "TERM", "LANG", "TMPDIR", "CODEX_HOME",
                                                       "AGENTS_INC_WORKER"})
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_cleanup_failure_is_reported_and_fails_the_run(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -429,6 +435,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertIn("agents-inc run: isolated CODEX_HOME not removed", seen["err"])
         shutil.rmtree(Path(seen["env"]["CODEX_HOME"]), ignore_errors=True)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_cleanup_ok_keeps_exit_zero(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -452,6 +459,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertEqual(len(homes), 1)
         self.assertFalse(homes[0].exists())
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_lead_home_reaches_mcp_server_through_env_table(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -468,6 +476,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime.lead_args("terra", self.root, None, Path('/bad"home'))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_broker_codex_worker_gets_isolated_home_and_deny(self):
         run_dir = self.root / "worker-run"
         run_dir.mkdir()
@@ -496,6 +505,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertNotIn('"transport"', err.getvalue())
         self.assertFalse(Path(seen["env"]["CODEX_HOME"]).exists())
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_auth_replaced_by_regular_file_keeps_home_and_fails(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -515,6 +525,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertTrue(homes[0].exists())
         self.assertEqual((self.fake_home / ".codex" / "auth.json").read_text(encoding="utf-8"), "SECRET-NOT-READ")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_permission_profile_extra_deny(self):
         grants = runtime.permission_profile(Path("/w"), False, home=self.fake_home, extra_deny=(self.root / "h",))
         self.assertEqual(grants[f'"{os.path.realpath(self.root / "h")}"'], "none")

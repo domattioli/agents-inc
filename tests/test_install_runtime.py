@@ -39,6 +39,7 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(prof[f'"{os.path.realpath(denied)}"'], "none")
         self.assertEqual(prof[f'"{os.path.realpath(snap)}"'], "read")
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_resolution_needs_absolute_executable(self):
         with tempfile.TemporaryDirectory() as raw:
             exe = Path(raw) / "bin" / "codex"
@@ -52,6 +53,7 @@ class RuntimeTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True); path.write_text("#!/bin/sh\n", encoding="utf-8"); path.chmod(0o755)
         return path
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_resolution_skips_temp_dir_and_shim_entries(self):
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw); real = self._fake(tmp / "real" / "codex")
@@ -76,6 +78,7 @@ class RuntimeTest(unittest.TestCase):
             self.assertIn("supported_efforts", models[slug])
             self.assertIn("medium", models[slug]["supported_efforts"])
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_run_codex_quota_error_returns_75(self):
         """Quota error in stderr returns 75 and reports to free_health."""
         with tempfile.TemporaryDirectory() as raw:
@@ -115,6 +118,7 @@ class RuntimeTest(unittest.TestCase):
                 call_args = mock_report.call_args
                 self.assertEqual(call_args[0], ("codex", "gpt-6.2-astra", "rate_limited"))
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_run_codex_empty_output_returns_1(self):
         """Empty stdout with exit 0 returns 1."""
         with tempfile.TemporaryDirectory() as raw:
@@ -151,6 +155,7 @@ class RuntimeTest(unittest.TestCase):
                 self.assertIn("empty reply", stderr_output)
                 mock_report.assert_not_called()
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_run_codex_ok_returns_0(self):
         """Normal output with exit 0 returns 0."""
         with tempfile.TemporaryDirectory() as raw:
@@ -184,6 +189,7 @@ class RuntimeTest(unittest.TestCase):
             stdout_output = stdout_capture.getvalue()
             self.assertIn("REVIEW-OK", stdout_output)
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_run_codex_passthrough_exit_code(self):
         """Non-zero exit code is returned as-is."""
         with tempfile.TemporaryDirectory() as raw:
@@ -217,6 +223,7 @@ class RuntimeTest(unittest.TestCase):
             stdout_output = stdout_capture.getvalue()
             self.assertIn("x", stdout_output)
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_run_codex_no_false_positive_on_non_error_lines(self):
         """Strings like '429' and 'rate limit' outside ERROR lines do not trigger quota detection."""
         with tempfile.TemporaryDirectory() as raw:
@@ -264,6 +271,7 @@ class ToolsOnCollaborationFlagTest(unittest.TestCase):
         efforts = {slug: ["medium"] for slug in MODEL_ALIASES.values()}
         return build_codex_argv(Path("/x/codex").absolute(), model, "medium", Path("/work"), efforts, **kw)
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_flag_once_on_every_tools_on_rung(self):
         for model in ("luna", "sol", "terra", "astra"):
             argv = self._argv(model, tools=True)
@@ -273,6 +281,7 @@ class ToolsOnCollaborationFlagTest(unittest.TestCase):
     def test_flag_absent_when_tools_off(self):
         self.assertEqual(self._argv("luna").count(FLAG), 0)
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_resume_inherits_flag_once(self):
         from agents_inc.install.runtime import build_codex_resume_argv
         efforts = {slug: ["medium"] for slug in MODEL_ALIASES.values()}
@@ -299,6 +308,7 @@ class EmptyReplyReasonTest(unittest.TestCase):
                 rc = run_codex("luna", "medium", raw, stdin, receipt, {"gpt-6-luna": ["medium"]}, tools=True, thread_out={})
             return rc, err.getvalue()
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_red_line_counts_request_user_input_calls(self):
         call = {"payload": {"type": "function_call", "name": "request_user_input", "arguments": "{}"}}
         rc, err = self._run([call, call, call])
@@ -317,17 +327,20 @@ class EmptyReplyReasonTest(unittest.TestCase):
                 rc = run_codex("luna", "medium", raw, stdin, receipt, {"gpt-6-luna": ["medium"]}, tools=True)
             return rc, err.getvalue()
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_160_unavailable_ask_names_cause(self):
         line = "ERROR codex_core::tools::router: error=request_user_input is unavailable in Default mode"
         rc, err = self._run_failing(f"#!/bin/sh\ncat >/dev/null\necho '{line}' >&2\necho '{line}' >&2\nexit 1\n")
         self.assertEqual(rc, 1)
         self.assertIn("returned an empty reply (request_user_input calls: 2); cause: the model asked the user", err)
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_160_other_failure_keeps_plain_exit(self):
         rc, err = self._run_failing("#!/bin/sh\ncat >/dev/null\necho boom >&2\nexit 3\n")
         self.assertEqual(rc, 3)
         self.assertNotIn("empty reply", err)
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_160_tools_prompt_says_no_questions(self):
         from agents_inc.install import runtime
         with tempfile.TemporaryDirectory() as raw:
@@ -363,6 +376,7 @@ class EmptyReplyReasonTest(unittest.TestCase):
                                host_tools=True, thread_out={})
             return rc, err.getvalue()
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_host_tools_empty_final_message_is_not_a_failure_when_luna_spoke(self):
         said = {"type": "item.completed", "item": {"type": "agent_message", "text": "{\"say\":\"\",\"tools\":[]}"}}
         rc, err = self._run_host_tools([{"type": "thread.started", "thread_id": "t1"}, said])
@@ -370,12 +384,14 @@ class EmptyReplyReasonTest(unittest.TestCase):
         self.assertIn("left its final message empty", err)
         self.assertNotIn("empty reply", err)
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_host_tools_empty_final_message_with_no_message_still_fails(self):
         blank = {"type": "item.completed", "item": {"type": "agent_message", "text": " "}}
         rc, err = self._run_host_tools([{"type": "thread.started", "thread_id": "t1"}, blank])
         self.assertEqual(rc, 1)
         self.assertIn("returned an empty reply", err)
 
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_red_line_says_unknown_without_thread_id(self):
         rc, err = self._run([], tid=None)
         self.assertEqual(rc, 1)

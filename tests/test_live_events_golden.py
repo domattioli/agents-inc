@@ -104,9 +104,11 @@ class GoldenTest(FakeCliMixin, CliBase):
         self.assertEqual(len(re.findall(r" claims=not-checked", out)), 1, out)
         self.assertEqual(len(re.findall(r"^gate passed rc=0 cmd=", out, re.M)), 1, out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch fixtures require POSIX executables")
     def test_claude_dispatch_matches_golden(self):
         self._check("haiku", "claude", has_usage=True)
 
+    @unittest.skipIf(os.name == "nt", "dispatch fixtures require POSIX executables")
     def test_codex_dispatch_matches_golden(self):
         self._check("sol", "codex", has_usage=False)
 

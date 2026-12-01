@@ -30,6 +30,7 @@ def _argv(alias, tools=False, write=False, cwd=Path("/w"), no_tools=False):
 
 
 class RungArgvTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_default_on_for_tool_rungs(self):
         for alias in ("astra", "sol", "terra"):
             self.assertTrue(tools_for(alias))
@@ -42,6 +43,7 @@ class RungArgvTest(unittest.TestCase):
             self.assertEqual(argv[argv.index("-s") + 1], "read-only")
             self.assertFalse(any("permissions" in a or "set.PATH" in a for a in argv), alias)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_tools_flag_gets_shell_profile_and_path(self):
         for alias in ("astra", "sol", "terra"):
             argv = _argv(alias, tools=True)
@@ -54,6 +56,7 @@ class RungArgvTest(unittest.TestCase):
             self.assertIn('shell_environment_policy.inherit="none"', argv)
             self.assertEqual(argv[-1], "-")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_luna_tools_opt_in_and_unknown_refused(self):
         # D49.1: luna takes tools only with --tools; default stays tool-free; a raw slug fails closed.
         self.assertTrue(tools_for("luna", tools=True))
@@ -83,6 +86,7 @@ class RungArgvTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"HOME": tmp.name}); env.start(); self.addCleanup(env.stop)
         return codex
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_host_tools_replaces_base_instructions_only_when_asked(self):
         # The instructions override is for the luna types (--host-tools); a plain --no-tools run keeps Codex's own.
         self._fake_home()
@@ -106,6 +110,7 @@ class RungArgvTest(unittest.TestCase):
         with self.assertRaisesRegex(runtime.HostToolsCatalogMissing, runtime.CATALOG_WARM_COMMAND.split("{")[0].strip()):
             runtime.no_tool_args(True, "gpt-5.6-luna")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_host_tools_argv_keeps_the_read_only_sandbox_and_no_web_search(self):
         # FR-012
         self._fake_home()
@@ -114,6 +119,7 @@ class RungArgvTest(unittest.TestCase):
         self.assertIn('web_search="disabled"', argv)
         self.assertNotIn("features.shell_tool=true", argv)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_host_tools_argv_drops_codex_context_notes(self):
         # luna read the read-only sandbox note as a reason to ask permission through request_user_input (macOS stress
         # run, 2026-10-25): host-tools runs, fresh and resumed, drop it with the mode text, skills and AGENTS.md.
@@ -128,6 +134,7 @@ class RungArgvTest(unittest.TestCase):
             self.assertIn(setting, resume)
             self.assertNotIn(setting, _argv("luna"))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_host_tools_argv_removes_request_user_input(self):
         # luna asked "Proceed?" through request_user_input until BurnWatch stopped the step (macOS stress, 2026-11-11);
         # the setting drops the tool from fresh and resumed requests (Codex 0.159.2, captured offline).
@@ -143,6 +150,7 @@ class RungArgvTest(unittest.TestCase):
             kept = build_codex_argv(EXE, "luna", "medium", Path("/w"), EFF, MAP, False, host_tools=True)
         self.assertNotIn(setting, kept)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_host_tools_catalog_ignores_the_env_codex_home(self):
         # plan D3 item 2: the catalog comes from HOME/.codex, the directory auth.json is linked from.
         self._fake_home()
@@ -150,6 +158,7 @@ class RungArgvTest(unittest.TestCase):
             argv = build_codex_argv(EXE, "luna", "medium", Path("/w"), EFF, MAP, False, host_tools=True)
         self.assertTrue(any(a.startswith("model_catalog_json=") for a in argv))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_host_tools_catalog_drops_exec_for_the_cached_model(self):
         codex = self._fake_home()
         argv = build_codex_argv(EXE, "luna", "medium", Path("/w"), EFF, MAP, False, host_tools=True)
@@ -177,11 +186,13 @@ class RungArgvTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             _argv("sol", no_tools=True, write=True)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_write_mode(self):
         argv = _argv("terra", tools=True, write=True)
         self.assertNotIn("-s", argv)
         self.assertIn('"/w"="write"', argv[-2])
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_network_opt_in(self):
         # #66: network is off unless asked; it needs tools and refuses a Lead.
         key = f"permissions.{PROFILE}.network={{enabled=true}}"
@@ -195,6 +206,7 @@ class RungArgvTest(unittest.TestCase):
                                                  Path("/w"), EFF, MAP, True, True, network=True)
         self.assertIn(key, resume)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_tool_tmp_writable_and_exported(self):
         # #66: tool commands get a writable TMPDIR; zsh heredocs use TMPPREFIX.
         argv = build_codex_argv(EXE, "sol", "medium", Path("/w"), EFF, MAP, True, False, tool_tmp=Path("/t/x"))
@@ -329,6 +341,7 @@ class RunRecordTest(unittest.TestCase):
             rc = run_codex(alias, "medium", Path("/w"), io.StringIO("p"), SimpleNamespace(codex_path=EXE), EFF, **kw)
         return rc, err.getvalue(), sp.call_args[0][0]
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_record_fields(self):
         _, err, argv = self._run("sol")
         self.assertIn('"tools": "on", "sandbox": "read-only"', err)
@@ -417,6 +430,7 @@ class HostToolsRunTest(unittest.TestCase):
         self.assertEqual(self.calls(), [])
         home.assert_not_called()
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_run_uses_an_isolated_home_with_the_real_auth_linked_and_no_cache(self):
         self.add_cache()
         self.add_auth()
@@ -434,6 +448,7 @@ class HostToolsRunTest(unittest.TestCase):
         self.assertIn(f"host-tools-catalog-{MAP['luna']}.json", catalog)
         self.assertEqual(call["argv"][call["argv"].index("-s") + 1], "read-only")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_record_line_names_the_catalog_and_the_isolated_home(self):
         self.add_cache()
         self.add_auth()
@@ -444,12 +459,14 @@ class HostToolsRunTest(unittest.TestCase):
         self.assertEqual(record["codex_home"], "isolated")
         self.assertEqual(record["tools"], "off")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_missing_auth_json_is_the_auth_error_and_starts_nothing(self):
         self.add_cache()
         with self.assertRaisesRegex(FileNotFoundError, "WB_CODEX_AUTH_MISSING"):
             self.run_luna()
         self.assertEqual(self.calls(), [])
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_auth_replaced_by_a_real_file_keeps_the_home_and_turns_success_into_failure(self):
         self.add_cache()
         self.add_auth()
@@ -462,6 +479,7 @@ class HostToolsRunTest(unittest.TestCase):
         self.assertTrue(kept.exists())
         self.assertEqual((self.real / "auth.json").read_text(encoding="utf-8"), "{}")  # the real credential is untouched
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_quota_exits_75_with_the_existing_message_once(self):
         self.add_cache()
         self.add_auth()
@@ -472,6 +490,7 @@ class HostToolsRunTest(unittest.TestCase):
         self.assertEqual(err.count("hit a usage or rate limit"), 1)
         self.assertIn(f"agents-inc run: codex {MAP['luna']} hit a usage or rate limit; retry at 5:00 PM", err)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_plain_exit_code_is_unchanged_with_and_without_host_tools(self):
         self.add_cache()
         self.add_auth()
@@ -479,6 +498,7 @@ class HostToolsRunTest(unittest.TestCase):
         self.assertEqual(self.run_luna()[0], 7)
         self.assertEqual(self.run_luna(host_tools=False)[0], 7)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_a_run_without_host_tools_keeps_the_callers_codex_home(self):
         # FR-023: pre-028 luna routes are untouched: no isolated home, no catalog, no instructions override.
         self.add_auth()
@@ -496,6 +516,7 @@ class PreMod028RoutesTest(unittest.TestCase):
 
     HOST_BITS = ("model_instructions_file", "model_catalog_json")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_plain_luna_argv_carries_no_host_tools_bits(self):
         for tools in (False, True):
             argv = build_codex_argv(EXE, "luna", "medium", Path("/w"), EFF, MAP, tools=tools)
@@ -531,6 +552,7 @@ class PreMod028RoutesTest(unittest.TestCase):
 class LeadMcpTest(unittest.TestCase):
     """D51 MCP transport: --lead appends the mcp_servers.agents_inc overrides."""
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_lead_argv_overrides_and_approve(self):
         with tempfile.TemporaryDirectory() as d:
             argv = build_codex_argv(EXE, "terra", "medium", Path("/w"), EFF, MAP, True, lead_dir=Path(d))
@@ -557,6 +579,7 @@ class LeadMcpTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_codex_argv(EXE, "luna", "medium", Path("/w"), EFF, MAP, False, lead_dir=Path(d))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_lead_run_codex_record_and_exclusions(self):
         done = SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
         with tempfile.TemporaryDirectory() as d:
@@ -717,6 +740,7 @@ class DeniedSkillArgsTest(unittest.TestCase):
 
 
 class LeadBuilderContainmentTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
     def test_builder_refuses_lead_write_inside_cwd(self):
         import tempfile
         from agents_inc.install import runtime

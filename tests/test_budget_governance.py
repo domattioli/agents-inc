@@ -1,3 +1,4 @@
+from contextlib import closing
 import sqlite3
 import tempfile
 import time
@@ -58,7 +59,7 @@ class RunBudgetTest(unittest.TestCase):
             envelope("stored", {"max_calls": 3, "max_seconds": 9.5}),
             context={"authenticated_sender": "agent-supervisor-01", "run_id": "budget-run"},
             runner=Mock(return_value=WorkerResult("returned", "{}", "", 0)), route=self.route)
-        with sqlite3.connect(workspace / ".workerbees" / "workerbees.db") as conn:
+        with closing(sqlite3.connect(workspace / ".workerbees" / "workerbees.db")) as conn:
             row = conn.execute("SELECT max_calls,max_seconds FROM run_budget WHERE run_id='budget-run'").fetchone()
         self.assertEqual(row, (3, 9.5))
 

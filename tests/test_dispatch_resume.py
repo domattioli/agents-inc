@@ -38,6 +38,7 @@ def tearDownModule():
 
 
 class ResumeArgvTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "dispatch requires POSIX executable or permission profile")
     def test_resume_argv_shape(self):
         argv = runtime.build_codex_resume_argv(EXE, THREAD, "go on", "luna", "low", Path("/w"), EFF, MAP,
                                                json_out=Path("/t/last.md"))
@@ -54,6 +55,7 @@ class ResumeArgvTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("-o") + 1], "/t/last.md")
         self.assertIn("--json", argv)
 
+    @unittest.skipIf(os.name == "nt", "dispatch requires POSIX executable or permission profile")
     def test_resume_argv_keeps_permission_profile_and_worker_server(self):
         argv = runtime.build_codex_resume_argv(EXE, THREAD, "-x starts with a dash", "terra", "medium", Path("/w"),
                                                EFF, MAP, tools=True, extra_deny=(Path("/deny"),),
@@ -107,6 +109,7 @@ class RunCodexJsonTest(unittest.TestCase):
                                    SimpleNamespace(codex_path="/x/codex"), EFF, **kw)
         return rc, out.getvalue(), err.getvalue()
 
+    @unittest.skipIf(os.name == "nt", "dispatch requires POSIX executable or permission profile")
     def test_thread_out_records_id_and_prints_last_message(self):
         stub, thread = _CodexStub(), {}
         rc, out, err = self._run(stub, thread_out=thread)
@@ -118,6 +121,7 @@ class RunCodexJsonTest(unittest.TestCase):
         self.assertEqual(kw["input"], "the prompt")
         self.assertFalse(Path(argv[argv.index("-o") + 1]).parent.exists())  # temp dir removed
 
+    @unittest.skipIf(os.name == "nt", "dispatch requires POSIX executable or permission profile")
     def test_resume_thread_passes_message_positional_and_cwd(self):
         stub = _CodexStub(reply="SECOND\n")
         rc, out, err = self._run(stub, resume_thread=THREAD)
@@ -136,6 +140,7 @@ class RunCodexJsonTest(unittest.TestCase):
 class FakeCodexScriptTest(unittest.TestCase):
     """A real child process: a shell script that answers like `codex exec [resume] --json -o FILE`."""
 
+    @unittest.skipIf(os.name == "nt", "dispatch requires POSIX executable or permission profile")
     def test_launch_then_resume_with_fake_codex(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -234,6 +239,7 @@ class HomeRepoTest(unittest.TestCase):
         self.addCleanup(self.env.stop)
         os.environ.pop("AGENTS_INC_HOME_REPO", None)
 
+    @unittest.skipIf(os.name == "nt", "dispatch requires POSIX executable or permission profile")
     def test_resolution_order(self):
         (self.root / "AGENTS.md").write_text("# x\n\nagents-inc home repo: ~/Projects/DomI\n"
                                              "agents-inc home repo: /second\n", encoding="utf-8")

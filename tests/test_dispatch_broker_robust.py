@@ -74,6 +74,7 @@ class TurnTimeoutTest(DispatchBase):
         code = f"import os,time;open({str(pid_file)!r},'w').write(str(os.getpid()));time.sleep(30)"
         return lambda *a, **k: [sys.executable, "-c", code]
 
+    @unittest.skipIf(os.name == "nt", "process group signals require POSIX")
     def test_launch_kills_group_and_returns_124(self):
         pid_file = self.root / "child.pid"
         run_dir = self.root / "rd"

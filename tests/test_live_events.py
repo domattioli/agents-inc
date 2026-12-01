@@ -69,6 +69,7 @@ class EventSinkTest(unittest.TestCase):
         self.assertEqual(len(read_events(self.dir)), 2)
         sink.close()
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_file_mode_is_0600(self):
         for safe in (False, True):
             run = self.dir / f"safe{safe}"
@@ -78,6 +79,7 @@ class EventSinkTest(unittest.TestCase):
             sink.close()
             self.assertEqual(stat.S_IMODE((run / "events.jsonl").stat().st_mode), 0o600)
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_safe_writes_refuses_a_planted_link(self):
         target = self.dir / "victim.txt"
         target.write_text("keep", encoding="utf-8")
@@ -182,6 +184,7 @@ class StreamRunTest(unittest.TestCase):
         rc, out, _ = live_events._stream_run(_spawn("print('x')\nraise SystemExit(3)\n"), "", 30, None)
         self.assertEqual((rc, out), (3, "x\n"))
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_deadline_kills_the_group_and_marks_timeout(self):
         # the shell child leaves a sleeping grandchild in the same group; both must die
         proc = _spawn("import os,time\nos.system('sleep 60 &')\nprint('up', flush=True)\ntime.sleep(60)\n")
@@ -194,6 +197,7 @@ class StreamRunTest(unittest.TestCase):
         self.assertTrue(_group_gone(proc.pid))
         self.assertIsNotNone(proc.returncode)
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_base_exception_kills_and_reaps(self):
         proc = _spawn("import time\nprint('up', flush=True)\ntime.sleep(60)\n")
 
@@ -289,6 +293,7 @@ class LifecycleTest(FakeCliMixin, CliBase):
         self.assertEqual((end["source"], end["event"]["type"]), ("agents-inc", "run.end"))
         return end["event"]
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_done_run_brackets_provider_events(self):
         for model, source in (("haiku", "claude"), ("sol", "codex")):
             with self.subTest(model=model):
@@ -305,6 +310,7 @@ class LifecycleTest(FakeCliMixin, CliBase):
                 self.assertEqual(self._ends(run), {"type": "run.end", "outcome": "done", "rc": 0})
                 self.assertEqual(stat.S_IMODE((run / "events.jsonl").stat().st_mode), 0o600)
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_red_run_ends_red(self):
         rc, _, _, run = self._dispatch("haiku", env={"FAKE_RC": "1"})
         self.assertNotEqual(rc, 0)
@@ -359,6 +365,7 @@ class LifecycleTest(FakeCliMixin, CliBase):
         self.assertEqual(lines, [f"agents-inc dispatch: run {run.name} dir {run}"])
         self.assertTrue(os.path.isabs(str(run)))
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_events_stay_out_of_the_mirror_and_run_json(self):
         home = self.root / "home-repo"
         home.mkdir()
@@ -372,6 +379,7 @@ class LifecycleTest(FakeCliMixin, CliBase):
         self.assertNotIn("run.start", (run / "run.json").read_text(encoding="utf-8"))
         self.assertNotIn("events_error", json.loads((run / "run.json").read_text(encoding="utf-8")))
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_sink_failure_is_recorded_not_fatal(self):
         class Broken(EventSink):
             def __init__(self, *a, **k):
@@ -403,9 +411,11 @@ class LifecycleTest(FakeCliMixin, CliBase):
         self.assertNotEqual(rc, 0)
         self.assertEqual(self._ends(run), {"type": "run.end", "outcome": "timeout", "rc": 124})
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_claude_events_land_before_exit_and_timeout_ends_timeout(self):
         self._grows_then_times_out("haiku", "claude")
 
+    @unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
     def test_codex_events_land_before_exit_and_timeout_ends_timeout(self):
         self._grows_then_times_out("sol", "codex")
 

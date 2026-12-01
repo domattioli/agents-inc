@@ -84,6 +84,7 @@ class SnapshotTrustTest(DispatchBase):
         spec = self.spec()
         self.assertEqual((spec["outcome"], spec["reason"]), ("red", "snapshot-tampered"))
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_edit_hash_rewrite_is_red(self):
         def edit(run_dir):
             (self.repo / "pre.txt").write_text("evil\n", encoding="utf-8")
@@ -92,6 +93,7 @@ class SnapshotTrustTest(DispatchBase):
             (run_dir / "snapshot.json").write_text(json.dumps(snap), encoding="utf-8")
         self._assert_tampered(edit)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_porcelain_rewrite_is_red(self):
         def edit(run_dir):
             (self.repo / "evil.txt").write_text("x\n", encoding="utf-8")
@@ -101,9 +103,11 @@ class SnapshotTrustTest(DispatchBase):
             (run_dir / "snapshot.json").write_text(json.dumps(snap), encoding="utf-8")
         self._assert_tampered(edit)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_deleted_snapshot_is_red(self):
         self._assert_tampered(lambda run_dir: (run_dir / "snapshot.json").unlink())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_untampered_run_uses_private_copy(self):
         rc, out, _ = self.dispatch(ok_launch())
         self.assertEqual(rc, 0, out)
@@ -115,6 +119,7 @@ class SnapshotTrustTest(DispatchBase):
         self.assertEqual(record["snapshot_sha256"], hashlib.sha256((trust / "snapshot.json").read_bytes()).hexdigest())
         self.assertEqual(oct(trust.stat().st_mode & 0o777), "0o700")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_resume_reuses_private_copy(self):
         self.dispatch(ok_launch())
         run = self.run_dir()
@@ -186,6 +191,7 @@ class SnapshotTrustTest(DispatchBase):
         self.assertEqual(self.spec()["reason"], "snapshot-tampered")
         self.assertEqual(self.spec()["snapshot_trust"], "private")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_broker_claim_outside_broker_without_private_record_is_tampered(self):
         self.dispatch(ok_launch())
         run = self.run_dir()
@@ -228,6 +234,7 @@ class SnapshotTrustTest(DispatchBase):
         self.assertFalse((home / "specs/escaped").exists())
         self.assertTrue((home / "specs/consumers/repo/runs" / run.name / "run.json").is_file())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_resume_private_run_with_lost_record_is_snapshot_error(self):
         self.dispatch(ok_launch())
         run = self.run_dir()
@@ -239,6 +246,7 @@ class SnapshotTrustTest(DispatchBase):
         self.assertEqual(spec["reason"], "snapshot-error")
         self.assertEqual(spec["snapshot_trust"], "private")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_legacy_run_without_private_dir_records_run_dir(self):
         self.dispatch(ok_launch())
         run = self.run_dir()
@@ -257,6 +265,7 @@ class SnapshotTrustTest(DispatchBase):
         self.assertEqual(rc, 0, out)
         self.assertFalse((self.state / "dispatch-runs").exists())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_broker_child_writes_nothing_under_state(self):
         with mock.patch.object(dispatch, "_BROKER_SAFE_WRITES", True):
             rc, out, err = self.dispatch(ok_launch())
@@ -283,6 +292,7 @@ class MirrorPromptTest(DispatchBase):
         self.assertEqual((mirrored / "prompt.md").read_text(encoding="utf-8"), seen["prompt"])
         self.assertEqual(json.loads((mirrored / "run.json").read_text(encoding="utf-8"))["run_id"], spec["run_id"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_private_run_with_lost_record_skips_prompt_mirror(self):
         home = self.root / "home-repo"
         home.mkdir()

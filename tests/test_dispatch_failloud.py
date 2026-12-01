@@ -41,16 +41,20 @@ class QuotaBlockedTest(DispatchBase):
         assert_status_output(self, out)
         return spec
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_rc0_is_error_quota_text_is_quota_paused_75(self):
         spec = self._check(launch_result(QUOTA, rc=0, is_error=True), 75, "quota-paused")
         self.assertTrue(spec["is_error"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_proxy_stderr_is_blocked_69(self):
         self._check(launch_result("", rc=1, stderr=PROXY), 69, "blocked")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_quota_wins_over_blocked(self):
         self._check(launch_result(QUOTA, rc=1, stderr=PROXY, is_error=True), 75, "quota-paused")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_stderr_quota_with_rc0_is_quota_paused(self):
         self._check(launch_result(GOOD_REPORT, rc=0, stderr=QUOTA), 75, "quota-paused")
 
@@ -78,6 +82,7 @@ class QuotaBlockedTest(DispatchBase):
                 rc, out, _ = self.dispatch(launch_result(GOOD_REPORT, rc=0, stderr="noise\n" + stderr))
                 self.assertEqual(rc, 75, out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_failed_child_keeps_the_full_text_match(self):
         self._check(launch_result("", rc=1, stderr="API Error (429 rate limit) giving up"), 75, "quota-paused")
 
@@ -156,6 +161,7 @@ class OutcomeOrderTest(DispatchBase):
 
 
 class StderrDetailTest(DispatchBase):
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_first_stderr_line_on_status_and_run_json(self):
         rc, out, _ = self.dispatch(launch_result("", rc=1, stderr="\nError: not logged in\nsecond line\n"))
         assert_status_output(self, out)
@@ -190,14 +196,17 @@ class LaunchFailTest(DispatchBase):
         self.assertIn(name, spec["reason_detail"])
         self.assertIn("rc=-1 report=none lint=installed snapshot=none outcome=red reason=launch-failed detail=", out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_file_not_found(self):
         rc, out, _ = self.dispatch(self._raiser(FileNotFoundError("claude")))
         self._assert_failed(rc, out, "FileNotFoundError")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_no_sandbox_backend(self):
         rc, out, _ = self.dispatch(self._raiser(RuntimeError("no-sandbox-backend")))
         self._assert_failed(rc, out, "no-sandbox-backend")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_resume_launch_failure(self):
         self.dispatch(launch_result(GOOD_REPORT))
         run = self.run_dir()
@@ -232,6 +241,7 @@ class CallerSandboxTest(DispatchBase):
                     dispatch.launch(kind, model, None, self.repo, "p", run_dir)
         popen.assert_not_called()
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_broker_worker_skips_check(self):
         run_dir = self.root / "rd"
         run_dir.mkdir()
@@ -244,6 +254,7 @@ class CallerSandboxTest(DispatchBase):
         self.assertEqual(res["rc"], 0)
         run.assert_called_once()
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_run_exits_69(self):
         rc, out, _ = self.dispatch(self._raiser)
         self.assertEqual(rc, 69, out)
@@ -271,6 +282,7 @@ class MirrorTest(DispatchBase):
         self.assertEqual(self.spec()["mirror_error"], "home-repo-missing")
         self.assertIn("home-repo-missing", err)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_read_only_destination_keeps_exit_code(self):
         home = self.root / "home-repo"
         runs = home / "specs/consumers/repo/runs"
@@ -324,11 +336,13 @@ class CancelCleanupTest(DispatchBase):
         self.assertEqual(kill.call_args[0][0], 999999)
         proc.wait.assert_called()
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_claude_keyboard_interrupt(self):
         run_dir = self.root / "rd"
         run_dir.mkdir()
         self._check(lambda: dispatch.launch("claude", "sonnet", None, self.repo, "p", run_dir), KeyboardInterrupt())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_claude_other_exception(self):
         run_dir = self.root / "rd"
         run_dir.mkdir()
@@ -350,6 +364,7 @@ class CancelCleanupTest(DispatchBase):
         proc.stdout.close.assert_called()
         proc.stderr.close.assert_called()
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_claude_kill_branch_is_bounded(self):
         """fable F8: a grandchild holding the pipe cannot hang the supervisor past the deadline."""
         run_dir = self.root / "rd"
@@ -357,15 +372,18 @@ class CancelCleanupTest(DispatchBase):
         self._check_bounded_reap(lambda: dispatch.launch("claude", "sonnet", None, self.repo, "p", run_dir),
                                  lambda res: res["rc"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_codex_kill_branch_is_bounded(self):
         from agents_inc.install import runtime
         self._check_bounded_reap(lambda: runtime._run_with_deadline(["fake"], "p", None, 1, {}),
                                  lambda res: res.returncode)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_codex_keyboard_interrupt(self):
         from agents_inc.install import runtime
         self._check(lambda: runtime._run_with_deadline(["fake"], "p", None, 1, {}), KeyboardInterrupt())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_codex_other_exception(self):
         from agents_inc.install import runtime
         self._check(lambda: runtime._run_with_deadline(["fake"], "p", None, 1, {}), RuntimeError("boom"))

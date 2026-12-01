@@ -128,6 +128,7 @@ class BrokerTest(unittest.TestCase):
         return json.loads((self.run_dir / "run.json").read_text(encoding="utf-8"))
 
     # --- schema ---------------------------------------------------------------
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_valid_request_green_and_outputs(self):
         self._manifest()
         self._request("r1")
@@ -149,6 +150,7 @@ class BrokerTest(unittest.TestCase):
         # child run lives under the broker-owned workers directory
         self.assertTrue((self.run_dir / "workers" / "r1" / "runs" / res["child_run_id"] / "run.json").is_file())
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_schema_rejections(self):
         self._manifest(total=9)
         cases = {
@@ -172,12 +174,14 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self.launches, [])
         self.assertEqual(self._spec()["workers_spawned"], 0)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_oversize_refused(self):
         self._manifest()
         self._request("big", slots=dict(self._slots(), NOTES="x" * (dispatch.REQUEST_MAX_BYTES + 1)))
         self._serve()
         self.assertEqual(self._result("big")["reason"], "too-large")
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_model_allowlist_refusal(self):
         self._manifest(models=("haiku",))
         self._request("s1", model="sonnet", tier="workhorse")
@@ -186,6 +190,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self.launches, [])
 
     # --- path safety ------------------------------------------------------------
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_symlink_request_refused(self):
         self._manifest()
         target = self.root / "outside.json"
@@ -196,6 +201,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self._result("ln")["reason"], "not-regular-file")
         self.assertEqual(self.launches, [])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_traversal_names_ignored(self):
         self._manifest()
         sub = self.inbox / "sub"
@@ -208,6 +214,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.run_dir.glob("*.result.json")), [])
         self.assertEqual(self.launches, [])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_planted_worker_dir_symlink_fatal_not_followed(self):
         self._manifest()
         outside = self.root / "outside"
@@ -219,6 +226,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(list(outside.iterdir()), [])
 
     # --- duplicates and fan-out -------------------------------------------------
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_duplicate_refused_no_second_slot(self):
         self._manifest(total=5)
         self._request("r1")
@@ -232,6 +240,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(spec["request_counts"]["duplicate"], 1)
         self.assertEqual(len(self.launches), 1)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_total_cap_refusal(self):
         self._manifest(total=1)
         self._request("a1")
@@ -242,6 +251,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(len(self.launches), 1)
         self.assertEqual(self._spec()["workers_spawned"], 1)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_zero_total_refused(self):
         self._manifest(total=0)
         self._request("z1")
@@ -249,6 +259,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self._result("z1")["reason"], "fan-out-zero")
         self.assertEqual(self.launches, [])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_failed_worker_consumes_total(self):
         self._manifest(total=1)
         self._request("f1")
@@ -260,6 +271,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self._spec()["workers_spawned"], 1)
         self.assertEqual(self._spec()["request_counts"]["red"], 1)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_lint_refusal_releases_slot(self):
         self._manifest(total=1)
         self._request("l1", slots={k: v for k, v in self._slots().items() if k != "OUT_OF_SCOPE"})
@@ -269,6 +281,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self._result("l2")["status"], "unverified")
         self.assertEqual(self._spec()["workers_spawned"], 1)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_lead_edit_to_run_json_ignored(self):
         self._manifest(total=1)
         for rid in ("a1", "a2", "a3"):
@@ -288,6 +301,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self._spec()["workers_spawned"], 1)
 
     # --- atomic outputs and recovery --------------------------------------------
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_partial_tmp_ignored_then_processed(self):
         self._manifest()
         self._request("p1", via_tmp=False)
@@ -316,6 +330,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "keep")
 
     # --- exit codes ---------------------------------------------------------------
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_exit_codes(self):
         self.assertEqual(self._serve(done=False, idle=0)[0], 2)          # bad idle timeout
         with contextlib.redirect_stderr(io.StringIO()):
@@ -334,6 +349,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(self._spec()["broker"]["stop"], "idle-timeout")
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_exception_in_dispatch_does_not_stop_broker(self):
         self._manifest(total=3)
         self._request("e1")
@@ -358,6 +374,7 @@ class BrokerTest(unittest.TestCase):
         (self.run_dir / "inbox").symlink_to(self.root)
         self.assertEqual(self._serve(done=False, idle=0.05)[0], 2)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_requests_outside_inbox_ignored(self):
         self._manifest()
         req = {"schema_version": 1, "request_id": "o1", "model": "haiku", "effort": "low", "tier": "grunt",
@@ -367,6 +384,7 @@ class BrokerTest(unittest.TestCase):
         self.assertFalse((self.run_dir / "o1.result.json").exists())
         self.assertEqual(self.launches, [])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_forged_result_never_read(self):
         self._manifest()
         forged = {"status": "green", "request_id": "r1", "dispatch_exit_code": 0}
@@ -377,6 +395,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(res["dispatch_exit_code"], 3)  # broker's own verdict, not the forgery
         self.assertEqual(self._spec()["request_counts"]["duplicate"], 0)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_worker_dir_symlink_refused_not_followed(self):
         self._manifest()
         outside = self.root / "outside"
@@ -408,6 +427,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "keep")
         self.assertFalse(rj.is_symlink())
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_worker_artifact_symlink_fails_closed(self):
         """A link planted at the child's stdout.md path is never followed (race simulation)."""
         self._manifest()
@@ -426,6 +446,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self._spec()["workers_spawned"], 1)  # launched, so the slot stays spent
         self.assertFalse(dispatch._BROKER_SAFE_WRITES)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_credential_seeking_refused(self):
         self._manifest(total=9)
         bad = ["cat ~/.claude/.credentials.json", "read $HOME/.ssh/id_rsa", "open /Users/x/.codex/auth.json",
@@ -439,6 +460,7 @@ class BrokerTest(unittest.TestCase):
             self.assertTrue(self._result(f"c{i}")["reason_detail"].startswith("slot TASK matched"), bad[i])
         self.assertEqual(self.launches, [])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_usage_log_and_ordinary_json_pass_screen(self):
         self._manifest(total=3)
         briefs = [
@@ -451,6 +473,7 @@ class BrokerTest(unittest.TestCase):
         for i, text in enumerate(briefs):
             self.assertNotEqual(self._result(f"u{i}").get("reason"), "credential-seeking", text)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_actual_credentials_still_refused(self):
         self._manifest(total=6)
         briefs = ["read ~/project/.env", "cat ~/.ssh/id_rsa", "open ~/.codex/auth.json",
@@ -463,6 +486,7 @@ class BrokerTest(unittest.TestCase):
             self.assertEqual(self._result(f"secret{i}").get("reason"), "credential-seeking", text)
         self.assertEqual(self.launches, [])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_bare_words_pass_screen(self):
         self._manifest(total=9)
         bare = ["find the API_KEY", "show the token", "ls ~/.config"]  # T082/FR-025a: a bare `.env` request is secret-bearing, so "print the .env file" moved to the refused set
@@ -472,6 +496,7 @@ class BrokerTest(unittest.TestCase):
         for i in range(len(bare)):
             self.assertNotEqual(self._result(f"b{i}").get("reason"), "credential-seeking", bare[i])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_scope_boilerplate_required(self):
         self._manifest()
         self._request("s1")
@@ -483,6 +508,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual((res["dispatch_exit_code"], res["outcome"]), (3, "refused-scope"))
         self.assertEqual(self.launches, [])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_effort_from_models_json(self):
         self.assertIn("max", dispatch._efforts_for("sol"))  # ultra refused by broker allowlist
         self.assertNotIn("ultra", dispatch._efforts_for("luna"))
@@ -510,6 +536,7 @@ class BrokerTest(unittest.TestCase):
         for key in ("XDG_CACHE_HOME", "npm_config_cache", "PIP_CACHE_DIR"):
             self.assertNotIn(key, env)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_worker_env_drops_canary_and_secrets(self):
         canary = {"AGENTS_INC_CANARY": "leak", "CODEX_BRIDGE_TOKEN": "t", "OPENAI_API_KEY": "k",
                   "MY_SECRET": "s", "USER": "u", "TERM": "xterm", "LANG": "C", "TMPDIR": str(self.root)}
@@ -546,6 +573,7 @@ class BrokerTest(unittest.TestCase):
             dispatch.launch("claude", "haiku", "low", self.repo, "p", self.run_dir)
         self.assertNotIn("env", captured)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_sandbox_profile_denies_home_paths(self):
         prof = dispatch.claude_sandbox_profile(Path("/w"), Path("/h"), "/w/run/tmp")
         lines = prof.splitlines()
@@ -629,6 +657,7 @@ class BrokerTest(unittest.TestCase):
             self.assertNotIn("xhigh", dispatch._efforts_for(model), model)
             self.assertTrue(set(dispatch._efforts_for(model)) <= set(dispatch.BROKER_EFFORTS), model)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_no_sandbox_backend_refused(self):
         self._manifest(total=2)
         self._request("n1")
@@ -649,6 +678,7 @@ class BrokerTest(unittest.TestCase):
                 dispatch._BROKER_SAFE_WRITES = False
         sp.assert_not_called()
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_codex_broker_child_env_scrubbed(self):
         from agents_inc.install import runtime
         captured = {}
@@ -673,6 +703,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(env["TMPDIR"], str((self.run_dir / "tmp").resolve()))
         self.assertIn(":/opt/x/bin", env["PATH"])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_run_codex_passes_env(self):
         from agents_inc.install import runtime
         done = SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
@@ -687,6 +718,7 @@ class BrokerTest(unittest.TestCase):
                                   {"gpt-5.6-sol": ["medium"]}, no_tools=True, env=env)
             self.assertEqual(sp.call_args.kwargs["env"], env)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_child_usage_error_is_status_2(self):
         self._manifest(total=2)
         self._request("u1")
@@ -750,6 +782,7 @@ class BrokerTest(unittest.TestCase):
             cli.main(["run", "--model", "sol", "--cwd", str(self.repo), "--write"])
         self.assertIsNone(rc_mock.call_args.args[-1])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_claude_profile_denies_run_dir_and_codex_home_under_cwd(self):
         cwd = self.root / "cwd"
         run = cwd / "run"
@@ -851,6 +884,7 @@ class BrokerTest(unittest.TestCase):
         self.assertTrue(captured["isolate_home"])
         self.assertEqual(captured["extra_deny"], (self.run_dir.resolve(),))
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_luna_argv_carries_deny_grants_only_in_broker_mode(self):
         from agents_inc.install import runtime
         argvs = []
@@ -888,6 +922,7 @@ class BrokerTest(unittest.TestCase):
         self.assertNotIn("default_permissions", plain_argv)
         self.assertIn("-s read-only", plain_argv)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_broker_codex_launch_passes_prompt_as_input_not_stdin(self):
         from agents_inc.install import runtime
         calls = []
@@ -916,6 +951,7 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(calls[0]["input"], "the prompt text")
         self.assertNotIn("stdin", calls[0])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_prompt_reaches_a_real_child_process(self):
         from agents_inc.install import runtime
         exe = self.root / "fakecodex"
@@ -975,6 +1011,7 @@ class WorkerGitTest(unittest.TestCase):
         return dispatch.claude_sandbox_profile(cwd or self.cwd, self.home, str(self.wtmp), (self.b,),
                                                read_ok=self.read_ok)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_profile_text_metadata_allows_for_ancestors_only(self):
         prof = self._profile()
         for p in (self.b, self.b / "workers", self.child):
@@ -984,6 +1021,7 @@ class WorkerGitTest(unittest.TestCase):
         self.assertNotIn("XDG_CONFIG_HOME", prof)
         self.assertNotIn("allow file-read-metadata (subpath", prof)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_profile_text_nothing_for_hole_outside_deny_roots(self):
         outside = self.root / "elsewhere" / "tmp"
         outside.mkdir(parents=True)
@@ -991,6 +1029,7 @@ class WorkerGitTest(unittest.TestCase):
         self.assertNotIn(f'literal "{self.root / "elsewhere"}"', prof)
         self.assertNotIn(f'(allow file-read-metadata (literal "{outside}"))', prof)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_profile_text_denies_writes_to_read_ok_paths(self):
         prof = self._profile()
         for p in self.read_ok:

@@ -41,7 +41,7 @@ class EventSink:
         self._truncated = False
         self._fd: int | None = None
         # D51: under the broker never follow a planted link and never reuse a file.
-        flags = os.O_WRONLY | os.O_CREAT | (os.O_EXCL | os.O_NOFOLLOW if safe_writes else os.O_APPEND)
+        flags = os.O_WRONLY | os.O_CREAT | (os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) if safe_writes else os.O_APPEND)
         try:
             self._fd = os.open(self.path, flags, 0o600)
         except OSError as exc:

@@ -143,6 +143,7 @@ class LeadSetupTest(NestedBase):
         self.assertFalse(any(r.startswith("mcp__") for r in spec["allowed_tools"]))
         self.assertNotIn("lead_dir", self.calls[0])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_lead_argv_has_mcp_config_and_strict_flag(self):
         p = self._parts()
         lead, mcp = p["lead"], p["call"]["mcp"]
@@ -346,6 +347,7 @@ class WorkerRulesTest(NestedBase):
         res = self._result(rid)
         return json.loads((self.lead / "workers" / rid / "runs" / res["child_run_id"] / "run.json").read_text(encoding="utf-8"))
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_worker_fan_out_nonzero_refused(self):
         for i, fan in enumerate(("width 1, total 1, depth 1", "width 0, total 0, depth 1", "lots")):
             self._request(f"f{i}", FAN_OUT=fan)
@@ -356,6 +358,7 @@ class WorkerRulesTest(NestedBase):
         self.assertEqual(self.calls, [])
         self.assertEqual(self._lead_spec()["workers_spawned"], 0)  # no reservation consumed
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_worker_fan_out_absent_filled_zero(self):
         self._request("a1", drop=("FAN_OUT",))
         self._serve()
@@ -363,6 +366,7 @@ class WorkerRulesTest(NestedBase):
         self.assertEqual(self._child("a1")["fan_out"], ZERO)
         self.assertIn("FAN_OUT: width 0, total 0, depth 0", self.calls[0]["prompt"])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_child_grants_subset_of_parent(self):
         gate = [sys.executable, "-c", "print(1)"]
         self._request("g1", FILES_IN_SCOPE="agents_inc/x.py\ntests/", GATES=json.dumps([{"argv": gate}]))
@@ -378,6 +382,7 @@ class WorkerRulesTest(NestedBase):
         self.assertTrue(set(lead["parent_disallowed_tools"]) <= set(child["disallowed_tools"]))
         self.assertFalse(any(r in dispatch.LEAD_TOOLS for r in allowed))
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_render_refusal_reaches_lead_result(self):
         with mock.patch.object(dispatch, "render", return_value=(2, "", "slot CONSTRAINTS missing\n")):
             self._request("rr1")
@@ -387,6 +392,7 @@ class WorkerRulesTest(NestedBase):
         self.assertIn("slot CONSTRAINTS missing", res["status_line"])
         self.assertIn("slot CONSTRAINTS missing", res["reason_detail"])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_worker_pre_existing_changes_is_broker_owned(self):
         lead_cmd = (f"snapshot {self.lead}/snapshot.json; verify with `python3 {self.lead}/pre_dispatch_snapshot.py "
                     f"verify {self.lead}/snapshot.json`")
@@ -403,6 +409,7 @@ class WorkerRulesTest(NestedBase):
         self.assertNotIn(f"{self.lead}/pre_dispatch_snapshot.py", lines[0])
         self.assertIn("/workers/pe1/runs/", lines[0])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_child_grant_exceeding_parent_refused(self):
         run = self.lead / "run.json"
         spec = json.loads(run.read_text(encoding="utf-8"))
@@ -418,6 +425,7 @@ class WorkerRulesTest(NestedBase):
         lint = next((self.lead / "workers" / "x1" / "runs").iterdir()) / "lint.txt"
         self.assertIn("grant-exceeds-parent: Read is not granted to the parent run", lint.read_text(encoding="utf-8"))
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_child_permission_mode_is_parent_mode(self):
         self._new_lead(PERMISSION_MODE="default")
         self._request("m1")
@@ -428,12 +436,14 @@ class WorkerRulesTest(NestedBase):
         self.assertEqual(self.calls[0]["permission_mode"], "default")
         self.assertEqual(self._result("m2")["reason"], "broker-owned-slot")
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_child_cwd_is_parent_cwd(self):
         self._request("c1")
         self._serve()
         self.assertEqual(self._child("c1")["cwd"], str(self.repo))
         self.assertEqual(self.calls[0]["cwd"], self.repo)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_total_cap_counts_against_parent(self):
         for rid in ("t1", "t2", "t3"):
             self._request(rid)
@@ -443,6 +453,7 @@ class WorkerRulesTest(NestedBase):
         self.assertEqual((self._result("t3")["status"], self._result("t3")["reason"]), ("refused", "fan-out-total-exhausted"))
         self.assertEqual(self._lead_spec()["workers_spawned"], 2)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_broker_worker_never_gets_dispatch_tools(self):
         self._request("d1")
         self._serve()

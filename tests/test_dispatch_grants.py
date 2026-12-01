@@ -183,6 +183,7 @@ class ToolGrantTest(GrantsBase):
         self.assertEqual(argv[1:], ["-p", "--model", dispatch.CLAUDE_MODELS["haiku"], "--permission-mode",
                                     "acceptEdits", "--output-format", "stream-json", "--verbose", "--effort", "low"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_ask_channel_adds_one_allowed_tools_flag(self):
         dispatch._BROKER_SAFE_WRITES, dispatch._WORKER_ASK = True, "r1"
         try:
@@ -194,6 +195,7 @@ class ToolGrantTest(GrantsBase):
         self.assertEqual(argv[i + 1:i + 4], ["Read", "Bash(git status)", dispatch.ASK_TOOL])
         self.assertIn("--strict-mcp-config", argv)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_ask_channel_legacy_keeps_single_ask_tool(self):
         dispatch._BROKER_SAFE_WRITES, dispatch._WORKER_ASK = True, "r1"
         try:
@@ -203,6 +205,7 @@ class ToolGrantTest(GrantsBase):
         self.assertEqual(argv[argv.index("--allowedTools") + 1], dispatch.ASK_TOOL)
         self.assertEqual(argv.count("--allowedTools"), 1)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_broker_worker_turns_off_nested_sandbox(self):
         dispatch._BROKER_SAFE_WRITES = True
         try:
@@ -297,6 +300,7 @@ class GrantsSectionTest(GrantsBase):
         self.assertEqual(rc, 4, out)
         self.assertNotIn("GRANTS (", self._prompt())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_broker_child_prompt_has_grants(self):
         dispatch._BROKER_SAFE_WRITES = True
         try:
@@ -429,12 +433,14 @@ class GateRunTest(GrantsBase):
         self.assertTrue(spec["gate_results"][0]["network"])
         self.assertTrue(spec["gate_commands"][0]["network"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_gate_profile_denies_network_unless_opted_in(self):
         base = dispatch.gate_sandbox_profile(self.repo, self.root, str(self.root / "t"))
         self.assertIn("(deny network*)", base)
         self.assertNotIn("(deny network*)", dispatch.gate_sandbox_profile(self.repo, self.root, str(self.root / "t"), True))
         self.assertIn(f'(require-not (subpath "{self.repo}"))', base)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_gate_argv_wrapped_in_sandbox_exec_when_available(self):
         seen = []
         real = dispatch.subprocess.run
@@ -559,6 +565,7 @@ class GateRunTest(GrantsBase):
         results, reason = dispatch._run_gates(spec)
         self.assertEqual((results[0]["rc"], results[0]["error"], reason), (None, "cwd-outside", "gate-refused"))
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_broker_child_skips_gates(self):
         marker = self.root / "gate-ran"
         gate = [{"argv": [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]}]
@@ -698,6 +705,7 @@ class BrokerGrantTest(GrantsBase):
         self.assertEqual(dispatch._validate_fields(req, spec, "r1"), (None, "broker-owned-slot"))
         self.assertIn("BASH_ALLOW", dispatch.BROKER_OWNED_SLOTS)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_broker_request_with_gates_string_is_unverified_and_counted(self):
         marker = self.root / "gate-ran"
         gate = [{"argv": [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]}]

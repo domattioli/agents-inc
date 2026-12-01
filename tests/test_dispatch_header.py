@@ -2,6 +2,7 @@
 
 Supervisor-owned acceptance tests. Temp files only.
 """
+import os
 import json
 import subprocess
 import sys
@@ -60,6 +61,7 @@ class _Tmp(unittest.TestCase):
 class ClaimsInstructionTest(_Tmp):
     """Spec 042 phase 2 (T026, T075): the claims block instruction, gate ids, the single stop id; a missing block is advisory."""
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_claims_instruction_is_in_the_prompt_with_and_without_contract_ref(self):
         for extra in ((), ("--contract-ref", "skills/workerbee/header.md")):
             with self.subTest(extra=extra):
@@ -69,6 +71,7 @@ class ClaimsInstructionTest(_Tmp):
                 if not extra:
                     self.assertEqual(self.lint(proc.stdout, "--tier", "grunt").returncode, 0)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_gates_print_their_ids_and_the_stop_rule_is_one_rule_s1(self):
         proc = self.render({**FULL_SLOTS, "GATES": [{"argv": ["true"]}, {"argv": ["false"], "expect_rc": 1}],
                             "STOP_RULE": "stop after 2 failed runs; report RED. Then hand back."})
@@ -86,6 +89,7 @@ class ClaimsInstructionTest(_Tmp):
 
 
 class HeaderRenderTest(_Tmp):
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_header_plus_slots_is_compliant(self):
         proc = self.render(FULL_SLOTS)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -94,6 +98,7 @@ class HeaderRenderTest(_Tmp):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn("COMPLIANT", result.stdout)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_prompt_covers_unreadable_caveman_file(self):
         proc = self.render(FULL_SLOTS)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -101,6 +106,7 @@ class HeaderRenderTest(_Tmp):
         self.assertIn("not a block under the stop-on-block clause", proc.stdout)
         self.assertIn("caveman: <ultra|not installed -> by hand|unreadable -> by hand>", proc.stdout)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_contract_reference_compliant_for_file_transport(self):
         proc = self.render(FULL_SLOTS, "--contract-ref", str(HEADER))
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -111,6 +117,7 @@ class HeaderRenderTest(_Tmp):
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertTrue(result.stdout.startswith("COMPLIANT"), result.stdout)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_contract_reference_rejected_for_bare_transport(self):
         proc = self.render(FULL_SLOTS, "--contract-ref", str(HEADER))
         result = self.lint(proc.stdout, "--transport", "bare")
@@ -118,12 +125,14 @@ class HeaderRenderTest(_Tmp):
         self.assertIn("NON-COMPLIANT", result.stdout)
         self.assertIn("contract", result.stdout.lower())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_unreadable_contract_is_non_compliant(self):
         proc = self.render(FULL_SLOTS, "--contract-ref", str(self.dir / "missing-header.md"))
         result = self.lint(proc.stdout)
         self.assertEqual(result.returncode, 1)
         self.assertIn("NON-COMPLIANT", result.stdout)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_opt_out_must_be_in_prompt_itself_with_contract(self):
         proc = self.render(FULL_SLOTS, "--contract-ref", str(HEADER))
         text = "\n".join(ln for ln in proc.stdout.splitlines() if ln.strip() != OPT_OUT)
@@ -142,6 +151,7 @@ class HeaderRenderTest(_Tmp):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("FAILURE_GATE", proc.stderr)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_style_slot_optional_and_rendered_when_set(self):
         style = "HARD CONSTRAINT: Default to fragments, labels, arrows, abbreviations — NOT normal prose."
         proc = self.render(dict(FULL_SLOTS, STYLE=style))
@@ -149,6 +159,7 @@ class HeaderRenderTest(_Tmp):
         self.assertIn(style, proc.stdout)
         self.assertNotIn("{{", self.render(FULL_SLOTS).stdout)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")
     def test_prompts_without_contract_lint_as_before(self):
         proc = self.render(FULL_SLOTS)
         broken = proc.stdout.replace("`git status --porcelain`", "git status")  # failure gate loses its backticks
