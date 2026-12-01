@@ -131,23 +131,25 @@ def dispatch_row(payload) -> dict | None:
                 row["seconds"] = duration / 1000
     else:
         decisions = tool_input.get("scout_decisions")
-        if isinstance(decisions, list):
+        if tool_input.get("conversation_id") and isinstance(decisions, list):
             row["scout_decisions"] = [
                 {"request": item["request"][:_TASK_CAP], "decision": item["decision"]}
                 for item in decisions if isinstance(item, dict)
-                and isinstance(item.get("request"), str) and isinstance(item.get("decision"), str)
+                and isinstance(item.get("request"), str) and item.get("decision") in ("granted", "trimmed", "refused")
             ]
         response = payload.get("tool_response")
         if isinstance(response, dict):
             content = response.get("content")
             response = "\n".join(item.get("text", "") for item in content
                                  if isinstance(item, dict) and isinstance(item.get("text"), str)) if isinstance(content, list) else response.get("text", "")
-        if isinstance(response, str) and "scout_requests" in response:
+        prefix = "scout_requests (supervisor decides each"
+        if isinstance(response, str) and prefix in response:
             row["scout_requests"] = 0
-            match = re.search(r"scout_requests[^\n]*?:\s*(\[)", response)
-            if match:
+            start = response.rfind(prefix)
+            separator = response.find(": ", start + len(prefix))
+            if separator != -1:
                 try:
-                    requests, _ = json.JSONDecoder().raw_decode(response[match.start(1):])
+                    requests, _ = json.JSONDecoder().raw_decode(response[separator + 2:])
                     if isinstance(requests, list):
                         row["scout_requests"] = len(requests)
                 except ValueError:
