@@ -239,6 +239,22 @@ def install(args):
         except OSError: pass
     return code
 
+def _install_defaults(paths, args):
+    from . import native
+    providers = args.allow_provider or []
+    scopes = args.allow_scope or []
+    for provider, scope in zip(providers, scopes):
+        native.write_default(paths, provider, scope)
+    if not (sys.stdin.isatty() and sys.stdout.isatty()): return
+    stored = native._read_json(paths.state / native.DEFAULTS_FILE)
+    for provider in native.FREE_PROVIDERS:
+        if provider in stored or provider in providers: continue
+        print(f"A {provider} guest agent sends {native.SENDS} It writes only in <workspace>/.scratch. Choose none or ask for workspaces with confidential data (D94).")
+        print(f"Authorize {provider} guest agents in every workspace on this machine? all / ask / none [ask]: ", end="", flush=True)
+        scope = sys.stdin.readline().strip().lower()
+        native.write_default(paths, provider, scope if scope in native.DEFAULT_SCOPES else "ask")
+
+
 def _settings_consent(args, paths: InstallPaths, command: str, stdin=None) -> bool:
     """H (2026-11-11): print what install/repair adds to ~/.claude/settings.json; write only on --yes or a TTY yes.
     No change pending: True without asking. No TTY and no --yes: False, and print the command that applies it."""
@@ -444,6 +460,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="agents-inc")
     subs = parser.add_subparsers(dest="command", required=True)
     p = subs.add_parser("install"); p.add_argument("--source"); p.add_argument("--yes", action="store_true", help="write ~/.claude/settings.json without asking"); p.add_argument("--no-sandbox-exclude", action="store_true", help="add no sandbox.excludedCommands entries"); p.add_argument("--adopt-existing-workerbee", action="store_true"); p.add_argument("--without-codex", action="store_true"); p.add_argument("--no-host-wiring", action="store_true"); p.add_argument("--no-mod", action="store_true"); p.add_argument("--agent-gate", choices=host_hook.AGENT_GATE_MODES); p.add_argument("--role", action="append", metavar="KEY=VALUE", help="store one roles item in the agents-inc settings file (VALUE default removes it); `agents-inc doctor` shows the effective values (D80)");p.add_argument("--legacy-routes", action=argparse.BooleanOptionalAction, default=None, help="keep the relay agent, mcp__agents-inc__run and @alias routes (off by default; the choice persists across repair)")
+    p.add_argument("--allow-provider", action="append", choices=("gemini", "mistral", "openrouter")); p.add_argument("--allow-scope", action="append", choices=("all", "ask", "none"))
     p = subs.add_parser("run"); p.add_argument("--model", required=True); p.add_argument("--effort", default="medium"); p.add_argument("--cwd", required=True); p.add_argument("--tools", action="store_true"); p.add_argument("--no-tools", action="store_true"); p.add_argument("--host-tools", action="store_true", help="tools off; the caller's host runs the tools the model names (the agents-inc:luna type)"); p.add_argument("--write", action="store_true"); p.add_argument("--network", action="store_true"); p.add_argument("--run-dir"); p.add_argument("--lead", metavar="RUN_DIR"); p.add_argument("--home-repo"); p.add_argument("--thread", metavar="FILE", help="keep one Codex thread in FILE: start it when missing or empty, resume it otherwise"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="kill Codex after SECONDS and exit 124 (the agents-inc:luna step limit)")
     p = subs.add_parser("mcp", help="workspace-bound MCP server"); p.add_argument("--cwd", required=True); p.add_argument("--allow-writes", action="store_true", help="permit write tasks and host gate commands")
     p = subs.add_parser("dispatch"); p.add_argument("--rules", action="store_true", help="list every refusal rule id and statement"); p.add_argument("--print-template", action="store_true", help="print a worked slots file"); p.add_argument("--slots"); p.add_argument("--model"); p.add_argument("--effort"); p.add_argument("--cwd"); p.add_argument("--tier", choices=("grunt",)); p.add_argument("--run-dir"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--resume"); p.add_argument("--message"); p.add_argument("--home-repo"); p.add_argument("--serve", metavar="RUN_DIR"); p.add_argument("--poll-interval", type=float, default=1.0); p.add_argument("--idle-timeout", type=float, default=600.0); p.add_argument("--cancel", metavar="RUN_DIR"); p.add_argument("--wait", nargs=2, metavar=("RUN_DIR", "REQUEST_ID")); p.add_argument("--timeout", type=float, default=600.0)
@@ -456,7 +473,7 @@ def main(argv=None):
     p = subs.add_parser("models"); p.add_argument("verb", nargs="?", choices=("bump", "chain", "probe")); p.add_argument("alias", nargs="?"); p.add_argument("slug", nargs="?"); p.add_argument("extra", nargs="*"); p.add_argument("--unpin", action="store_true"); p.add_argument("--clear", action="store_true")
     p = subs.add_parser("report", help="draft a bug report or feature request for agents-inc; --submit files it"); p.add_argument("kind", choices=("bug", "feature")); p.add_argument("--title", required=True); p.add_argument("--body", required=True, help="text, or - to read stdin"); p.add_argument("--submit", action="store_true")
     p = subs.add_parser("luna", help="the native agents-inc:luna subagent type (spec 028)"); p.add_argument("verb", choices=("status", "on", "off", "begin", "end")); p.add_argument("--json", action="store_true"); p.add_argument("--session"); p.add_argument("--agent"); p.add_argument("--cwd", default="."); p.add_argument("--outcome", choices=("done", "failed", "quota-paused", "aborted")); p.add_argument("--usage", help="JSON object of step usage sums (end)"); p.add_argument("--task", help="the Agent description (begin)"); p.add_argument("--all", action="store_true", help="status of every native type (the mod reads this once at session start)")
-    p = subs.add_parser("native", help="guest agent types: native subagent types answered by a non-Claude model (spec 038)"); p.add_argument("verb", choices=("status", "on", "off", "allow", "begin", "end", "step")); p.add_argument("target", nargs="?", help="nickname or all (on|off); provider (allow)"); p.add_argument("--model"); p.add_argument("--provider"); p.add_argument("--workspace"); p.add_argument("--write-dir", action="append", help="a directory the free model may write (allow; repeatable; default .scratch)"); p.add_argument("--json", action="store_true"); p.add_argument("--session"); p.add_argument("--agent"); p.add_argument("--cwd", default="."); p.add_argument("--outcome", choices=("done", "failed", "quota-paused", "aborted")); p.add_argument("--usage"); p.add_argument("--task"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="step: give up on the provider after SECONDS (exit 124)"); p.add_argument("--thread", metavar="FILE", help="step: accepted and ignored; stateless models resend the whole conversation")
+    p = subs.add_parser("native", help="guest agent types: native subagent types answered by a non-Claude model (spec 038)"); p.add_argument("verb", choices=("status", "on", "off", "allow", "default", "deny", "begin", "end", "step")); p.add_argument("target", nargs="?", help="nickname or all (on|off); provider (allow)"); p.add_argument("scope", nargs="?"); p.add_argument("--model"); p.add_argument("--provider"); p.add_argument("--workspace"); p.add_argument("--write-dir", action="append", help="a directory the free model may write (allow; repeatable; default .scratch)"); p.add_argument("--json", action="store_true"); p.add_argument("--session"); p.add_argument("--agent"); p.add_argument("--cwd", default="."); p.add_argument("--outcome", choices=("done", "failed", "quota-paused", "aborted")); p.add_argument("--usage"); p.add_argument("--task"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="step: give up on the provider after SECONDS (exit 124)"); p.add_argument("--thread", metavar="FILE", help="step: accepted and ignored; stateless models resend the whole conversation")
     p = subs.add_parser("handles", help="list or retire persisted delegate handles (spec 048)"); p.add_argument("verb", choices=("list", "retire")); p.add_argument("id", nargs="?"); p.add_argument("--agent"); p.add_argument("--session"); p.add_argument("--cwd", default="."); p.add_argument("--json", action="store_true")
     p = subs.add_parser("narrate", help="speak a short digest of each new Claude Code assistant message (prototype)"); p.add_argument("verb", choices=("on", "off", "status", "run")); p.add_argument("--summarizer", choices=("luna", "local"), default="luna"); p.add_argument("--voice", default="Samantha"); p.add_argument("--transcript"); p.add_argument("--decide-only", action="store_true"); p.add_argument("--once", action="store_true"); p.add_argument("--dry-run", action="store_true")
     subs.add_parser("rollback"); p = subs.add_parser("uninstall"); p.add_argument("--dry-run", action="store_true")
@@ -466,7 +483,11 @@ def main(argv=None):
         if args.command == "mcp":
             from . import public_mcp
             return public_mcp.serve(Path(args.cwd), args.allow_writes, sys.stdin, sys.stdout)
-        if args.command == "install": return install(args)
+        if args.command == "install":
+            if len(args.allow_provider or []) != len(args.allow_scope or []): parser.error("--allow-provider and --allow-scope must be paired")
+            code = install(args)
+            if code == 0: _install_defaults(paths, args)
+            return code
         if args.command == "luna":
             from . import luna_native  # works before the receipt check: the mod asks at every session start
             if args.verb in ("begin", "end"):
