@@ -80,3 +80,29 @@ def _glob_test(glob, codex):
 for index, glob in enumerate(NEW_GLOBS):
     setattr(ReadParityTest, f'test_claude_glob_{index}', _glob_test(glob, False))
     setattr(ReadParityTest, f'test_codex_glob_{index}', _glob_test(glob, True))
+
+
+class ParityHomeWallTest(unittest.TestCase):
+    """sol D93 review: credential stores under home stay unreadable once / is readable."""
+
+    def test_each_home_store_denied(self):
+        from agents_inc.install.runtime import PARITY_HOME_DENY
+        env = {k: v for k, v in os.environ.items() if k != 'CODEX_HOME'}
+        with mock.patch.dict(os.environ, env, clear=True):
+            profile = permission_profile(Path('/w'), False, home=Path('/h'), read_parity=True)
+        for name in ('.claude.json*', '.azure', 'Library/Keychains', 'Library/Cookies', '.docker'):
+            self.assertIn(name, PARITY_HOME_DENY)
+        for name in PARITY_HOME_DENY:
+            with self.subTest(name=name):
+                self.assertEqual(profile[f'"/h/{name}"'], 'none')
+
+    def test_custom_codex_home_denied(self):
+        with mock.patch.dict(os.environ, {'CODEX_HOME': '/elsewhere/codexhome'}):
+            profile = permission_profile(Path('/w'), False, home=Path('/h'), read_parity=True)
+        self.assertEqual(profile['"/elsewhere/codexhome"'], 'none')
+
+    def test_no_home_wall_without_parity(self):
+        with mock.patch.dict(os.environ, {'CODEX_HOME': '/elsewhere/codexhome'}):
+            profile = permission_profile(Path('/w'), False, home=Path('/h'), read_parity=False)
+        self.assertNotIn('"/elsewhere/codexhome"', profile)
+        self.assertNotIn('"/h/Library/Keychains"', profile)

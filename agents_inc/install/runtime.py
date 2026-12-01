@@ -96,6 +96,15 @@ TOOL_RUNGS = {"astra": "Executive", "sol": "Orchestrator", "terra": "Workhorse"}
 # D49.1: luna gets the shell tool only on an explicit --tools; it stays off by default and never leads.
 TOOL_OPT_IN = ("luna",)
 HARD_DENY = (".ssh", ".config", ".claude", ".codex-bridge", ".local", ".aws", ".gnupg", ".netrc")
+# D93: with read parity ("/" readable) these credential stores under home stay unreadable too. Paths are relative
+# to home; entries ending in "*" are anchored globs. HARD_DENY and SECRET_READ_GLOBS cover the rest.
+PARITY_HOME_DENY = (".claude.json*", ".codex", ".azure", ".oci", ".terraform.d", ".docker", ".kube", ".password-store",
+                    ".git-credentials", ".vault-token", "Library/Keychains", "Library/Cookies", "Library/Safari",
+                    "Library/Mail", "Library/Messages", "Library/Containers", "Library/Group Containers",
+                    "Library/Application Support/Google", "Library/Application Support/Firefox",
+                    "Library/Application Support/Microsoft Edge", "Library/Application Support/BraveSoftware",
+                    "Library/Application Support/Arc", "Library/Application Support/1Password",
+                    "Library/Application Support/Claude", "Library/Application Support/com.apple.TCC")
 CODEX_READABLE = ("generated_images", "skills")  # under ~/.codex; linked into the isolated home too
 PROFILE = "agents_inc_d49"
 TOOL_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -138,7 +147,8 @@ def codex_secret_denies(globs):
 def permission_profile(cwd: Path, write: bool, home: Path | None = None,
                        write_dir: Path | None = None, extra_deny: tuple = (), extra_read: tuple = (),
                        extra_write: tuple = (), read_parity: bool = False) -> dict[str, str]:
-    """Filesystem grants for tool commands. Anything absent (all of HOME except cwd) is unreadable.
+    """Filesystem grants for tool commands. Anything absent (all of HOME except cwd) is unreadable, unless
+    read_parity (D93) grants read on / minus the secret wall.
     D51: with write_dir (the Lead's run directory), write goes to write_dir/inbox only; write_dir and cwd stay
     read, so run.json, workers/ and results are broker-owned. Without it, --write grants cwd (legacy)."""
     home = Path(home or Path.home())
@@ -148,7 +158,13 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
               _toml_key(cwd): "write" if (write and write_dir is None) else "read"}
     if read_parity:
         grants[_toml_key("/")] = "read"
-        grants[_toml_key(Path(os.path.realpath(home)) / ".codex")] = "none"
+        real_home = Path(os.path.realpath(home))
+        for name in PARITY_HOME_DENY:
+            grants[f'"{real_home}/{name}"' if name.endswith("*") else _toml_key(real_home / name)] = "none"
+        # A CODEX_HOME outside ~/.codex holds auth.json too; deny it unless it is cwd or a granted folder (sol D93 review).
+        custom = os.environ.get("CODEX_HOME")
+        if custom and Path(os.path.realpath(custom)) != Path(os.path.realpath(cwd)):
+            grants[_toml_key(Path(os.path.realpath(custom)))] = "none"
         for glob in codex_secret_denies(SECRET_READ_GLOBS):
             grants[f'"{glob}"'] = "none"
     if write_dir is not None:
