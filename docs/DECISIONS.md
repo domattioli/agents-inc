@@ -1007,6 +1007,21 @@ Status: accepted, ruled by the operator on 2026-11-23 before spike S2 ran. Phase
 
 The different-vendor review was done once by sol on 2026-11-23 (needs-fixes, then fixed). A second review of the final text is not required unless the text changes materially.
 
+## D93 — Codex dispatch delegates read the whole disk except the secret wall (2026-12-01, status: accepted by the operator 2026-12-01 (batch B1 interview); amends D49 for `agents-inc dispatch` only (standalone `agents-inc run` keeps the D49 profile); qualifies D69 Q3 (dispatch and broker Worker routes now use this read profile); qualifies D68 R2 (its "the Codex read-only sandbox is not widened" clause no longer holds for dispatch Codex delegates; its unreadable-skill fallback stands); leaves D76 unchanged; #112 item 3, #135 item 3)
+
+Rule. A Codex delegate that `agents-inc dispatch` starts with a shell tool (astra, sol, terra, luna, and broker Codex Workers) gets a fixed read profile: read on `/`, minus the secret wall below. The aim is the reach a native subagent of the same session has; the profile does not import that session's own read rules. There is no per-dispatch read slot. Write grants, network (D56), tool-free runs and the DelegateAgent tool are unchanged.
+
+Secret wall. Three parts, all `none` in the Codex profile:
+- `SECRET_READ_GLOBS` (`agents_inc/install/read_denylist.py`). Each glob becomes one anchored key: `**/*.jks` becomes `/**/*.jks`; a relative glob gets `/**/` in front. The same tuple feeds the `Read(<glob>)` denies a read-only Claude delegate gets in `--settings`. This change adds `.git-credentials`, `*.jks`, `*.keystore`, `*.tfvars`, `.kube/`, `.docker/config.json`, `secrets.*`, `service-account*.json`, `.htpasswd`, `.config/gh/hosts.yml` and `.config/gcloud/`. The broad `.config/` is not on the list. The slot screens in `dispatch.py` are separate and not derived from it; the old comment that called the list their mirror was false.
+- `HARD_DENY` home folders (`.ssh`, `.config`, `.claude`, `.codex-bridge`, `.local`, `.aws`, `.gnupg`, `.netrc`).
+- `PARITY_HOME_DENY` (`agents_inc/install/runtime.py`): `~/.claude.json*`, `~/.codex` (its `skills` and `generated_images` stay readable), cloud and tool credential folders (`.azure`, `.oci`, `.terraform.d`, `.docker`, `.kube`, `.password-store`, `.vault-token`, `.git-credentials`), and macOS stores (`Library/Keychains`, `Library/Cookies`, `Library/Safari`, `Library/Mail`, `Library/Messages`, `Library/Containers`, `Library/Group Containers`, and browser, password-manager, Claude and TCC folders under `Library/Application Support`). A `CODEX_HOME` set outside `~/.codex` is denied too, and its `auth.json` is always denied, also when `CODEX_HOME` is the cwd.
+
+Evidence. codex-cli 0.172.0 on macOS: an unanchored key (`**/*.jks`) is rejected at startup; with `/`=read and `/**/*.jks`=none, reading a matching file fails with "Operation not permitted", other files read, and a glob `none` also beats a `write` grant on cwd. A live run of the parity profile denied `~/.claude.json`, `~/Library/Keychains` and `~/.codex/config.toml` and read a repo file. `tests/test_codex_read_parity.py` has a live check, opt-in with `AGENTS_INC_LIVE_CODEX_SANDBOX=1` because it needs `codex sandbox` outside any other sandbox. Run it before moving the Codex pin; if it fails, set `read_parity=False` in the dispatch `run_codex` call until the wall holds.
+
+Out of scope. Free-provider models (D76) keep their current reads.
+
+Review. Different-vendor review (D46) by sol: first pass needs-fixes (wall gaps, custom `CODEX_HOME`, wording), fixed in this text and in the code.
+
 ## D94 — Install-time default for free-provider guest authorization (2026-12-01, status: accepted by operator ruling 2026-12-01, amends D76 conditions (1) and (2) and the AGENTS.md confidential-inputs rule; spec 051, issue #194)
 
 The first start of a free-provider guest agent in every new workspace ended with `needs-authorization` (seen 2026-11-14), because D76 allowed only a per-workspace record.
