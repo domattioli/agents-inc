@@ -16,7 +16,7 @@ class KeysTest(unittest.TestCase):
         self.assertEqual(out, "stored")
         self.assertNotIn("SECRET123", out)
         self.assertEqual(stat.S_IMODE(os.stat(self.env).st_mode), 0o600)
-        self.assertIn("GEMINI_API_KEY=SECRET123", self.env.read_text())
+        self.assertIn("GEMINI_API_KEY=SECRET123", self.env.read_text(encoding="utf-8"))
         self.assertEqual(len(self.opened), 1)
 
     def test_empty_input_skips(self):
@@ -74,7 +74,7 @@ class OpenRouterAliasAndPathsTest(unittest.TestCase):
 
     def _env(self, text):
         path = self.tmp / f"{len(list(self.tmp.iterdir()))}.env"
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         return path
 
     def test_both_spellings_give_openrouter_in_both_modules(self):
@@ -101,7 +101,7 @@ class OpenRouterAliasAndPathsTest(unittest.TestCase):
         old = home / ".config" / "agents_inc" / ".env"
         for path, name in ((new, "GEMINI_API_KEY"), (old, "MISTRAL_API_KEY")):
             path.parent.mkdir(parents=True)
-            path.write_text(f"{name}={SENTINEL}\n")
+            path.write_text(f"{name}={SENTINEL}\n", encoding="utf-8")
         for mod in self.MODULES:
             with self.subTest(module=mod.__name__):
                 with mock.patch.dict(os.environ, {"HOME": str(home)}), mock.patch.object(mod, "ENV_PATH", new):
@@ -117,5 +117,5 @@ class OpenRouterAliasAndPathsTest(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     status = mod.setup_key("openrouter", env, prompt=lambda _: SENTINEL, opener=lambda u: None)
                 self.assertEqual(status, "stored")
-                self.assertTrue(env.read_text().startswith("OPENROUTER_API_KEY="))
+                self.assertTrue(env.read_text(encoding="utf-8").startswith("OPENROUTER_API_KEY="))
                 self.assertNotIn(SENTINEL, out.getvalue() + status)

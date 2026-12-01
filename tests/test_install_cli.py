@@ -13,7 +13,7 @@ from agents_inc.install.paths import InstallPaths
 
 class CliTest(unittest.TestCase):
     def test_help_lists_lifecycle_commands(self):
-        result = subprocess.run([sys.executable, "-m", "agents_inc.install.cli", "--help"], text=True, capture_output=True)
+        result = subprocess.run([sys.executable, "-m", "agents_inc.install.cli", "--help"], text=True, capture_output=True, encoding="utf-8")
         self.assertEqual(result.returncode, 0)
         for command in ("install", "run", "doctor", "repair", "rollback", "uninstall"):
             self.assertIn(command, result.stdout)
@@ -21,11 +21,11 @@ class CliTest(unittest.TestCase):
     def test_install_refuses_to_overwrite_foreign_convenience_launcher(self):
         with tempfile.TemporaryDirectory() as raw:
             source = Path(raw) / "source"; (source / "agents_inc").mkdir(parents=True)
-            (source / "agents_inc" / "models.json").write_text("{}")
+            (source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
             for name in ("workerbee", "codex-bridge"):
-                (source / "skills" / name).mkdir(parents=True); (source / "skills" / name / "SKILL.md").write_text("x")
+                (source / "skills" / name).mkdir(parents=True); (source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
             paths = InstallPaths.for_home(Path(raw) / "home"); paths.launcher.parent.mkdir(parents=True)
-            paths.launcher.write_text("foreign")
+            paths.launcher.write_text("foreign", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "WB_CONFIG_CONFLICT"):
                 install_convenience_launcher(paths)
 
@@ -34,14 +34,14 @@ class CliTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             paths = InstallPaths.for_home(Path(raw) / "home"); paths.launcher.parent.mkdir(parents=True)
             paths.launcher.write_text("#!/usr/bin/python3\nimport sys\nfrom agents_inc.install.cli import main\n"
-                                      "sys.exit(main())\n")
+                                      "sys.exit(main())\n", encoding="utf-8")
             owned = install_convenience_launcher(paths)
             self.assertEqual(owned.kind, "external")
             self.assertTrue(paths.launcher.is_file() and not paths.launcher.is_symlink())
             receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3"), None, (owned,))
             receipt.save_atomic(paths.receipt)
             uninstall(paths, receipt)
-            self.assertIn("agents_inc.install.cli", paths.launcher.read_text())
+            self.assertIn("agents_inc.install.cli", paths.launcher.read_text(encoding="utf-8"))
 
     def test_uninstall_preserves_replaced_launcher_and_receipt(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -57,7 +57,7 @@ class CliTest(unittest.TestCase):
 
 class DispatchHelpFlagsTest(unittest.TestCase):
     def _cli(self, *args):
-        return subprocess.run([sys.executable, "-m", "agents_inc.install.cli", "dispatch", *args], text=True, capture_output=True)
+        return subprocess.run([sys.executable, "-m", "agents_inc.install.cli", "dispatch", *args], text=True, capture_output=True, encoding="utf-8")
 
     def test_rules_lists_every_rule(self):
         from agents_inc.install import rules
@@ -104,11 +104,11 @@ class RepairTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)
             source = tmp / "source"; (source / "agents_inc").mkdir(parents=True)
-            (source / "agents_inc" / "models.json").write_text("{}")
+            (source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
             for name in ("workerbee", "codex-bridge"):
-                (source / "skills" / name).mkdir(parents=True); (source / "skills" / name / "SKILL.md").write_text("x")
+                (source / "skills" / name).mkdir(parents=True); (source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
             for d in ("x-shims/abc", "real"):
-                (tmp / d).mkdir(parents=True); f = tmp / d / "codex"; f.write_text("#!/bin/sh\n"); f.chmod(0o755)
+                (tmp / d).mkdir(parents=True); f = tmp / d / "codex"; f.write_text("#!/bin/sh\n", encoding="utf-8"); f.chmod(0o755)
             home = tmp / "home"; (home / ".claude").mkdir(parents=True)
             paths = InstallPaths.for_home(home)
             args = argparse.Namespace(source=str(source), adopt_existing_workerbee=False, without_codex=False, no_host_wiring=False, yes=True)
@@ -125,15 +125,15 @@ class RepairTest(unittest.TestCase):
         from unittest import mock
         with tempfile.TemporaryDirectory() as raw:
             source = Path(raw) / "source"; (source / "agents_inc").mkdir(parents=True)
-            (source / "agents_inc" / "models.json").write_text("{}")
+            (source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
             for name in ("workerbee", "codex-bridge"):
-                (source / "skills" / name).mkdir(parents=True); (source / "skills" / name / "SKILL.md").write_text("x")
+                (source / "skills" / name).mkdir(parents=True); (source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
             home = Path(raw) / "home"; (home / ".claude").mkdir(parents=True)
             paths = InstallPaths.for_home(home)
             args = argparse.Namespace(source=str(source), adopt_existing_workerbee=False, without_codex=True, no_host_wiring=False, yes=True)
             with mock.patch.object(cli, "_paths", return_value=paths):
                 self.assertEqual(cli.install(args), 0)
-                (source / "skills" / "workerbee" / "SKILL.md").write_text("y")  # new release
+                (source / "skills" / "workerbee" / "SKILL.md").write_text("y", encoding="utf-8")  # new release
                 self.assertEqual(cli.install(args), 0)
             receipt = InstallReceipt.load(paths.receipt)
             owned = [item.path for item in receipt.owned_paths]
@@ -146,9 +146,9 @@ class RepairFailureTest(unittest.TestCase):
     def _fixture(self, raw):
         import argparse
         source = Path(raw) / "source"; (source / "agents_inc").mkdir(parents=True)
-        (source / "agents_inc" / "models.json").write_text("{}")
+        (source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
         for name in ("workerbee", "codex-bridge"):
-            (source / "skills" / name).mkdir(parents=True); (source / "skills" / name / "SKILL.md").write_text("x")
+            (source / "skills" / name).mkdir(parents=True); (source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
         home = Path(raw) / "home"; (home / ".claude").mkdir(parents=True)
         paths = InstallPaths.for_home(home)
         args = argparse.Namespace(command="repair", source=str(source), adopt_existing_workerbee=False, without_codex=True, no_host_wiring=False, no_mod=True, yes=True)
@@ -217,8 +217,8 @@ class PackagedInstallTest(unittest.TestCase):
             tmp = Path(raw)
             data = tmp / "data"
             for name in ("workerbee", "codex-bridge"):
-                (data / "skills" / name).mkdir(parents=True); (data / "skills" / name / "SKILL.md").write_text("x")
-            (data / "docs/governance").mkdir(parents=True); (data / "docs/governance/SCHEMA-3NF.md").write_text("s")
+                (data / "skills" / name).mkdir(parents=True); (data / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
+            (data / "docs/governance").mkdir(parents=True); (data / "docs/governance/SCHEMA-3NF.md").write_text("s", encoding="utf-8")
             home = tmp / "home"; (home / ".claude").mkdir(parents=True)
             paths = InstallPaths.for_home(home)
             args = argparse.Namespace(source=None, adopt_existing_workerbee=False, without_codex=True, no_host_wiring=False, yes=True)
@@ -226,6 +226,6 @@ class PackagedInstallTest(unittest.TestCase):
                  mock.patch.object(cli.datafiles, "repo_file", side_effect=lambda rel: data / rel):
                 self.assertEqual(cli.install(args), 0)
             self.assertTrue(paths.receipt.exists())
-            self.assertEqual((paths.state / "source-checkout").read_text().strip(), "packaged")
+            self.assertEqual((paths.state / "source-checkout").read_text(encoding="utf-8").strip(), "packaged")
             self.assertTrue(any(paths.releases.glob("*/skills/workerbee/SKILL.md")))
 

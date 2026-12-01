@@ -109,7 +109,7 @@ class ArmHomeInstallFailureTest(unittest.TestCase):
             self.assertIn(str(log), msg)
             self.assertIn("WB_HOST_UNWIRED: boom", msg)
             self.assertIn("install exited 1", msg)
-            text = log.read_text()
+            text = log.read_text(encoding="utf-8")
             self.assertIn("partial out", text)
             self.assertIn("WB_HOST_UNWIRED: boom", text)
             self.assertEqual(run.call_count, 1)

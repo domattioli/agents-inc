@@ -39,7 +39,7 @@ class RunThreadTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         fake = self.dir / "codex"
-        fake.write_text(FAKE)
+        fake.write_text(FAKE, encoding="utf-8")
         fake.chmod(0o755)
         self.receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
         self.log = self.dir / "argv.jsonl"
@@ -55,13 +55,13 @@ class RunThreadTest(unittest.TestCase):
         return rc, out.getvalue(), err.getvalue()
 
     def calls(self):
-        return [json.loads(line) for line in self.log.read_text().splitlines()]
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
 
     def test_new_thread_writes_file_and_makes_parents(self):
         thread = self.dir / "sub" / "dir" / "a.thread"
         rc, out, _ = self.run_thread(thread)
         self.assertEqual(rc, 0)
-        self.assertEqual(thread.read_text().strip(), "thread-new-1")
+        self.assertEqual(thread.read_text(encoding="utf-8").strip(), "thread-new-1")
         argv = self.calls()[0]["argv"]
         self.assertNotIn("resume", argv)
         self.assertIn("--json", argv)
@@ -69,21 +69,21 @@ class RunThreadTest(unittest.TestCase):
 
     def test_empty_file_starts_a_new_thread(self):
         thread = self.dir / "a.thread"
-        thread.write_text("\n")
+        thread.write_text("\n", encoding="utf-8")
         self.run_thread(thread)
         self.assertNotIn("resume", self.calls()[0]["argv"])
-        self.assertEqual(thread.read_text().strip(), "thread-new-1")
+        self.assertEqual(thread.read_text(encoding="utf-8").strip(), "thread-new-1")
 
     def test_file_with_id_resumes(self):
         thread = self.dir / "a.thread"
-        thread.write_text("thread-old-7\n")
+        thread.write_text("thread-old-7\n", encoding="utf-8")
         rc, out, _ = self.run_thread(thread, "next message")
         self.assertEqual(rc, 0)
         argv = self.calls()[0]["argv"]
         self.assertIn("resume", argv)
         self.assertIn("thread-old-7", argv)
         self.assertEqual(argv[-1], "next message")  # the message rides the PROMPT positional
-        self.assertEqual(thread.read_text().strip(), "thread-old-7")
+        self.assertEqual(thread.read_text(encoding="utf-8").strip(), "thread-old-7")
 
     def test_event_and_usage_lines_on_stderr_in_order(self):
         _, _, err = self.run_thread(self.dir / "a.thread")
@@ -124,7 +124,7 @@ class RunThreadTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"FAKE_RC": "3"}):
             rc, _, _ = self.run_thread(thread)
         self.assertEqual(rc, 3)
-        self.assertEqual(thread.read_text().strip(), "thread-new-1")  # the id still arrived on thread.started
+        self.assertEqual(thread.read_text(encoding="utf-8").strip(), "thread-new-1")  # the id still arrived on thread.started
 
 
 class RuiReplayTest(unittest.TestCase):
@@ -145,7 +145,7 @@ class RuiReplayTest(unittest.TestCase):
     def test_only_calls_carrying_tools_are_replies(self):
         tools = json.dumps({"say": "", "tools": [{"name": "Bash", "input": {"command": "wc -l b.txt"}}]})
         self.rollout.write_text(self.call(json.dumps({"questions": []})) + self.call(tools) + self.call("not json")
-                                + self.call(json.dumps({"say": "x", "tools": []})))
+                                + self.call(json.dumps({"say": "x", "tools": []})), encoding="utf-8")
         calls = runtime.rui_calls(self.rollout)
         self.assertEqual(len(calls), 4)  # every call counts, the unparsable one too
         self.assertEqual([json.loads(t) for t in runtime.rui_replies(calls)], [json.loads(tools)])
@@ -153,13 +153,13 @@ class RuiReplayTest(unittest.TestCase):
     def test_offset_skips_earlier_runs(self):
         old = self.call(json.dumps({"say": "", "tools": [{"name": "Bash", "input": {"command": "wc -l a.txt"}}]}))
         new = self.call(json.dumps({"say": "", "tools": [{"name": "Bash", "input": {"command": "wc -l c.txt"}}]}))
-        self.rollout.write_text(old + new)
+        self.rollout.write_text(old + new, encoding="utf-8")
         replies = runtime.rui_replies(runtime.rui_calls(self.rollout, len(old.encode())))
         self.assertEqual(len(replies), 1)
         self.assertIn("c.txt", replies[0])
 
     def test_thread_rollout_finds_the_file_by_thread_id(self):
-        self.rollout.write_text("")
+        self.rollout.write_text("", encoding="utf-8")
         with mock.patch.object(runtime, "real_codex_home", return_value=self.home / ".codex"):
             self.assertEqual(runtime.thread_rollout("tid-9"), self.rollout)
             self.assertIsNone(runtime.thread_rollout("tid-0"))
@@ -168,7 +168,7 @@ class RuiReplayTest(unittest.TestCase):
         tools = json.dumps({"say": "", "tools": [{"name": "Bash", "input": {"command": "wc -l b.txt"}}]})
 
         def fake_run(*args, thread_out=None, **kwargs):
-            with self.rollout.open("a") as f:
+            with self.rollout.open("a", encoding="utf-8") as f:
                 f.write(self.call(tools) + self.call(json.dumps({"questions": []})))
             if thread_out is not None:
                 thread_out["thread_id"] = "tid-9"
@@ -184,8 +184,8 @@ class RuiReplayTest(unittest.TestCase):
 
     def test_host_tools_run_replays_only_this_runs_calls(self):
         thread = self.home / "a.thread"
-        self.rollout.write_text(self.call(json.dumps({"say": "", "tools": [{"name": "Read", "input": {}}]})))
-        thread.write_text("tid-9\n")
+        self.rollout.write_text(self.call(json.dumps({"say": "", "tools": [{"name": "Read", "input": {}}]})), encoding="utf-8")
+        thread.write_text("tid-9\n", encoding="utf-8")
         events = self.run_thread(thread, host_tools=True)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0]["kind"], "agent_message")
@@ -241,27 +241,27 @@ class BurnWatchTest(unittest.TestCase):
 
     def test_offset_skips_earlier_runs_and_thread_started_names_the_thread(self):
         old = self.rui(self.ASK) * 5
-        self.rollout.write_text(old)
+        self.rollout.write_text(old, encoding="utf-8")
         w = runtime.BurnWatch(None, len(old.encode()), ask_cap=4, token_cap=10**9)
         w.on_line(json.dumps({"type": "thread.started", "thread_id": "tid-7"}))
         self.assertEqual(w.tid, "tid-7")
         with mock.patch.object(runtime, "real_codex_home", return_value=self.home / ".codex"):
             self.assertFalse(w.check())
-            with self.rollout.open("a") as f: f.write(self.rui(self.ASK))
+            with self.rollout.open("a", encoding="utf-8") as f: f.write(self.rui(self.ASK))
             self.assertFalse(w.check())
         self.assertEqual(w.asks, 1)
 
     def test_runaway_run_is_killed_and_exits_77(self):
         import subprocess, time
         thread = self.home / "a.thread"
-        thread.write_text("tid-7\n")
-        self.rollout.write_text("")
+        thread.write_text("tid-7\n", encoding="utf-8")
+        self.rollout.write_text("", encoding="utf-8")
         seen = {}
 
         def fake_run(*args, on_start=None, on_line=None, **kwargs):
             proc = subprocess.Popen(["sleep", "30"], start_new_session=True)
             on_start(proc.pid)
-            with self.rollout.open("a") as f:
+            with self.rollout.open("a", encoding="utf-8") as f:
                 f.write(self.rui(self.ASK) * 5)
             t0 = time.monotonic()
             proc.wait(timeout=10)

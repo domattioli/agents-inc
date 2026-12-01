@@ -19,7 +19,7 @@ CONFIG = json.loads((ROOT / "tools" / "retired_terms.json").read_text(encoding="
 
 def run_lint(*args):
     return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)],
-                          cwd=ROOT, capture_output=True, text=True)
+                          cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
 
 
 def read(rel):
@@ -160,7 +160,7 @@ class FixtureLint(unittest.TestCase):
     def test_missing_git_prints_one_error_line_and_exits_2(self):
         env = dict(os.environ, PATH=str(FIX))  # no git on PATH
         r = subprocess.run([sys.executable, str(SCRIPT)], cwd=ROOT, capture_output=True,
-                           text=True, env=env)
+                           text=True, env=env, encoding="utf-8")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
 
@@ -170,7 +170,7 @@ class FixtureLint(unittest.TestCase):
             shutil.copy(SCRIPT, tmp)
             Path(tmp, "retired_terms.json").write_text("{not json", encoding="utf-8")
             r = subprocess.run([sys.executable, str(Path(tmp, "check_terms.py")), str(FIX / "good_generic.md")],
-                               cwd=ROOT, capture_output=True, text=True)
+                               cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
 

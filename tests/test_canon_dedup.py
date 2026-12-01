@@ -21,7 +21,7 @@ def _normalize(text: str) -> str:
 
 def _sections(path: Path) -> dict[str, str]:
     """Split on '## ' headers (H2). Returns {header: normalized_body}."""
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     parts = re.split(r"(?m)^## ", text)
     out: dict[str, str] = {}
     for part in parts[1:]:

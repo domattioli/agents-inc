@@ -53,7 +53,7 @@ class Workspace:
             (self.dist / name).write_bytes(b"x" * 10)
         self.zj = root / ".zenodo.json"
         self.zj.write_text(json.dumps({"title": "agents-inc", "version": version, "license": "polyform-small-business-1.0.0",
-                                       "creators": [{"name": "Mattioli, Dominik O."}], "description": "<p>d</p>"}))
+                                       "creators": [{"name": "Mattioli, Dominik O."}], "description": "<p>d</p>"}), encoding="utf-8")
 
     def argv(self, version="v0.4.3"):
         return [version, "--dist", str(self.dist), "--zenodo-json", str(self.zj)]
@@ -80,7 +80,7 @@ class ZenodoDepositTests(unittest.TestCase):
                 cwd=cwd,
                 env=env,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8",
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("usage", result.stdout)

@@ -76,13 +76,13 @@ class LintDecisionsUnchanged(unittest.TestCase):
     def _lint(self, text, *extra):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "p.md"
-            path.write_text(text)
-            res = subprocess.run([sys.executable, str(CHECK), str(path), *extra], capture_output=True, text=True)
+            path.write_text(text, encoding="utf-8")
+            res = subprocess.run([sys.executable, str(CHECK), str(path), *extra], capture_output=True, text=True, encoding="utf-8")
         return res.returncode, res.stdout.splitlines()[0] if res.stdout else ""
 
     def test_lint_decisions(self):
         render = subprocess.run([sys.executable, str(REPO / "skills/workerbee/scripts/render_dispatch.py"), "--slots", str(EXAMPLE)],
-                                capture_output=True, text=True, cwd=REPO)
+                                capture_output=True, text=True, cwd=REPO, encoding="utf-8")
         self.assertEqual(render.returncode, 0, render.stderr)
         self.assertEqual(self._lint(render.stdout, "--tier", "grunt")[0], 0)
         self.assertEqual(self._lint(render.stdout)[1], "COMPLIANT")
@@ -99,13 +99,13 @@ class LintDecisionsUnchanged(unittest.TestCase):
 
 class RenderDecisionsUnchanged(unittest.TestCase):
     def _render(self, **extra):
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         data.update(extra)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "s.json"
-            path.write_text(json.dumps(data))
+            path.write_text(json.dumps(data), encoding="utf-8")
             return subprocess.run([sys.executable, str(REPO / "skills/workerbee/scripts/render_dispatch.py"), "--slots", str(path)],
-                                  capture_output=True, text=True, cwd=REPO).returncode
+                                  capture_output=True, text=True, cwd=REPO, encoding="utf-8").returncode
 
     def test_render_decisions(self):
         rows = [({}, 0), ({"TASK": ""}, 2), ({"CLASSIFICATION": "secret"}, 2), ({"EFFORT": "banana"}, 2),

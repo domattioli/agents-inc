@@ -33,7 +33,7 @@ class LiveAskLeadTest(unittest.TestCase):
             root = Path(tmp).resolve()
             cwd = root / "repo"
             cwd.mkdir()
-            (cwd / "README.md").write_text("ask probe\n")
+            (cwd / "README.md").write_text("ask probe\n", encoding="utf-8")
             for cmd in (["git", "init", "-q"], ["git", "add", "README.md"],
                         ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]):
                 subprocess.run(cmd, cwd=cwd, check=True, capture_output=True)
@@ -42,8 +42,8 @@ class LiveAskLeadTest(unittest.TestCase):
             (run_dir / "run.json").write_text(json.dumps({
                 "schema_version": 1, "run_id": f"live-ask-{model}", "model": "terra", "effort": "high",
                 "cwd": str(cwd), "chain": ["CoS", "terra"], "worker_models": [model], "permission_mode": "default",
-                "fan_out": {"width": 1, "total": 1, "depth": 1}}))
-            slots = json.loads(EXAMPLE.read_text())
+                "fan_out": {"width": 1, "total": 1, "depth": 1}}), encoding="utf-8")
+            slots = json.loads(EXAMPLE.read_text(encoding="utf-8"))
             slots["TASK"] = ("You do not know the password word; only your Lead does. Call the ask_lead tool (see LEAD "
                              "CHANNEL below) exactly once with the question: what is the password word. Then reply "
                              "with these lines verbatim as plain text, with ANSWER replaced by the Lead's answer:\n"
@@ -64,7 +64,7 @@ class LiveAskLeadTest(unittest.TestCase):
             done, is_error, _ = broker.tool_wait({"request_id": asked["request_id"], "timeout": 900})
             print(f"{model} RESULT:", json.dumps(done, indent=1)[-2500:], file=sys.stderr)
             self.assertIn("pelican", done.get("report", "").lower(), done)
-            spec = json.loads((run_dir / "run.json").read_text())
+            spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
             self.assertEqual(spec["questions"], 1)
 
     def test_haiku_asks_lead(self):

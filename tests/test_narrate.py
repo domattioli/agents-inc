@@ -56,7 +56,7 @@ class ParseTests(unittest.TestCase):
     def test_partial_last_line_waits(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "t.jsonl"
-            p.write_text('{"type":"assistant","message":{"content":[{"type":"text","text":"half')
+            p.write_text('{"type":"assistant","message":{"content":[{"type":"text","text":"half', encoding="utf-8")
             self.assertEqual(narrate.read_new_messages(p, 0), ([], 0))
 
     def test_strip_markdown_and_code(self):
@@ -75,8 +75,8 @@ class ParseTests(unittest.TestCase):
             (proj / "a").mkdir(parents=True)
             (proj / "b").mkdir(parents=True)
             old, new = proj / "a" / "1.jsonl", proj / "b" / "2.jsonl"
-            old.write_text("{}\n")
-            new.write_text("{}\n")
+            old.write_text("{}\n", encoding="utf-8")
+            new.write_text("{}\n", encoding="utf-8")
             import os
             os.utime(old, (1, 1))
             self.assertEqual(narrate.find_transcript(home), new)
@@ -117,7 +117,7 @@ class GuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
             t = Path(d) / "t.jsonl"
-            t.write_text("")
+            t.write_text("", encoding="utf-8")
             speaker = FakeSpeaker()
             n = narrate.Narrator(EchoSummarizer(), speaker)
             line = '{"type":"assistant","message":{"content":[{"type":"text","text":"Hello"}]}}\n'
@@ -126,10 +126,10 @@ class GuardTests(unittest.TestCase):
             def sleep(_):
                 ticks.append(1)
                 if len(ticks) == 1:
-                    t.write_text(line)  # flag off: consumed silently
+                    t.write_text(line, encoding="utf-8")  # flag off: consumed silently
                 elif len(ticks) == 2:
                     narrate.set_flag(True, home)
-                    with open(t, "a") as fh:
+                    with open(t, "a", encoding="utf-8") as fh:
                         fh.write(line)
                 else:
                     raise KeyboardInterrupt

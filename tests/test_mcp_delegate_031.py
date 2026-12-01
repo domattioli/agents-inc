@@ -18,7 +18,7 @@ TIERS = {"luna": "grunt", "terra": "workhorse", "sol": "orchestrator", "astra": 
 
 
 def _pins():
-    tiers = json.loads((ROOT / "agents_inc/routing.json").read_text())["tiers"]
+    tiers = json.loads((ROOT / "agents_inc/routing.json").read_text(encoding="utf-8"))["tiers"]
     return {alias: tiers[tier]["codex"] for alias, tier in TIERS.items()}
 
 
@@ -37,7 +37,7 @@ class StdioTests(unittest.TestCase):
                "HOME": str(self.home), "FAKE_CODEX_MODE": mode, "FAKE_CODEX_LOG": str(self.log),
                "TMPDIR": self.tmp.name, **extra}
         out = subprocess.run([sys.executable, str(mcp)], input="".join(json.dumps(r) + "\n" for r in requests),
-                             env=env, capture_output=True, text=True, timeout=120).stdout
+                             env=env, capture_output=True, text=True, timeout=120, encoding="utf-8").stdout
         return [json.loads(line) for line in out.splitlines() if line.strip()]
 
     def _call(self, mode="ok", path_dirs=None, **arguments):
@@ -53,17 +53,17 @@ class StdioTests(unittest.TestCase):
         return tool["inputSchema"]["properties"]
 
     def _argv_calls(self):
-        text = self.log.read_text() if self.log.exists() else ""
+        text = self.log.read_text(encoding="utf-8") if self.log.exists() else ""
         return [block.splitlines() for block in text.split("---\n") if block.strip()]
 
     def test_enum_has_four_seats_with_routing_pins(self):
         enum = self._schema()["model"]["enum"]
         self.assertEqual(enum, ["astra", "luna", "sol", "terra"])
         script = subprocess.run([sys.executable, str(MCP), "--resolve-model", "sol"], capture_output=True, text=True,
-                                env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"})
+                                env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, encoding="utf-8")
         for alias, slug in _pins().items():
             out = subprocess.run([sys.executable, str(MCP), "--resolve-model", alias], capture_output=True, text=True,
-                                 env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}).stdout.strip()
+                                 env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, encoding="utf-8").stdout.strip()
             self.assertEqual(out, slug)
         self.assertEqual(script.stdout.strip(), _pins()["sol"])
 
@@ -76,9 +76,9 @@ class StdioTests(unittest.TestCase):
         tree = Path(self.tmp.name) / "tree"
         (tree / "skills/codex-bridge/mcp").mkdir(parents=True)
         (tree / "agents_inc").mkdir()
-        (tree / "agents_inc/routing.json").write_text("{not json")
+        (tree / "agents_inc/routing.json").write_text("{not json", encoding="utf-8")
         copy = tree / "skills/codex-bridge/mcp/codex_agent_mcp.py"
-        copy.write_text(MCP.read_text())
+        copy.write_text(MCP.read_text(encoding="utf-8"), encoding="utf-8")
         enum = self._schema(mcp=copy)["model"]["enum"]
         self.assertEqual(enum, ["luna"])
 
@@ -86,7 +86,7 @@ class StdioTests(unittest.TestCase):
         override = json.dumps({"sol": "custom-sol", "nova": "custom-nova"})
         for alias, expected in (("sol", "custom-sol"), ("nova", "custom-nova")):
             out = subprocess.run([sys.executable, str(MCP), "--resolve-model", alias], capture_output=True, text=True,
-                                 env={"HOME": str(self.home), "PATH": "/usr/bin:/bin", "AGENTS_INC_MODEL_MAP": override}).stdout
+                                 env={"HOME": str(self.home), "PATH": "/usr/bin:/bin", "AGENTS_INC_MODEL_MAP": override}, encoding="utf-8").stdout
             self.assertEqual(out.strip(), expected)
         enum = self._schema(AGENTS_INC_MODEL_MAP=override)["model"]["enum"]
         self.assertEqual(enum, ["astra", "luna", "nova", "sol", "terra"])

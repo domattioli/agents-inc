@@ -44,7 +44,7 @@ def codex_state(paths: InstallPaths) -> str:
 def catalog_state(paths: InstallPaths, slug: str) -> str:
     """ok when Codex's model cache holds an entry for slug (the source of the host-tools catalog), else missing."""
     try:
-        cache = json.loads((paths.home / ".codex" / "models_cache.json").read_text())
+        cache = json.loads((paths.home / ".codex" / "models_cache.json").read_text(encoding="utf-8"))
         return "ok" if cache_entry(cache, slug) is not None else "missing"
     except (OSError, ValueError, AttributeError):
         return "missing"

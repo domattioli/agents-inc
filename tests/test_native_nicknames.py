@@ -9,7 +9,7 @@ from agents_inc.install import native
 from agents_inc.install.free_launch import FREE_MODELS
 
 ROOT = Path(__file__).resolve().parents[1]
-MODELS = json.loads((ROOT / "agents_inc" / "models.json").read_text())["models"]
+MODELS = json.loads((ROOT / "agents_inc" / "models.json").read_text(encoding="utf-8"))["models"]
 FREE = {"ministral": "ministral-3b-latest", "codestral": "codestral-latest", "gemini-flash": "gemini-3.8-flash",
         "nemotron-lightning": "nvidia/nemotron-3.5-lightning:free", "nemotron-ultra": "nvidia/nemotron-3-ultra-550b-a55b:free",
         "nemotron-nano": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "gemma-26b": "google/gemma-4-26b-a4b-it:free",
@@ -38,7 +38,7 @@ class Nicknames(unittest.TestCase):
             if m["provider"] == "openrouter": self.assertTrue(m["slug"].endswith(":free"))
 
     def test_mod_registers_an_adapter_for_the_same_nicknames(self):
-        src = (ROOT / "mods/agents-inc/hooks/native/http.ts").read_text()
+        src = (ROOT / "mods/agents-inc/hooks/native/http.ts").read_text(encoding="utf-8")
         block = src[src.index("HTTP_ADAPTERS"):]
         mod = set(re.findall(r"(?:mistral|openrouter)\('([a-z0-9-]+)'\)", block)) | {"gemini-flash"}
         self.assertEqual(mod, set(FREE))

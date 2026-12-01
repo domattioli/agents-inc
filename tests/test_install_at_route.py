@@ -31,12 +31,12 @@ class AtRouteInstallTest(unittest.TestCase):
         raw = Path(self.tmp.name)
         self.source = raw / "source"
         (self.source / "agents_inc").mkdir(parents=True)
-        (self.source / "agents_inc" / "models.json").write_text("{}")
+        (self.source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
         for name in ("workerbee", "codex-bridge"):
             (self.source / "skills" / name).mkdir(parents=True)
-            (self.source / "skills" / name / "SKILL.md").write_text("x")
+            (self.source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
         scripts = self.source / "skills/codex-bridge/scripts"; scripts.mkdir(parents=True)
-        (scripts / "at_route.sh").write_text(HOOK_TEXT)
+        (scripts / "at_route.sh").write_text(HOOK_TEXT, encoding="utf-8")
         self.home = raw / "home"; (self.home / ".claude").mkdir(parents=True)
         self.paths = InstallPaths.for_home(self.home)
         self.settings = self.home / ".claude/settings.json"
@@ -62,7 +62,7 @@ class AtRouteInstallTest(unittest.TestCase):
         self._install(legacy=True)
         self._install(legacy=None)
         self.assertEqual(len(self._prompt_commands()), 1)
-        self.assertEqual(json.loads(self.paths.settings.read_text())["legacy_routes"], "on")
+        self.assertEqual(json.loads(self.paths.settings.read_text(encoding="utf-8"))["legacy_routes"], "on")
 
     def test_no_legacy_routes_drops_the_prompt_hook(self):
         self._install(legacy=True)
@@ -72,7 +72,7 @@ class AtRouteInstallTest(unittest.TestCase):
         self.assertEqual(self._prompt_commands(), [])
 
     def _prompt_commands(self):
-        config = json.loads(self.settings.read_text())
+        config = json.loads(self.settings.read_text(encoding="utf-8"))
         return [h for g in config.get("hooks", {}).get("UserPromptSubmit", []) for h in g.get("hooks", [])]
 
     # FR-004, FR-005
@@ -86,24 +86,24 @@ class AtRouteInstallTest(unittest.TestCase):
 
     def test_foreign_prompt_hooks_survive_install_and_uninstall(self):
         before = {"model": "x", "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "foreign.sh"}]}]}}
-        self.settings.write_text(json.dumps(before, indent=2) + "\n")
+        self.settings.write_text(json.dumps(before, indent=2) + "\n", encoding="utf-8")
         original = self.settings.read_bytes()
         self._install()
         self.assertIn("foreign.sh", [h["command"] for h in self._prompt_commands()])
         receipt = InstallReceipt.load(self.paths.receipt)
         retained = cli.uninstall(self.paths, receipt)
         self.assertEqual(retained, set())
-        self.assertEqual(json.loads(self.settings.read_text()), before)  # SC-004 (semantic)
+        self.assertEqual(json.loads(self.settings.read_text(encoding="utf-8")), before)  # SC-004 (semantic)
 
     def test_install_then_uninstall_is_byte_identical(self):
         # SC-004: settings written in the installer's own JSON style round-trip byte-for-byte.
-        self.settings.write_text(json.dumps({"model": "x"}, indent=2, ensure_ascii=False) + "\n")
+        self.settings.write_text(json.dumps({"model": "x"}, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         original = self.settings.read_bytes()
         self._install()
         cli.uninstall(self.paths, InstallReceipt.load(self.paths.receipt))
         # The only allowed residue is the empty "hooks" object that remove_host_wiring has left
         # since dd48471 (asserted in test_install_host_wiring.test_uninstall_removes_only_owned_content).
-        config = json.loads(self.settings.read_text())
+        config = json.loads(self.settings.read_text(encoding="utf-8"))
         self.assertEqual(config.pop("hooks", {}), {})
         self.assertEqual((json.dumps(config, indent=2, ensure_ascii=False) + "\n").encode(), original)
 
@@ -134,26 +134,26 @@ class AtRouteInstallTest(unittest.TestCase):
 
     def test_uninstall_keeps_a_legacy_line_added_after_install(self):
         self._install()
-        config = json.loads(self.settings.read_text())
+        config = json.loads(self.settings.read_text(encoding="utf-8"))
         config["hooks"]["UserPromptSubmit"].append({"hooks": [{"type": "command", "command": LEGACY_COMMAND}]})
-        self.settings.write_text(json.dumps(config, indent=2) + "\n")
+        self.settings.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
         cli.uninstall(self.paths, InstallReceipt.load(self.paths.receipt))
         self.assertIn(LEGACY_COMMAND, [h["command"] for h in self._prompt_commands()])
 
     def test_foreign_alias_file_is_left_untouched(self):
-        self.bin.mkdir(parents=True); (self.bin / "@haiku").write_text("mine")
+        self.bin.mkdir(parents=True); (self.bin / "@haiku").write_text("mine", encoding="utf-8")
         self._install()
-        self.assertEqual((self.bin / "@haiku").read_text(), "mine")
+        self.assertEqual((self.bin / "@haiku").read_text(encoding="utf-8"), "mine")
         owned = [item.path for item in InstallReceipt.load(self.paths.receipt).owned_paths]
         self.assertNotIn(self.bin / "@haiku", owned)
 
     # FR-007
     def test_legacy_line_links_and_file_are_replaced(self):
-        legacy = self.home / ".claude/scripts/at_route.sh"; legacy.parent.mkdir(parents=True); legacy.write_text(HOOK_TEXT)
+        legacy = self.home / ".claude/scripts/at_route.sh"; legacy.parent.mkdir(parents=True); legacy.write_text(HOOK_TEXT, encoding="utf-8")
         self.bin.mkdir(parents=True)
         for alias in ALIASES[:10]: (self.bin / f"@{alias}").symlink_to(legacy)
         group = {"hooks": [{"type": "command", "command": "sibling.sh"}, {"type": "command", "command": LEGACY_COMMAND, "timeout": 130}]}
-        self.settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": [group]}}, indent=2) + "\n")
+        self.settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": [group]}}, indent=2) + "\n", encoding="utf-8")
         self._install()
         commands = [h["command"] for h in self._prompt_commands()]
         self.assertNotIn(LEGACY_COMMAND, commands)
@@ -164,17 +164,17 @@ class AtRouteInstallTest(unittest.TestCase):
         self.assertFalse(legacy.exists())
         backups = list((self.paths.state / "backups").glob("at_route.sh.*"))
         self.assertEqual(len(backups), 1)
-        self.assertEqual(backups[0].read_text(), HOOK_TEXT)
+        self.assertEqual(backups[0].read_text(encoding="utf-8"), HOOK_TEXT)
 
     def test_legacy_file_without_marker_is_kept(self):
-        legacy = self.home / ".claude/scripts/at_route.sh"; legacy.parent.mkdir(parents=True); legacy.write_text("something else\n")
+        legacy = self.home / ".claude/scripts/at_route.sh"; legacy.parent.mkdir(parents=True); legacy.write_text("something else\n", encoding="utf-8")
         self._install()
-        self.assertEqual(legacy.read_text(), "something else\n")
+        self.assertEqual(legacy.read_text(encoding="utf-8"), "something else\n")
 
     def test_interrupted_install_restores_legacy_file_links_and_settings(self):
-        legacy = self.home / ".claude/scripts/at_route.sh"; legacy.parent.mkdir(parents=True); legacy.write_text(HOOK_TEXT)
+        legacy = self.home / ".claude/scripts/at_route.sh"; legacy.parent.mkdir(parents=True); legacy.write_text(HOOK_TEXT, encoding="utf-8")
         self.bin.mkdir(parents=True); (self.bin / "@haiku").symlink_to(legacy)
-        self.settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": LEGACY_COMMAND}]}]}}, indent=2) + "\n")
+        self.settings.write_text(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": LEGACY_COMMAND}]}]}}, indent=2) + "\n", encoding="utf-8")
         before = self.settings.read_bytes()
         receipt = InstallReceipt("a" * 64, Path("/usr/bin/python3"), None)
         journal = TransactionJournal(self.paths.journal).begin("install")
@@ -182,7 +182,7 @@ class AtRouteInstallTest(unittest.TestCase):
         host_wiring.install_alias_links(self.paths, receipt, journal)
         self.assertFalse(legacy.exists())
         TransactionJournal.recover(self.paths.journal)  # uncommitted: roll back
-        self.assertEqual(legacy.read_text(), HOOK_TEXT)
+        self.assertEqual(legacy.read_text(encoding="utf-8"), HOOK_TEXT)
         self.assertEqual(os.readlink(self.bin / "@haiku"), str(legacy))
         self.assertEqual(self.settings.read_bytes(), before)
 
@@ -192,7 +192,7 @@ class AtRouteInstallTest(unittest.TestCase):
         clean = check_install(self.paths, **HOST)
         self.assertNotIn("WB_HOOK_DRIFT", clean.warnings)
         self.assertNotIn("WB_HOOK_DRIFT_UNCHECKED", clean.warnings)
-        (self.source / "skills/codex-bridge/scripts/at_route.sh").write_text(HOOK_TEXT + "# edited\n")
+        (self.source / "skills/codex-bridge/scripts/at_route.sh").write_text(HOOK_TEXT + "# edited\n", encoding="utf-8")
         drift = check_install(self.paths, **HOST)
         self.assertIn("WB_HOOK_DRIFT", drift.warnings)
         self.assertNotIn("WB_HOOK_DRIFT", drift.codes)
@@ -201,7 +201,7 @@ class AtRouteInstallTest(unittest.TestCase):
     def test_doctor_skips_drift_when_source_unknown(self):
         self._install()
         record = self.paths.state / "source-checkout"
-        self.assertEqual(record.read_text().strip(), str(self.source.resolve()))
+        self.assertEqual(record.read_text(encoding="utf-8").strip(), str(self.source.resolve()))
         record.unlink()
         report = check_install(self.paths, **HOST)
         self.assertIn("WB_HOOK_DRIFT_UNCHECKED", report.warnings)
@@ -222,7 +222,7 @@ class AtRouteCodexRouteTest(unittest.TestCase):
         self.log = self.root / "calls.txt"
         self.fake = self.root / "agents-inc"
         self.fake.write_text('#!/bin/sh\nprintf "%s\\n" "$*" > "' + str(self.log) + '"\n'
-                             'cat >> "' + str(self.log) + '"\necho "fake answer"\n')
+                             'cat >> "' + str(self.log) + '"\necho "fake answer"\n', encoding="utf-8")
         self.fake.chmod(0o755)
 
     def _route(self, *argv, stdin="", extra_env=None):
@@ -231,20 +231,20 @@ class AtRouteCodexRouteTest(unittest.TestCase):
                "AT_ROUTE_AGENTS_INC": str(self.fake), "AT_ROUTE_LOG": str(self.root / "at_route.log"),
                "AT_ROUTE_COLOR": "0"}
         return subprocess.run(["bash", str(REAL_HOOK), *argv], input=stdin, capture_output=True, text=True,
-                              env=env, cwd=str(self.root), timeout=60)
+                              env=env, cwd=str(self.root), timeout=60, encoding="utf-8")
 
     def test_cli_mode_runs_agents_inc_with_stdin_prompt(self):
         res = self._route("luna", "say hi")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("fake answer", res.stdout)
-        args, prompt = self.log.read_text().split("\n", 1)
+        args, prompt = self.log.read_text(encoding="utf-8").split("\n", 1)
         self.assertEqual(args, f"run --model luna --no-tools --cwd {self.root}")
         self.assertEqual(prompt, "say hi")
 
     def test_codex_read_opt_in_selects_tools(self):
         res = self._route("luna", "read it", extra_env={"AT_ROUTE_CODEX_READ": "1"})
         self.assertEqual(res.returncode, 0, res.stderr)
-        args, _ = self.log.read_text().split("\n", 1)
+        args, _ = self.log.read_text(encoding="utf-8").split("\n", 1)
         self.assertEqual(args, f"run --model luna --tools --cwd {self.root}")
 
     def test_hook_mode_uses_payload_cwd(self):
@@ -254,7 +254,7 @@ class AtRouteCodexRouteTest(unittest.TestCase):
         res = self._route(stdin=payload)
         self.assertEqual(res.returncode, 2, res.stderr)  # block mode: the answer goes to stderr
         self.assertIn("fake answer", res.stderr)
-        args, prompt = self.log.read_text().split("\n", 1)
+        args, prompt = self.log.read_text(encoding="utf-8").split("\n", 1)
         self.assertEqual(args, f"run --model terra --no-tools --cwd {work}")
         self.assertEqual(prompt, "what is two plus two")
 
@@ -268,7 +268,7 @@ class AtRouteCodexRouteTest(unittest.TestCase):
 
     def test_resolve_prints_pinned_slug(self):
         res = self._route("--resolve", "luna")
-        pin = json.loads((REAL_HOOK.parents[3] / "agents_inc/routing.json").read_text())["tiers"]["grunt"]["codex"]
+        pin = json.loads((REAL_HOOK.parents[3] / "agents_inc/routing.json").read_text(encoding="utf-8"))["tiers"]["grunt"]["codex"]
         self.assertEqual((res.returncode, res.stdout.strip()), (0, pin))
 
 

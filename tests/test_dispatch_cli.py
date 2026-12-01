@@ -82,13 +82,13 @@ class CliBase(unittest.TestCase):
         self.tmp.cleanup()
 
     def _slots(self, drop=None, **extra) -> Path:
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         if drop:
             data.pop(drop)
         data.setdefault("GATES", [{"argv": [sys.executable, "-c", "pass"]}])  # a passing gate keeps green paths green
         data.update(extra)
         path = self.root / "slots.json"
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
     def _main(self, *argv):
@@ -125,13 +125,13 @@ class DispatchCliTest(CliBase):
                                 "--cwd", str(self.repo), "--run-dir", str(self.runs), "--dry-run")
         self.assertEqual(rc, 3)
         self.assertIn("refused", out)
-        self.assertIn("OUT_OF_SCOPE", (self._run_dir() / "lint.txt").read_text())
+        self.assertIn("OUT_OF_SCOPE", (self._run_dir() / "lint.txt").read_text(encoding="utf-8"))
 
     def test_render_refuses_control_character_with_offset(self):
         """026 US4 FR-019: render_dispatch.py exits 2, names slot and offset, prints nothing on stdout."""
         task = "abcde‮fgh"  # offset 5
         proc = subprocess.run([sys.executable, str(REPO / "skills/workerbee/scripts/render_dispatch.py"),
-                               "--slots", str(self._slots(TASK=task))], capture_output=True, text=True, timeout=60)
+                               "--slots", str(self._slots(TASK=task))], capture_output=True, text=True, timeout=60, encoding="utf-8")
         self.assertEqual(proc.returncode, 2, proc.stderr)
         self.assertEqual(proc.stderr.strip().splitlines()[0], "render: slot TASK has control character U+202E at offset 5")  # spec 042: refusal block follows
         self.assertEqual(proc.stdout, "")
@@ -151,7 +151,7 @@ class DispatchCliTest(CliBase):
         for name in ("prompt.md", "lint.txt", "snapshot.json", "slots.json", "run.json"):
             self.assertTrue((run / name).is_file(), name)
         self.assertEqual(out.strip(), f"dispatch {run.name} haiku dry-run prompt={run / 'prompt.md'}")
-        self.assertTrue((run / "lint.txt").read_text().startswith("COMPLIANT"))
+        self.assertTrue((run / "lint.txt").read_text(encoding="utf-8").startswith("COMPLIANT"))
 
     def test_dry_run_verify_gate_is_one_plain_command(self):
         """#92: every verify command in the prompt names the absolute snapshot path, with no cd or &&."""
@@ -159,7 +159,7 @@ class DispatchCliTest(CliBase):
                                 "--run-dir", str(self.runs), "--dry-run")
         self.assertEqual(rc, 0, out)
         run = self._run_dir()
-        cmds = [c for c in re.findall(r"`([^`]*)`", (run / "prompt.md").read_text())
+        cmds = [c for c in re.findall(r"`([^`]*)`", (run / "prompt.md").read_text(encoding="utf-8"))
                 if "pre_dispatch_snapshot.py verify" in c]
         self.assertTrue(cmds)
         for cmd in cmds:
@@ -174,8 +174,8 @@ class DispatchCliTest(CliBase):
                                 "--run-dir", str(self.runs), "--dry-run")
         self.assertEqual(rc, 0, out)
         run = self._run_dir()
-        self.assertTrue((run / "lint.txt").read_text().startswith("COMPLIANT"))
-        return [ln for ln in (run / "prompt.md").read_text().splitlines() if ln.startswith("REPORTING CHAIN:")]
+        self.assertTrue((run / "lint.txt").read_text(encoding="utf-8").startswith("COMPLIANT"))
+        return [ln for ln in (run / "prompt.md").read_text(encoding="utf-8").splitlines() if ln.startswith("REPORTING CHAIN:")]
 
     def test_dry_run_derives_claude_chain(self):
         self.assertEqual(self._chain_line("haiku"), [
@@ -208,13 +208,13 @@ class DispatchCliTest(CliBase):
         self.assertEqual(len([ln for ln in out.strip().splitlines() if ln.startswith("dispatch ")]), 1)  # 042: exactly one status line
         self.assertIn("report=COMPLIANT lint=installed snapshot=clean", out)
         self.assertEqual(rc, 0, out)
-        return json.loads((run / "run.json").read_text())
+        return json.loads((run / "run.json").read_text(encoding="utf-8"))
 
     def _ledger_rows(self):
         path = self.root / ".local/state/agents-inc/host-ledger/.workerbees/ledger.jsonl"
         if not path.is_file():
             return []
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
     def test_launched_run_leaves_one_dispatched_ledger_row(self):
         rc, out, _ = self._launch("sonnet")
@@ -303,7 +303,7 @@ class DispatchCliTest(CliBase):
     def test_workers_over_fan_out_total_is_red(self):
         report = GOOD_REPORT.replace("WORKERS SPAWNED: 0", "WORKERS SPAWNED: 2")
         rc, out, _ = self._launch("sonnet", stdout=report)
-        spec = json.loads((self._run_dir() / "run.json").read_text())
+        spec = json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(spec["workers_spawned"], 2)
         self.assertEqual(spec["outcome"], "red")
         self.assertNotEqual(rc, 0)
@@ -311,7 +311,7 @@ class DispatchCliTest(CliBase):
     def test_workers_spawned_unknown_is_red_missing(self):
         report = GOOD_REPORT.replace("WORKERS SPAWNED: 0", "WORKERS SPAWNED: unknown")
         rc, out, _ = self._launch("sonnet", stdout=report)
-        spec = json.loads((self._run_dir() / "run.json").read_text())
+        spec = json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(spec["outcome"], "red")
         self.assertEqual(spec["reason"], "workers-spawned-missing")
         self.assertIn("outcome=red reason=workers-spawned-missing", out)
@@ -331,18 +331,18 @@ class DispatchCliTest(CliBase):
         self._launch("haiku")
         run = self._run_dir()
         path = run / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["fan_out"] = {"width": 3, "total": 6, "depth": 2}
         spec["workers_spawned_attempts"] = [4]
         spec["workers_spawned"] = 4
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         report = GOOD_REPORT.replace("WORKERS SPAWNED: 0", "WORKERS SPAWNED: 3")
 
         def fake(*a, **k):
             return {"rc": 0, "stdout": report, "stderr": "", "argv": [], "session_id": "sess-1"}
         with mock.patch.object(dispatch, "launch", side_effect=fake):
             rc, out, _ = self._main("--resume", run.name, "--message", "go", "--run-dir", str(self.runs))
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(spec["workers_spawned_attempts"], [4, 3])
         self.assertEqual(spec["workers_spawned"], 7)
         self.assertEqual(spec["outcome"], "red")
@@ -437,7 +437,7 @@ class DispatchCliTest(CliBase):
         def fake(*a, **k):
             lead = k.get("lead_dir")
             seen["lead"] = lead
-            seen["run"] = json.loads((lead / "run.json").read_text())
+            seen["run"] = json.loads((lead / "run.json").read_text(encoding="utf-8"))
             return {"rc": 0, "stdout": GOOD_REPORT, "stderr": "", "argv": [], "session_id": None}
         slots = self._slots(ALLOWLIST="luna, haiku", FAN_OUT="width 1, total 2, depth 1",
                             ROLE="Workhorse terra, dispatched by CoS (opus) in repo.")
@@ -448,7 +448,7 @@ class DispatchCliTest(CliBase):
         self.assertFalse(seen["lead"].is_relative_to(self.repo))
         self.assertEqual(seen["run"]["worker_models"], ["luna", "haiku"])
         self.assertEqual(seen["run"]["fan_out"], {"width": 1, "total": 2, "depth": 1})
-        spec = json.loads((self._run_dir() / "run.json").read_text())
+        spec = json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
         self.assertEqual((spec["lead_workers"], spec["lead_dir"]), (["luna", "haiku"], str(seen["lead"])))
         shutil.rmtree(seen["lead"], ignore_errors=True)
 
@@ -491,7 +491,7 @@ class DispatchCliTest(CliBase):
         # A JSON list used to reach `slots.get` and die with an AttributeError traceback (Docker stress 2026-10-23).
         for text in ("[]", "\"x\"", "3", "null"):
             path = self.root / "bad_slots.json"
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
             rc, out, err = self._main("--slots", str(path), "--model", "haiku", "--run-dir", str(self.runs), "--dry-run")
             self.assertEqual(rc, 2, text)
             self.assertIn("dispatch: slots must be a JSON object", out + err)
@@ -503,7 +503,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(rc, 2)
         self.assertIn("dispatch: cwd is not a directory", out + err)
         blocker = self.root / "blocker"
-        blocker.write_text("a file, not a directory")
+        blocker.write_text("a file, not a directory", encoding="utf-8")
         rc, out, err = self._main("--slots", str(self._slots()), "--model", "haiku", "--cwd", str(self.repo),
                                   "--run-dir", str(blocker), "--dry-run")
         self.assertEqual(rc, 2)
@@ -527,9 +527,9 @@ class DispatchCliTest(CliBase):
     def test_resume_codex_uses_thread_id(self):
         self._launch("terra")
         run = self._run_dir()
-        spec = json.loads((run / "run.json").read_text())
+        spec = json.loads((run / "run.json").read_text(encoding="utf-8"))
         spec["session_id"] = "thread-abc"
-        (run / "run.json").write_text(json.dumps(spec))
+        (run / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         seen = {}
 
         def fake(kind, model, effort, cwd, prompt, run_dir, permission_mode="acceptEdits", resume=None, codex_write=False, **_):
@@ -541,7 +541,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(seen, {"kind": "codex", "resume": "thread-abc", "prompt": "go on", "effort": "medium"})
         self.assertTrue((run / "stdout.1.md").is_file())
         self.assertTrue((run / "verify.1.txt").is_file())
-        self.assertEqual(len(json.loads((run / "run.json").read_text())["resumes"]), 1)
+        self.assertEqual(len(json.loads((run / "run.json").read_text(encoding="utf-8"))["resumes"]), 1)
 
     def test_resume_claude_uses_session(self):
         self._launch("haiku")
@@ -606,20 +606,20 @@ class DispatchCliTest(CliBase):
                                     "--run-dir", str(self.runs), "--dry-run")
         self.assertEqual(rc, 0, out)
         self.assertNotIn("refused", out)
-        lint = (self._run_dir() / "lint.txt").read_text()
+        lint = (self._run_dir() / "lint.txt").read_text(encoding="utf-8")
         self.assertTrue(lint.startswith("COMPLIANT"))
         self.assertIn("advisory", lint)
         self.assertIn("H2:provenance:L3", lint)
 
     def _report_log(self, rc, report):
         path = self.root / "report.md"
-        path.write_text(report)
+        path.write_text(report, encoding="utf-8")
         with mock.patch.object(dispatch, "_handoff_lint", return_value=(rc, "H2:x\n" if rc else "")):
             return dispatch.lint_report(path)
 
     def test_report_handoff_lint_is_advisory(self):
         path = self.root / "r.md"
-        path.write_text("anything")
+        path.write_text("anything", encoding="utf-8")
         module = SimpleNamespace(check_report=lambda text: [])
         with mock.patch.object(dispatch, "_load", return_value=module), \
                 mock.patch.object(dispatch, "_handoff_lint", return_value=(1, "H2:...\n")):
@@ -646,7 +646,7 @@ class DispatchCliTest(CliBase):
         self.assertIn("refused-capability", out)
         self.assertIn("gate[0] executable not found: no-such-tool-xyz", out)
         launch.assert_not_called()
-        spec = json.loads((self._run_dir() / "run.json").read_text())
+        spec = json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(spec["outcome"], "refused-capability")
 
     def test_render_refusal_prints_renderer_error(self):
@@ -659,7 +659,7 @@ class DispatchCliTest(CliBase):
         self.assertIn("FAN_OUT width must be >= 1", out)
         self.assertLess(len(out), 700)
         launch.assert_not_called()
-        spec = json.loads((self._run_dir() / "run.json").read_text())
+        spec = json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
         self.assertIn("slot ALLOWLIST is empty", spec["reason_detail"])
 
     def test_preflight_present_gate_passes(self):
@@ -673,7 +673,7 @@ class DispatchCliTest(CliBase):
         sub = self.repo / "sub"
         sub.mkdir(exist_ok=True)
         tool = sub / "run.sh"
-        tool.write_text("#!/bin/sh\n")
+        tool.write_text("#!/bin/sh\n", encoding="utf-8")
         gates = [{"argv": ["./run.sh"], "cwd": "sub"}]
         self.assertEqual(dispatch.capability_preflight(gates, [], self.repo)[0],
                          "gate[0] executable not found: ./run.sh")
@@ -698,7 +698,7 @@ class DispatchCliTest(CliBase):
         real_lint = dispatch.lint_prompt
 
         def spy(path, tier, model=None, **kw):
-            seen["text"] = path.read_text()
+            seen["text"] = path.read_text(encoding="utf-8")
             return real_lint(path, tier, model, **kw)
 
         with mock.patch.object(dispatch, "lint_prompt", side_effect=spy):
@@ -706,7 +706,7 @@ class DispatchCliTest(CliBase):
                                     "--run-dir", str(self.runs), "--dry-run")
         self.assertEqual(rc, 0, out)
         run = self._run_dir()
-        prompt = (run / "prompt.md").read_text()
+        prompt = (run / "prompt.md").read_text(encoding="utf-8")
         snap = str(run / "snapshot.json")
         self.assertIn(f"verify {snap}", prompt)
         self.assertNotIn(dispatch.SNAPSHOT_PLACEHOLDER, prompt)
@@ -755,7 +755,7 @@ class RunDirIgnoreTest(CliBase):
         self.assertFalse((self.repo / "runs").exists())
 
     def test_ignored_run_dir_in_repo_launches(self):
-        (self.repo / ".gitignore").write_text("runs/\n")
+        (self.repo / ".gitignore").write_text("runs/\n", encoding="utf-8")
         subprocess.run(["git", "add", ".gitignore"], cwd=self.repo, check=True, capture_output=True)
         subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "ignore"],
                        cwd=self.repo, check=True, capture_output=True)
@@ -789,7 +789,7 @@ class GateWroteTest(CliBase):
         self.assertIn("snapshot=CHANGED:gate_wrote.txt outcome=unverified reason=scope-foreign-change", out)
         assert_status_output(self, out)
         self.assertEqual(rc, 4, out + err)
-        verify = (self._run_dir() / "verify.txt").read_text()
+        verify = (self._run_dir() / "verify.txt").read_text(encoding="utf-8")
         self.assertIn("\nafter gates:\nsnapshot rc=", verify)
         self.assertIn("gate_wrote.txt", verify.split("after gates:")[1])
 
@@ -802,7 +802,7 @@ class GateWroteTest(CliBase):
         rc, out, err = self._go([{"argv": [sys.executable, "-c", "pass"]}])
         self.assertIn("snapshot=clean outcome=green", out)
         self.assertEqual(rc, 0, out + err)
-        self.assertIn("after gates: clean", (self._run_dir() / "verify.txt").read_text())
+        self.assertIn("after gates: clean", (self._run_dir() / "verify.txt").read_text(encoding="utf-8"))
 
 
 SENTINEL_PATCH = ("\n_check_report_025 = check_report\n\n\ndef check_report(text):\n"
@@ -822,8 +822,8 @@ class ScriptsSourceTest(CliBase):
         shutil.copytree(REPO / "skills/workerbee", self.co / "skills/workerbee",
                         ignore=shutil.ignore_patterns("__pycache__"))
         (self.co / "agents_inc/install").mkdir(parents=True)
-        (self.co / "agents_inc/install/dispatch.py").write_text("# stub\n")
-        with (self.co / PROBES[1]).open("a") as fh:
+        (self.co / "agents_inc/install/dispatch.py").write_text("# stub\n", encoding="utf-8")
+        with (self.co / PROBES[1]).open("a", encoding="utf-8") as fh:
             fh.write(SENTINEL_PATCH)
         for cmd in (["git", "init", "-q"], ["git", "add", "-A"],
                     ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]):
@@ -840,18 +840,18 @@ class ScriptsSourceTest(CliBase):
 
     def test_checkout_lints_with_trusted_copy(self):
         def edit_judge(cwd):  # the delegate rewrites the checkout's lint during its turn
-            with (cwd / PROBES[1]).open("a") as fh:
+            with (cwd / PROBES[1]).open("a", encoding="utf-8") as fh:
                 fh.write("\n\ndef check_report(text):\n    return []\n")
         rc, out, err = self._go(self.co, during=edit_judge)
         assert_status_output(self, out)
         self.assertIn("report=NON-COMPLIANT:['sentinel-025'] lint=checkout ", out)
-        spec = json.loads((self._run_dir() / "run.json").read_text())
+        spec = json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
         trusted = Path(spec["scripts_dir"])
         self.assertEqual(spec["scripts_source"], "checkout")
         self.assertTrue(trusted.is_absolute())
         self.assertFalse(trusted.is_relative_to(self.co))
         self.assertEqual(trusted, dispatch._trust_path(self._run_dir().name) / "workerbee" / "scripts")
-        verify = (self._run_dir() / "verify.txt").read_text()
+        verify = (self._run_dir() / "verify.txt").read_text(encoding="utf-8")
         self.assertTrue(verify.startswith(f"lint source: {trusted}\n"), verify)
         shipped = (self._run_dir() / "pre_dispatch_snapshot.py").read_bytes()
         self.assertEqual(shipped, (trusted / "pre_dispatch_snapshot.py").read_bytes())
@@ -859,8 +859,8 @@ class ScriptsSourceTest(CliBase):
     def test_plain_repo_is_installed(self):
         rc, out, err = self._go(self.repo)
         self.assertIn("report=COMPLIANT lint=installed ", out)
-        self.assertEqual(json.loads((self._run_dir() / "run.json").read_text())["scripts_source"], "installed")
-        self.assertTrue((self._run_dir() / "verify.txt").read_text().startswith(f"lint source: {dispatch.SCRIPTS}\n"))
+        self.assertEqual(json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))["scripts_source"], "installed")
+        self.assertTrue((self._run_dir() / "verify.txt").read_text(encoding="utf-8").startswith(f"lint source: {dispatch.SCRIPTS}\n"))
 
     def test_symlinked_probes_are_installed(self):
         for rel in PROBES:
@@ -880,7 +880,7 @@ class ScriptsSourceTest(CliBase):
         def tamper(cwd):
             run_id = next(self.runs.iterdir()).name
             path = dispatch._trust_path(run_id) / "workerbee" / "scripts" / "check_dispatch_prompt.py"
-            path.write_text(path.read_text() + "\n# changed\n")
+            path.write_text(path.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
         rc, out, err = self._go(self.co, during=tamper)
         assert_status_output(self, out)
         self.assertIn("snapshot=TAMPERED outcome=red reason=snapshot-tampered", out)
@@ -895,9 +895,9 @@ class ScriptsSourceTest(CliBase):
     def test_resume_with_redirected_scripts_dir_is_tampered(self):
         self._go(self.co)
         path = self._run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["scripts_dir"] = str(self.co / "skills/workerbee/scripts")
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rc, out, err = self._resume()
         self.assertIn("snapshot=TAMPERED outcome=red reason=snapshot-tampered", out)
         self.assertEqual(rc, 1, out + err)
@@ -905,10 +905,10 @@ class ScriptsSourceTest(CliBase):
     def test_resume_without_keys_is_installed(self):
         self._go(self.co)
         path = self._run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec.pop("scripts_dir")
         spec.pop("scripts_source")
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rc, out, err = self._resume()
         self.assertIn(" lint=installed ", out)
 
@@ -923,7 +923,7 @@ class ScriptsSourceTest(CliBase):
             rc, crash = dispatch._in_worker_scope(self.root / "lead", "r1", out, lambda: dispatch.run(args), lead)
         self.assertIsNone(crash, out.getvalue())
         self.assertIn("report=NON-COMPLIANT:['sentinel-025'] lint=checkout ", out.getvalue())
-        spec = json.loads((self._run_dir() / "run.json").read_text())
+        spec = json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
         self.assertEqual((spec["scripts_dir"], spec["scripts_source"]), (str(trusted), "checkout"))
         self.assertIsNone(dispatch._INHERITED_SCRIPTS)
 
@@ -932,7 +932,7 @@ class ScriptsSourceTest(CliBase):
                 "permission_mode": "acceptEdits", "scripts_dir": "/t/workerbee/scripts", "scripts_source": "checkout"}
         lead_dir, _ = dispatch.make_lead_dir(spec, ["haiku"])
         self.addCleanup(shutil.rmtree, lead_dir, True)
-        data = json.loads((lead_dir / "run.json").read_text())
+        data = json.loads((lead_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual((data["scripts_dir"], data["scripts_source"]), ("/t/workerbee/scripts", "checkout"))
 
 

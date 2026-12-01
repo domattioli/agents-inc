@@ -35,15 +35,15 @@ class NonGitBase(DispatchBase):
         super().setUp()
         self.plain = self.root / "plain"
         self.plain.mkdir()
-        (self.plain / "notes.txt").write_text("hello\n")
+        (self.plain / "notes.txt").write_text("hello\n", encoding="utf-8")
         if dispatch.in_git_work_tree(self.plain) is not False:  # a skip here would hide every test below
             self.fail(f"{self.plain} is not a clear non-git dir; the non-git tests cannot run")
 
     def ro_slots(self, **extra) -> Path:
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         data.update(extra)
         path = self.root / "slots.json"
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
     def go(self, model, slots, cwd=None):
@@ -72,7 +72,7 @@ class ReadOnlyRunsTest(NonGitBase):
         self.assertNotIn("snapshot.json", prompt)
         self.assertNotIn("SNAPSHOT VERIFIER", prompt)
         self.assertIn("SNAPSHOT: skipped (non-git cwd, read-only delegate)", prompt)
-        trust = json.loads((self.state / "dispatch-runs" / spec["run_id"] / "trust.json").read_text())
+        trust = json.loads((self.state / "dispatch-runs" / spec["run_id"] / "trust.json").read_text(encoding="utf-8"))
         self.assertEqual(trust["snapshot"], "skipped")
         return spec
 
@@ -100,9 +100,9 @@ class ReadOnlyRunsTest(NonGitBase):
     def test_resume_refuses_forged_write_grant(self):
         self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"))
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["permission_mode"] = "acceptEdits"
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             rc, _, err = self.main("--resume", self.run_dir().name, "--message", "go on", "--run-dir", str(self.runs))
@@ -153,9 +153,9 @@ class GitCwdUnchangedTest(NonGitBase):
         rc, out, _, _ = self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"), cwd=self.repo)
         self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out)
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["snapshot"] = "skipped"
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             rc, out, err = self.main("--resume", self.run_dir().name, "--message", "go on", "--run-dir", str(self.runs))
@@ -195,7 +195,7 @@ class FreePathTest(NonGitBase):
 
         def run_free(spec, prompt, run_dir, cwd, timeout=None):
             calls.append(prompt)
-            (Path(run_dir) / "stdout.md").write_text("ok reply")
+            (Path(run_dir) / "stdout.md").write_text("ok reply", encoding="utf-8")
             return {"rc": 0, "stdout": "ok reply", "stderr": "", "argv": ["wrapper"], "wrapper": "w",
                     "wrapper_sha256": "0" * 64, "session_id": None}
         with mock.patch.object(free_launch, "pre_checks", return_value=None), \
@@ -320,9 +320,9 @@ class CwdScopeTest(NonGitBase):
         rc, out, _, _ = self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"), cwd=self.plain)
         self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out)
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["cwd"] = str(cwd)
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             rc, out, err = self.main("--resume", self.run_dir().name, "--message", "go on", "--run-dir", str(self.runs))
@@ -391,9 +391,9 @@ class CwdScopeTest(NonGitBase):
         secret = self.root / ".codex" / "sub"
         secret.mkdir(parents=True)
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["cwd"] = str(secret)
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             rc, out, err = self.main("--resume", self.run_dir().name, "--message", "go on", "--run-dir", str(self.runs))
@@ -422,7 +422,7 @@ class CwdScopeTest(NonGitBase):
         self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out + err)
         self.assertEqual(self.spec()["snapshot"], "skipped")
         self.assertIs(rec.calls[0]["kw"].get("read_only"), True)
-        self.assertEqual(json.loads((self.run_dir() / "trust.json").read_text())["snapshot"], "skipped")
+        self.assertEqual(json.loads((self.run_dir() / "trust.json").read_text(encoding="utf-8"))["snapshot"], "skipped")
         self.assertIn("Read, Glob and Grep and the ask_lead tool", rec.calls[0]["prompt"])  # L6
 
 
@@ -552,7 +552,7 @@ class ArgvTest(unittest.TestCase):
         """The real run_codex; only the isolated home and the process start below it are faked (no real ~/.codex)."""
         from agents_inc.install import runtime
         exe = self.tmp / "codex"
-        exe.write_text("#!/bin/sh\n")
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
         exe.chmod(0o755)
         home = self.tmp / "iso"
         home.mkdir(exist_ok=True)
@@ -615,7 +615,7 @@ class UnitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp).resolve() / "w"
             (work / "sub").mkdir(parents=True)
-            (work / ".git").write_text("gitdir: /nonexistent/agents-inc-test/gitdir\n")
+            (work / ".git").write_text("gitdir: /nonexistent/agents-inc-test/gitdir\n", encoding="utf-8")
             self.assertIsNone(dispatch.in_git_work_tree(work))
             self.assertIsNone(dispatch.in_git_work_tree(work / "sub"))
 
@@ -714,9 +714,9 @@ class ReviewFixesTest(NonGitBase):
     def test_resume_trusts_record_skip_when_run_json_edited(self):
         self._skipped_run()
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["snapshot"] = "deadbeef"
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             self.main("--resume", self.run_dir().name, "--message", "go", "--run-dir", str(self.runs))
@@ -789,9 +789,9 @@ class ReviewFixesTest(NonGitBase):
                 self.setUp()  # fresh run dir per case
                 self._skipped_run()
                 path = self.run_dir() / "run.json"
-                spec = json.loads(path.read_text())
+                spec = json.loads(path.read_text(encoding="utf-8"))
                 spec[field] = value
-                path.write_text(json.dumps(spec))
+                path.write_text(json.dumps(spec), encoding="utf-8")
                 rec = Recorder()
                 with mock.patch.object(dispatch, "launch", side_effect=rec):
                     rc, _, err = self.main("--resume", self.run_dir().name, "--message", "go", "--run-dir", str(self.runs))

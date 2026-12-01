@@ -30,7 +30,7 @@ class _Home(unittest.TestCase):
 
     def settings(self, data):
         self.paths.settings.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.settings.write_text(data if isinstance(data, str) else json.dumps(data))
+        self.paths.settings.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
 
     def roles(self, **items): self.settings({"agent_gate": "advisory", "roles": items})
 
@@ -118,7 +118,7 @@ class OverrideTest(_Home):
         (self.home / ".claude").mkdir()
         self.roles(small_task_calls=2)
         install_host_wiring(self.paths, InstallReceipt("a" * 64, Path("/usr/bin/python3"), None), claude_settings=False)
-        self.assertIn("Keep routine reads of 2 or fewer tool calls", (self.home / ".claude/AGENTS.md").read_text())
+        self.assertIn("Keep routine reads of 2 or fewer tool calls", (self.home / ".claude/AGENTS.md").read_text(encoding="utf-8"))
 
 
 class InvalidTest(_Home):
@@ -188,12 +188,12 @@ class SetSurfaceTest(_Home):
         self.settings({"agent_gate": "enforce", "legacy_routes": "off"})
         self.assertIn("role small_task_calls=5", hook.write_role(self.paths, "small_task_calls=5"))
         hook.write_role(self.paths, "grunt_read_only=false")
-        data = json.loads(self.paths.settings.read_text())
+        data = json.loads(self.paths.settings.read_text(encoding="utf-8"))
         self.assertEqual(data["roles"], {"small_task_calls": 5, "grunt_read_only": False})
         self.assertEqual((data["agent_gate"], data["legacy_routes"]), ("enforce", "off"))
         self.assertEqual(oct(self.paths.settings.stat().st_mode & 0o777), "0o600")
         hook.write_role(self.paths, "small_task_calls=default")
-        self.assertEqual(json.loads(self.paths.settings.read_text())["roles"], {"grunt_read_only": False})
+        self.assertEqual(json.loads(self.paths.settings.read_text(encoding="utf-8"))["roles"], {"grunt_read_only": False})
 
     def test_write_role_rejects_bad_input_and_writes_nothing(self):
         for bad in ("small_task_calls=11", "write_rung=grunt", "nope=1", "small_task_calls"):
@@ -204,7 +204,7 @@ class SetSurfaceTest(_Home):
     def test_write_role_refuses_a_malformed_file(self):
         self.settings("{not json")
         with self.assertRaises(RuntimeError): hook.write_role(self.paths, "small_task_calls=2")
-        self.assertEqual(self.paths.settings.read_text(), "{not json")
+        self.assertEqual(self.paths.settings.read_text(encoding="utf-8"), "{not json")
 
     def test_repair_role_stores_before_rendering(self):
         seen = {}

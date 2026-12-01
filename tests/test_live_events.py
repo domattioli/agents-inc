@@ -80,19 +80,19 @@ class EventSinkTest(unittest.TestCase):
 
     def test_safe_writes_refuses_a_planted_link(self):
         target = self.dir / "victim.txt"
-        target.write_text("keep")
+        target.write_text("keep", encoding="utf-8")
         (self.dir / "events.jsonl").symlink_to(target)
         sink = EventSink(self.dir, safe_writes=True)
         sink.emit("agents-inc", {"type": "run.start"})
         sink.close()
-        self.assertEqual(target.read_text(), "keep")
+        self.assertEqual(target.read_text(encoding="utf-8"), "keep")
         self.assertTrue(sink.error)
 
     def test_safe_writes_refuses_an_existing_file(self):
-        (self.dir / "events.jsonl").write_text("old\n")
+        (self.dir / "events.jsonl").write_text("old\n", encoding="utf-8")
         sink = EventSink(self.dir, safe_writes=True)
         sink.emit("agents-inc", {"type": "run.start"})
-        self.assertEqual((self.dir / "events.jsonl").read_text(), "old\n")
+        self.assertEqual((self.dir / "events.jsonl").read_text(encoding="utf-8"), "old\n")
         self.assertTrue(sink.error)
 
     def test_long_line_is_cut_and_marked(self):
@@ -152,7 +152,7 @@ class EventSinkTest(unittest.TestCase):
 
 def _spawn(code: str, **kw) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-u", "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True, **kw)
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", start_new_session=True, **kw)
 
 
 def _group_gone(pgid: int) -> bool:

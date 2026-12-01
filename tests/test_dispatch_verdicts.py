@@ -272,14 +272,14 @@ class ScopeVerdictTest(VerdictBase):
         run_dir.mkdir()
         with contextlib.redirect_stdout(io.StringIO()):
             dispatch._refuse_non_git(spec, run_dir, self.root / "lint.txt", self.repo, "x", "msg")
-        self.assertEqual(json.loads((run_dir / "run.json").read_text())["state"], "not-checked")
+        self.assertEqual(json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["state"], "not-checked")
 
     def _direct_spec(self, allow):
         snap_path = self.root / "snap.json"
         run_dir = self.root / "direct-run"
         run_dir.mkdir()
         res = subprocess.run([sys.executable, str(dispatch.SCRIPTS / "pre_dispatch_snapshot.py"), "capture",
-                              str(snap_path)], cwd=self.repo, capture_output=True, text=True)
+                              str(snap_path)], cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, 0, res.stderr)
         return {"cwd": str(self.repo), "snapshot": str(snap_path), "gates": {"allow": allow}}, run_dir
 
@@ -318,7 +318,7 @@ class ClaimCheckTest(VerdictBase):
 
     def _ledger(self):
         path = self.root / ".local/state/agents-inc/host-ledger/.workerbees/ledger.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()] if path.is_file() else []
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.is_file() else []
 
     def test_gate_ids_are_dispatcher_assigned_in_slots_order(self):
         code, out, spec = self._go([{"argv": ["true"]}, {"argv": ["true"]}])

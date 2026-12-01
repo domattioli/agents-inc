@@ -18,7 +18,7 @@ class TestFreeHealthClassify:
     def error_responses(self):
         """Load error responses fixture."""
         fixture_path = Path(__file__).parent / "fixtures" / "012" / "error_responses.json"
-        with open(fixture_path) as f:
+        with open(fixture_path, encoding="utf-8") as f:
             return json.load(f)
 
     @parametrize("response_key", [
@@ -147,7 +147,7 @@ class TestFreeHealthAtomic:
         assert health_path.exists()
 
         # Verify file is valid JSON
-        with open(health_path) as f:
+        with open(health_path, encoding="utf-8") as f:
             loaded = json.load(f)
         assert loaded == data
 
@@ -183,7 +183,7 @@ class TestFreeHealthAtomic:
 
         # Final file must be valid JSON
         health_path = free_health.health_path()
-        with open(health_path) as f:
+        with open(health_path, encoding="utf-8") as f:
             final_data = json.load(f)
 
         # Should contain one of the indices (last write wins)
@@ -247,7 +247,7 @@ class TestFreeHealthDegradation:
         # Write corrupt JSON
         health_path = free_health.health_path()
         health_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(health_path, 'w') as f:
+        with open(health_path, 'w', encoding="utf-8") as f:
             f.write("{this is not valid json")
 
         result = free_health.load_health()
@@ -284,7 +284,7 @@ class TestFreeHealthCLI:
         from agents_inc import free_health
 
         body_file = tmp_path / "body.json"
-        body_file.write_text('{"error": {"message": "Rate limit exceeded. Please retry in 53.02s"}}')
+        body_file.write_text('{"error": {"message": "Rate limit exceeded. Please retry in 53.02s"}}', encoding="utf-8")
 
         # Call main with classify command
         result = free_health.main(["classify", "--status", "429", "--body-file", str(body_file)])
@@ -296,7 +296,7 @@ class TestFreeHealthCLI:
         from agents_inc import free_health
 
         body_file = tmp_path / "body.json"
-        body_file.write_text('{"choices": [{"text": "response"}]}')
+        body_file.write_text('{"choices": [{"text": "response"}]}', encoding="utf-8")
 
         result = free_health.main(["classify", "--status", "200", "--body-file", str(body_file)])
 
@@ -309,7 +309,7 @@ class TestFreeHealthCLI:
         from agents_inc import free_health
 
         body_file = tmp_path / "body.json"
-        body_file.write_text('{"error": {"message": "Rate limit exceeded"}}')
+        body_file.write_text('{"error": {"message": "Rate limit exceeded"}}', encoding="utf-8")
 
         result = free_health.main(["classify", "--status", "429", "--body-file", str(body_file)])
 
@@ -517,7 +517,7 @@ class TestFreeHealthPickDefault:
                 }
             }
         }
-        catalog_file.write_text(json.dumps(catalog_data))
+        catalog_file.write_text(json.dumps(catalog_data), encoding="utf-8")
 
         result = free_health.main(["pick-default", "--provider", "openrouter", "--task", "classify"])
 

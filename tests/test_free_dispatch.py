@@ -60,7 +60,7 @@ class FreeBase(CliBase):
     def _calls(self) -> list:
         if not self.log.is_file():
             return []
-        return [json.loads(ln) for ln in self.log.read_text().splitlines() if ln.strip()]
+        return [json.loads(ln) for ln in self.log.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
 
 class FreeLaunchUnitTest(unittest.TestCase):
@@ -130,21 +130,21 @@ class RunTest(FreeBase):
                 self.assertEqual(calls[0]["governance"], "off")
                 self.assertEqual(calls[0]["task"], "summarize")
                 self.assertEqual(calls[0]["model"], entry.model_env)
-                spec = json.loads((run_dir / "run.json").read_text())
+                spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
                 self.assertEqual((spec["kind"], spec["provider"], spec["cost_usd"], spec["workers_spawned"]),
                                  ("free", entry.provider, 0, 0))
                 self.assertEqual((spec["task_kind"], spec["classification"]), ("summarize", "public (test text)"))
                 wrapper = self.wrappers / entry.wrapper
                 self.assertEqual(spec["wrapper"], str(wrapper))
                 self.assertEqual(spec["wrapper_sha256"], hashlib.sha256(wrapper.read_bytes()).hexdigest())
-                self.assertEqual((run_dir / "stdout.md").read_text(), "ok reply")
+                self.assertEqual((run_dir / "stdout.md").read_text(encoding="utf-8"), "ok reply")
 
     def test_prompt_on_stdin_never_argv_and_no_snapshot_in_prompt(self):
         rc, out, err, run_dir = self._go("codestral-latest")
         self.assertEqual(rc, 0, out + err)
         call = self._calls()[0]
         self.assertEqual(call["argv"], ["--tier", "code"])
-        prompt = (run_dir / "prompt.md").read_text()
+        prompt = (run_dir / "prompt.md").read_text(encoding="utf-8")
         self.assertEqual(call["stdin"].strip(), prompt.strip())
         for leak in ("SNAPSHOT VERIFIER", "<snapshot>", str(run_dir / "snapshot.json")):
             self.assertNotIn(leak, prompt)
@@ -152,13 +152,13 @@ class RunTest(FreeBase):
 
     def test_fan_out_defaults_to_zero_and_skips_fan_out_check(self):
         slots = self._free_slots(GATES=[REPORT_GATE])
-        data = json.loads(slots.read_text())
+        data = json.loads(slots.read_text(encoding="utf-8"))
         data.pop("FAN_OUT")
-        slots.write_text(json.dumps(data))
+        slots.write_text(json.dumps(data), encoding="utf-8")
         rc, out, err, run_dir = self._go("gemini-flash-lite-latest", slots)
         self.assertEqual(rc, 0, out + err)  # the reply has no WORKERS SPAWNED line, so _fan_out_check would be red
-        self.assertIn("width 0, total 0, depth 0", (run_dir / "prompt.md").read_text())
-        spec = json.loads((run_dir / "run.json").read_text())
+        self.assertIn("width 0, total 0, depth 0", (run_dir / "prompt.md").read_text(encoding="utf-8"))
+        spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(spec["fan_out"], {"width": 0, "total": 0, "depth": 0})
         self.assertNotIn("workers_spawned_attempts", spec)
 
@@ -186,7 +186,7 @@ class RunTest(FreeBase):
         gate = {"argv": [sys.executable, "-c", "import sys; print(sys.argv[1])", "{report}"]}
         rc, out, err, run_dir = self._go("gemini-3.8-flash", self._free_slots(GATES=[gate]))
         self.assertEqual(rc, 0, out + err)
-        spec = json.loads((run_dir / "run.json").read_text())
+        spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         excerpt = spec["gate_results"][0]["excerpt"].strip()
         self.assertTrue(excerpt.endswith("/" + run_dir.name + "/stdout.md"), excerpt)  # excerpt path prefix is redacted
         self.assertEqual(spec["gate_results"][0]["argv"][-1], "{report}")
@@ -196,7 +196,7 @@ class RunTest(FreeBase):
         rc, out, err, run_dir = self._go("codestral-latest", self._free_slots(GATES=[gate]))
         self.assertEqual(rc, 4, out + err)
         self.assertIn("snapshot=CHANGED:gate_wrote.txt outcome=unverified reason=scope-foreign-change", out)
-        self.assertIn("after gates:", (run_dir / "verify.txt").read_text())
+        self.assertIn("after gates:", (run_dir / "verify.txt").read_text(encoding="utf-8"))
 
     def test_wrapper_failure_is_red_rc_nonzero(self):
         rc, out, err, run_dir = self._go("codestral-latest", env={"FAKE_RC": "1", "FAKE_STDERR": "mask error 500: boom"})
@@ -231,18 +231,18 @@ class RefusalTest(FreeBase):
         rc, out, err, run_dir = self._go(model or self.MODEL, slots, env)
         self.assertEqual(rc, 2, out + err)
         self.assertIn(f"refused {name}", out)
-        self.assertEqual(json.loads((run_dir / "run.json").read_text())["outcome"], name)
-        self.assertIn(name, (run_dir / "lint.txt").read_text())
+        self.assertEqual(json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["outcome"], name)
+        self.assertIn(name, (run_dir / "lint.txt").read_text(encoding="utf-8"))
         self.assertEqual(self._calls(), [], "wrapper was called")
         self.assertFalse((run_dir / "prompt.md").exists())
         return run_dir
 
     def _slots_without(self, *drop, **extra) -> Path:
         path = self._free_slots(**extra)
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         for key in drop:
             data.pop(key, None)
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
     def test_refused_task_missing(self):
@@ -253,7 +253,7 @@ class RefusalTest(FreeBase):
 
     def test_refused_task_reads_routing_at_run_time(self):
         routing = self.root / "routing.json"
-        routing.write_text(json.dumps({"optional_allowed_tasks": ["extract"]}))
+        routing.write_text(json.dumps({"optional_allowed_tasks": ["extract"]}), encoding="utf-8")
         with mock.patch.object(free_launch, "ROUTING_PATH", routing):
             self._refused("refused-task", self._free_slots(TASK_KIND="summarize"))
 
@@ -270,7 +270,7 @@ class RefusalTest(FreeBase):
     def test_confidential_with_workspace_authorization_runs(self):
         auth = self.repo / ".workerbees" / "authorization.json"
         auth.parent.mkdir()
-        auth.write_text(json.dumps({"optional_providers": True}))
+        auth.write_text(json.dumps({"optional_providers": True}), encoding="utf-8")
         rc, out, err, run_dir = self._go(self.MODEL, self._free_slots(CLASSIFICATION="confidential (client notes)",
                                                                        GATES=[REPORT_GATE]))
         self.assertEqual(rc, 0, out + err)
@@ -297,12 +297,12 @@ class RefusalTest(FreeBase):
                 self.assertEqual(rc, 0, out + err)
 
     def test_refused_inputs_outside_cwd(self):
-        (self.root / "outside.txt").write_text("secret-free text")
+        (self.root / "outside.txt").write_text("secret-free text", encoding="utf-8")
         self._refused("refused-inputs", self._free_slots(INPUT_FILES=["../outside.txt"]))
         self._refused("refused-inputs", self._free_slots(INPUT_FILES=[str(self.root / "outside.txt")]))
 
     def test_refused_inputs_symlink(self):
-        (self.root / "target.txt").write_text("plain text")
+        (self.root / "target.txt").write_text("plain text", encoding="utf-8")
         (self.repo / "link.txt").symlink_to(self.root / "target.txt")
         self._refused("refused-inputs", self._free_slots(INPUT_FILES=["link.txt"]))
 
@@ -311,12 +311,12 @@ class RefusalTest(FreeBase):
         self._refused("refused-inputs", self._free_slots(INPUT_FILES=["blob.bin"]))
 
     def test_refused_inputs_credential_shaped(self):
-        (self.repo / "notes.txt").write_text("run: cat ~/.ssh/id_rsa\n")
+        (self.repo / "notes.txt").write_text("run: cat ~/.ssh/id_rsa\n", encoding="utf-8")
         self._refused("refused-inputs", self._free_slots(INPUT_FILES=["notes.txt"]))
 
     def test_refused_inputs_over_size_limit(self):
         limit = free_launch.FREE_MODELS[self.MODEL].max_input_chars
-        (self.repo / "big.txt").write_text("a" * (limit + 1))
+        (self.repo / "big.txt").write_text("a" * (limit + 1), encoding="utf-8")
         self._refused("refused-inputs", self._free_slots(INPUT_FILES=["big.txt"]))
 
     def test_refused_inputs_missing_file(self):
@@ -324,19 +324,19 @@ class RefusalTest(FreeBase):
 
     def test_input_files_reach_the_prompt_and_run_json(self):
         body = "alpha line\nbeta line\n"
-        (self.repo / "a.txt").write_text(body)
+        (self.repo / "a.txt").write_text(body, encoding="utf-8")
         rc, out, err, run_dir = self._go(self.MODEL, self._free_slots(INPUT_FILES=["a.txt"], GATES=[REPORT_GATE]))
         self.assertEqual(rc, 0, out + err)
-        record = json.loads((run_dir / "run.json").read_text())
+        record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(record["input_files"], [{"path": "a.txt", "bytes": len(body),
                                                   "sha256": hashlib.sha256(body.encode()).hexdigest()}])
         call = self._calls()[0]
         self.assertIn("alpha line", json.dumps(call))
-        self.assertIn("alpha line", (run_dir / "prompt.md").read_text())
+        self.assertIn("alpha line", (run_dir / "prompt.md").read_text(encoding="utf-8"))
 
     def test_max_input_chars_is_the_model_limit(self):
         small = min(free_launch.FREE_MODELS.values(), key=lambda m: m.max_input_chars)
-        (self.repo / "edge.txt").write_text("b" * small.max_input_chars)
+        (self.repo / "edge.txt").write_text("b" * small.max_input_chars, encoding="utf-8")
         section, files = free_launch.build_input_section({"INPUT_FILES": ["edge.txt"]}, self.repo, small.max_input_chars)
         self.assertEqual(files[0]["bytes"], small.max_input_chars)
         with self.assertRaises(free_launch.InputsRefused):
@@ -426,7 +426,7 @@ class FailureTest(FreeBase):
         out_rc, out, err, run_dir = self._go(model, env={"FAKE_RC": str(rc), "FAKE_STDERR": stderr, "FAKE_REPLY": ""})
         self.assertEqual(out_rc, expect_exit, out + err)
         self.assertIn(f"outcome=red reason={reason}", out)
-        spec = json.loads((run_dir / "run.json").read_text())
+        spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual((spec["outcome"], spec["reason"]), ("red", reason))
         if detail_has:
             self.assertIn(detail_has, spec["reason_detail"])
@@ -469,11 +469,11 @@ class FailureTest(FreeBase):
     def test_usage_recorded_in_run_json(self):
         rc, out, err, run_dir = self._go("gemini-3.8-flash", env={"FAKE_STDERR": "[gemini gemini-3.8-flash | in 12 out 3]"})
         self.assertEqual(rc, 0, out + err)
-        self.assertEqual(json.loads((run_dir / "run.json").read_text())["usage"], {"input_tokens": 12, "output_tokens": 3})
+        self.assertEqual(json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["usage"], {"input_tokens": 12, "output_tokens": 3})
 
     def test_no_usage_is_null(self):
         rc, out, err, run_dir = self._go("gemini-3.8-flash")
-        self.assertIsNone(json.loads((run_dir / "run.json").read_text())["usage"])
+        self.assertIsNone(json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["usage"])
 
     def test_cooldown_ends_quota_paused_with_no_wrapper_call(self):
         until = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
@@ -483,7 +483,7 @@ class FailureTest(FreeBase):
         self.assertEqual(rc, 75, out + err)
         self.assertIn("outcome=red reason=quota-paused", out)
         self.assertEqual(self._calls(), [])
-        spec = json.loads((run_dir / "run.json").read_text())
+        spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertIn("cooldown", spec["reason_detail"])
 
     def test_expired_cooldown_runs(self):
@@ -501,7 +501,7 @@ class FailureTest(FreeBase):
             self.assertEqual(rc, 75, out + err)
             self.assertIn("outcome=red reason=quota-paused", out)
             self.assertEqual(self._calls(), [])
-            self.assertIn("cap", json.loads((run_dir / "run.json").read_text())["reason_detail"])
+            self.assertIn("cap", json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["reason_detail"])
             rc, out, err, _ = self._go("codestral-latest")  # another provider is not capped
         self.assertEqual(rc, 0, out + err)
 
@@ -537,7 +537,7 @@ class ReachabilityTest(FreeBase):
             rc, out, err, run_dir = self._go("gemini-3.8-flash")
         self.assertEqual(rc, 69, out + err)
         self.assertIn("outcome=red reason=blocked", out)
-        self.assertIn("generativelanguage.googleapis.com", json.loads((run_dir / "run.json").read_text())["reason_detail"])
+        self.assertIn("generativelanguage.googleapis.com", json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["reason_detail"])
         self.assertEqual(self._calls(), [])
 
     def test_sandboxed_reachable_run_proceeds(self):
@@ -553,12 +553,12 @@ class CatalogRefusalTest(FreeBase):
 
     def test_bad_task_entry_is_refused_task(self):
         catalog = self.root / "models.json"
-        catalog.write_text(json.dumps({"models": {"codestral-latest": {"tasks_bad": ["summarize"]}}}))
+        catalog.write_text(json.dumps({"models": {"codestral-latest": {"tasks_bad": ["summarize"]}}}), encoding="utf-8")
         with mock.patch.object(free_launch, "MODELS_PATH", catalog):
             rc, out, err, run_dir = self._go("codestral-latest")
             self.assertEqual(rc, 2, out + err)
             self.assertIn("refused refused-task", out)
-            self.assertEqual(json.loads((run_dir / "run.json").read_text())["outcome"], "refused-task")
+            self.assertEqual(json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["outcome"], "refused-task")
             self.assertEqual(self._calls(), [])
             rc, out, err, _ = self._go("codestral-latest", self._free_slots(TASK_KIND="extract", GATES=[REPORT_GATE]))
         self.assertEqual(rc, 0, out + err)  # only the listed task is refused
@@ -581,7 +581,7 @@ class BrokerRejectionTest(FreeBase):
         run_dir.mkdir(exist_ok=True)
         (run_dir / "run.json").write_text(json.dumps({
             "schema_version": 1, "worker_models": models, "fan_out": {"width": 1, "total": 1, "depth": 1},
-            "cwd": str(self.repo)}))
+            "cwd": str(self.repo)}), encoding="utf-8")
         return run_dir
 
     def test_manifest_with_free_worker_is_rejected(self):

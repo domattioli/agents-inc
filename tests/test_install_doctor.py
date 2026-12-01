@@ -33,16 +33,16 @@ class DoctorWarningsTest(unittest.TestCase):
         raw = Path(self.tmp.name)
         self.source = raw / "source"
         (self.source / "agents_inc").mkdir(parents=True)
-        (self.source / "agents_inc" / "models.json").write_text("{}")
+        (self.source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
         for name in ("workerbee", "codex-bridge"):
             (self.source / "skills" / name).mkdir(parents=True)
-            (self.source / "skills" / name / "SKILL.md").write_text("x")
+            (self.source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
         scripts = self.source / "skills/codex-bridge/scripts"; scripts.mkdir(parents=True)
-        (scripts / "at_route.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
+        (scripts / "at_route.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
         self.home = raw / "home"; (self.home / ".claude").mkdir(parents=True)
         self.paths = InstallPaths.for_home(self.home)
         # Fixture cache plus a sol slug newer than any plausible pin, so drift is provable whatever routing.json pins.
-        cache = json.loads((CATALOG_DIR / "models_cache.json").read_text())
+        cache = json.loads((CATALOG_DIR / "models_cache.json").read_text(encoding="utf-8"))
         for pin in MODEL_ALIASES.values():  # live pins are listed, so a matching catalog reports drift, not a missing pin
             if not any(m.get("slug") == pin for m in cache["models"]):
                 cache["models"].append({"slug": pin, "visibility": "list", "supported_in_api": True})
@@ -50,7 +50,7 @@ class DoctorWarningsTest(unittest.TestCase):
         cache["models"].append({"slug": "gpt-99-sol", "visibility": "list", "supported_in_api": True, "priority": 0,
                                 "supported_reasoning_levels": [{"effort": "low", "description": "x"}]})
         self.codex_home = raw / "codex_home"; self.codex_home.mkdir()
-        (self.codex_home / "models_cache.json").write_text(json.dumps(cache))
+        (self.codex_home / "models_cache.json").write_text(json.dumps(cache), encoding="utf-8")
         self.models = catalog.load(self.codex_home / "models_cache.json")
         self.drift = f"MODEL_DRIFT sol: pinned {MODEL_ALIASES['sol']}, newest gpt-99-sol"
         args = argparse.Namespace(source=str(self.source), adopt_existing_workerbee=False, without_codex=True, no_host_wiring=False, yes=True)
@@ -60,10 +60,10 @@ class DoctorWarningsTest(unittest.TestCase):
         self.paths.state.mkdir(parents=True, exist_ok=True)  # spec 047: the recorded installed codex matches the cache
         from agents_inc.install import host_cli  # spec 047 L1: the record names the selected codex by identity
         self.codex_bin = Path(self.tmp.name) / "codex-bin"; self.codex_bin.mkdir()
-        (self.codex_bin / "codex").write_text("#!/bin/sh\necho 'codex-cli 0.1.0'\n"); (self.codex_bin / "codex").chmod(0o755)
+        (self.codex_bin / "codex").write_text("#!/bin/sh\necho 'codex-cli 0.1.0'\n", encoding="utf-8"); (self.codex_bin / "codex").chmod(0o755)
         (self.paths.state / "host-cli-versions.json").write_text(json.dumps(
             {"codex": {"installed": "0.1.0", "latest": "0.1.0", "checked_at": time.time(),
-                       "binary": host_cli._identity("codex", path=str(self.codex_bin))}}))
+                       "binary": host_cli._identity("codex", path=str(self.codex_bin))}}), encoding="utf-8")
 
     def tearDown(self): self.tmp.cleanup()
 
@@ -76,7 +76,7 @@ class DoctorWarningsTest(unittest.TestCase):
 
     def test_temp_path_codex_is_warning_not_code(self):
         tmp = Path(self.tmp.name)
-        codex = tmp / "bin" / "codex"; codex.parent.mkdir(); codex.write_text("#!/bin/sh\n"); codex.chmod(0o755)
+        codex = tmp / "bin" / "codex"; codex.parent.mkdir(); codex.write_text("#!/bin/sh\n", encoding="utf-8"); codex.chmod(0o755)
         real = InstallReceipt.load(self.paths.receipt)
         stub = mock.Mock(release_hash=real.release_hash, codex_path=codex)
         with mock.patch("agents_inc.install.doctor.InstallReceipt.load", return_value=stub), \
@@ -92,7 +92,7 @@ class DoctorWarningsTest(unittest.TestCase):
     def test_cli_text_puts_ready_first_and_warnings_after(self):
         out = io.StringIO()
         stub_bin = Path(self.tmp.name) / "stub-bin"; stub_bin.mkdir()
-        (stub_bin / "claude").write_text("#!/bin/sh\nexit 0\n"); (stub_bin / "claude").chmod(0o755)
+        (stub_bin / "claude").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8"); (stub_bin / "claude").chmod(0o755)
         env = {"CODEX_HOME": str(self.codex_home), "PATH": str(stub_bin) + os.pathsep + str(self.codex_bin) + os.pathsep + os.environ.get("PATH", "")}  # doctor needs a claude CLI; CI has none
         with mock.patch.object(cli, "_paths", return_value=self.paths), mock.patch.dict(os.environ, env), mock.patch("agents_inc.install.doctor.dispatch_path_probe", return_value=True), contextlib.redirect_stdout(out):
             code = cli.main(["doctor"])
@@ -112,7 +112,7 @@ class DoctorWarningsTest(unittest.TestCase):
         self.assertNotIn("INSTALL_STALE", check_install(self.paths, models=self.models, **HOST).warnings)
 
     def test_install_stale_present_when_checkout_changed(self):
-        (self.source / "agents_inc" / "extra.txt").write_text("new")
+        (self.source / "agents_inc" / "extra.txt").write_text("new", encoding="utf-8")
         report = check_install(self.paths, models=self.models, **HOST)
         self.assertIn("INSTALL_STALE", report.warnings)
         self.assertEqual(report.codes, ())
@@ -126,7 +126,7 @@ class DoctorWarningsTest(unittest.TestCase):
         return code, run, err.getvalue()
 
     def test_stale_install_refuses_dispatch_before_launch(self):
-        (self.source / "agents_inc" / "extra.txt").write_text("new")
+        (self.source / "agents_inc" / "extra.txt").write_text("new", encoding="utf-8")
         code, run, err = self._cli_dispatch()
         self.assertEqual(code, 1)
         run.assert_not_called()
@@ -134,7 +134,7 @@ class DoctorWarningsTest(unittest.TestCase):
         self.assertIn(f"agents-inc repair --source {self.source.resolve()}", err)
 
     def test_stale_install_still_renders_dry_run(self):
-        (self.source / "agents_inc" / "extra.txt").write_text("new")
+        (self.source / "agents_inc" / "extra.txt").write_text("new", encoding="utf-8")
         code, run, _ = self._cli_dispatch("--dry-run")
         self.assertEqual(code, 0); run.assert_called_once()
 
@@ -148,13 +148,13 @@ class DoctorWarningsTest(unittest.TestCase):
 
     def test_stale_check_writes_nothing_under_releases(self):
         before = sorted(p.name for p in self.paths.releases.iterdir())
-        (self.source / "agents_inc" / "extra.txt").write_text("new")
+        (self.source / "agents_inc" / "extra.txt").write_text("new", encoding="utf-8")
         check_install(self.paths, models=self.models, **HOST)
         self.assertEqual(sorted(p.name for p in self.paths.releases.iterdir()), before)
 
     def _warnings_with_packaged_hook(self, text):
-        (self.paths.state / "source-checkout").write_text("packaged\n")
-        pkg = Path(self.tmp.name) / "pkg_at_route.sh"; pkg.write_text(text)
+        (self.paths.state / "source-checkout").write_text("packaged\n", encoding="utf-8")
+        pkg = Path(self.tmp.name) / "pkg_at_route.sh"; pkg.write_text(text, encoding="utf-8")
         from agents_inc.install import doctor
         with mock.patch.object(doctor.datafiles, "repo_file", return_value=pkg):
             return check_install(self.paths, models=self.models, **HOST).warnings
@@ -174,8 +174,8 @@ class SandboxExclusionTest(DoctorWarningsTest):
 
     def _settings(self, data):
         path = self.home / ".claude" / "settings.json"  # keep the hooks the installer wired
-        merged = {**json.loads(path.read_text()), **data}
-        path.write_text(json.dumps(merged))
+        merged = {**json.loads(path.read_text(encoding="utf-8")), **data}
+        path.write_text(json.dumps(merged), encoding="utf-8")
 
     def test_missing_exclusion_is_a_warning(self):
         self._settings({"sandbox": {"excludedCommands": ["gh *"]}})
@@ -215,7 +215,7 @@ class GitSourceStaleTest(unittest.TestCase):
     def git(self, *argv, cwd=None):
         import subprocess
         return subprocess.run(["git", "--no-optional-locks", "-C", str(cwd or self.source), *argv], env=self.git_env,
-                              check=True, capture_output=True, text=True).stdout
+                              check=True, capture_output=True, text=True, encoding="utf-8").stdout
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -229,11 +229,11 @@ class GitSourceStaleTest(unittest.TestCase):
         self.git_env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.raw / "no-gitconfig"))
         self.source = self.raw / "source"
         (self.source / "agents_inc").mkdir(parents=True)
-        (self.source / "agents_inc" / "models.json").write_text("{}")
+        (self.source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
         for name in ("workerbee", "codex-bridge"):
             (self.source / "skills" / name).mkdir(parents=True)
-            (self.source / "skills" / name / "SKILL.md").write_text("x")
-        (self.source / "README.md").write_text("readme\n")
+            (self.source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
+        (self.source / "README.md").write_text("readme\n", encoding="utf-8")
         self.git("init", "-q")
         for key, value in (("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false"), ("tag.gpgsign", "false")):
             self.git("config", key, value)
@@ -264,18 +264,18 @@ class GitSourceStaleTest(unittest.TestCase):
 
     def commit_bundle_change(self, cwd=None):
         cwd = cwd or self.source
-        (cwd / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (cwd / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.git("add", "-A", cwd=cwd); self.git("commit", "-qm", "more", cwd=cwd)
 
     def test_clean_install_then_tracked_edit_is_not_stale(self):
         self.install()
         self.assertEqual(self.record(), {"head": self.git("rev-parse", "HEAD").strip(), "clean": True, "release": self.release()})
-        (self.source / "agents_inc" / "models.json").write_text('{"edited": 1}')
+        (self.source / "agents_inc" / "models.json").write_text('{"edited": 1}', encoding="utf-8")
         self.assertIsNone(self.stale())
 
     def test_clean_install_then_untracked_file_is_not_stale(self):
         self.install()
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.assertIsNone(self.stale())
 
     def test_clean_install_then_bundle_commit_is_stale_and_refuses(self):
@@ -287,18 +287,18 @@ class GitSourceStaleTest(unittest.TestCase):
 
     def test_clean_install_then_commit_outside_bundle_is_not_stale(self):
         self.install()
-        (self.source / "README.md").write_text("changed\n")
+        (self.source / "README.md").write_text("changed\n", encoding="utf-8")
         self.git("commit", "-qam", "docs")
         self.assertIsNone(self.stale())
 
     def test_dirty_install_installs_work_in_progress_and_later_edit_is_stale(self):
-        (self.source / "agents_inc" / "models.json").write_text('{"wip": 1}')
+        (self.source / "agents_inc" / "models.json").write_text('{"wip": 1}', encoding="utf-8")
         out = self.install()
-        self.assertEqual((self.paths.current / "agents_inc/models.json").read_text(), '{"wip": 1}')
+        self.assertEqual((self.paths.current / "agents_inc/models.json").read_text(encoding="utf-8"), '{"wip": 1}')
         self.assertFalse(self.record()["clean"])
         self.assertIn("uncommitted or untracked changes in the bundle; they were installed", out)
         self.assertIsNone(self.stale())
-        (self.source / "agents_inc" / "models.json").write_text('{"wip": 2}')
+        (self.source / "agents_inc" / "models.json").write_text('{"wip": 2}', encoding="utf-8")
         self.assertEqual(self.stale(), self.source)
 
     def test_no_record_keeps_base_behaviour(self):
@@ -306,7 +306,7 @@ class GitSourceStaleTest(unittest.TestCase):
         self.install()
         (self.paths.state / source_git.RECORD).unlink()
         self.assertIsNone(self.stale())
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.assertEqual(self.stale(), self.source)
 
     def test_non_git_source_keeps_base_behaviour(self):
@@ -315,7 +315,7 @@ class GitSourceStaleTest(unittest.TestCase):
         out = self.install()
         self.assertIsNone(self.record()); self.assertNotIn("--source", out)
         self.assertIsNone(self.stale())
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.assertEqual(self.stale(), self.source)
 
     def test_git_missing_or_failing_at_check_is_not_stale(self):
@@ -333,7 +333,7 @@ class GitSourceStaleTest(unittest.TestCase):
         with mock.patch.object(source_git, "_run", side_effect=RuntimeError("git: not found")):
             self.install()
         self.assertIsNone(self.record())
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.assertEqual(self.stale(), self.source)
 
     def test_clean_install_not_stale_under_other_umasks(self):
@@ -349,7 +349,7 @@ class GitSourceStaleTest(unittest.TestCase):
         self.assertTrue((wt / ".git").is_file())
         out = self.install(source=wt)
         self.assertTrue(self.record()["clean"]); self.assertNotIn("WARNING", out)
-        (wt / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (wt / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.assertIsNone(self.stale())
         self.git("add", "-A", cwd=wt); self.git("commit", "-qm", "more", cwd=wt)
         self.assertEqual(self.stale(), wt)
@@ -363,8 +363,8 @@ class GitSourceStaleTest(unittest.TestCase):
 
     def test_source_repo_index_and_status_unchanged(self):
         import time
-        (self.source / "agents_inc" / "models.json").write_text('{"wip": 1}')
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "models.json").write_text('{"wip": 1}', encoding="utf-8")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         future = time.time() + 5
         os.utime(self.source / "skills/workerbee/SKILL.md", (future, future))  # stat change git would refresh
         index = self.source / ".git" / "index"
@@ -378,8 +378,8 @@ class GitSourceStaleTest(unittest.TestCase):
         from agents_inc.install import source_git
         self.install()
         self.assertEqual(self.record()["release"], self.release())
-        data = json.loads((self.paths.state / source_git.RECORD).read_text()); del data["release"]
-        (self.paths.state / source_git.RECORD).write_text(json.dumps(data))  # a record from before `release`
+        data = json.loads((self.paths.state / source_git.RECORD).read_text(encoding="utf-8")); del data["release"]
+        (self.paths.state / source_git.RECORD).write_text(json.dumps(data), encoding="utf-8")  # a record from before `release`
         self.assertIsNone(self.record())
 
     def test_rollback_to_older_release_with_newer_head_is_stale(self):
@@ -411,7 +411,7 @@ class GitSourceStaleTest(unittest.TestCase):
     def test_recorded_commit_missing_uses_digest_compare(self):
         self.install()
         self.git("tag", "-d", "v1")
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.git("add", "-A"); self.git("commit", "-q", "--amend", "-m", "init")
         self.git("reflog", "expire", "--expire=now", "--all"); self.git("gc", "-q", "--prune=now")
         self.assertEqual(self.stale(), self.source)
@@ -425,38 +425,38 @@ class GitSourceStaleTest(unittest.TestCase):
             self.git("config", key, value, cwd=self.raw)
         self.git("add", "source", cwd=self.raw); self.git("commit", "-qm", "parent", cwd=self.raw)
         self.assertIsNone(self.stale())
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.assertEqual(self.stale(), self.source)
 
     def test_symlinked_source(self):
         link = self.raw / "link"; link.symlink_to(self.source)
         self.install(source=link)
         self.assertTrue(self.record()["clean"])
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.assertIsNone(self.stale())
         self.git("add", "-A"); self.git("commit", "-qm", "more")
         self.assertEqual(self.stale(), self.source)
 
     def test_optional_bundle_paths(self):
-        mod = self.source / "mods" / "agents-inc"; mod.mkdir(parents=True); (mod / "a.txt").write_text("a\n")
-        (self.source / "workerbees").mkdir(); (self.source / "workerbees" / "__init__.py").write_text("")
+        mod = self.source / "mods" / "agents-inc"; mod.mkdir(parents=True); (mod / "a.txt").write_text("a\n", encoding="utf-8")
+        (self.source / "workerbees").mkdir(); (self.source / "workerbees" / "__init__.py").write_text("", encoding="utf-8")
         self.git("add", "-A"); self.git("commit", "-qm", "optional"); self.git("tag", "v2")
         self.install()
         self.assertTrue((self.paths.current / "mods/agents-inc/a.txt").is_file())
-        (mod / "b.txt").write_text("b\n")
+        (mod / "b.txt").write_text("b\n", encoding="utf-8")
         self.assertIsNone(self.stale())
         self.git("add", "-A"); self.git("commit", "-qm", "mod")
         self.assertEqual(self.stale(), self.source)
 
     def test_warning_for_dirty_source(self):
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         out = self.install()
         self.assertIn("they were installed", out)
         self.assertIn("git worktree add <path> <tag>", out)
 
     def test_dirty_warning_ignores_show_untracked_config(self):
         self.git("config", "status.showUntrackedFiles", "no")
-        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n")
+        (self.source / "agents_inc" / "extra.py").write_text("x = 1\n", encoding="utf-8")
         self.assertIn("they were installed", self.install())
 
     def test_note_for_untagged_head(self):

@@ -26,7 +26,7 @@ import dispatch_schema as ds  # noqa: E402
 
 
 def example(**extra) -> dict:
-    data = json.loads(EXAMPLE.read_text())
+    data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     data.update(extra)
     return data
 
@@ -34,10 +34,10 @@ def example(**extra) -> dict:
 def render(data, home=None, *extra):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "slots.json"
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         env = {"HOME": home or tmp, "PATH": "/usr/bin:/bin"}
         return subprocess.run([sys.executable, str(RENDER), "--slots", str(path), "--model", "haiku", *extra],
-                              capture_output=True, text=True, env=env)
+                              capture_output=True, text=True, env=env, encoding="utf-8")
 
 
 class ValidateTest(unittest.TestCase):
@@ -48,23 +48,23 @@ class ValidateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "slots.json"
             prompt = Path(tmp) / "prompt.txt"
-            path.write_text(json.dumps(slots))
+            path.write_text(json.dumps(slots), encoding="utf-8")
             env = {"HOME": tmp, "PATH": "/usr/bin:/bin"}
             rendered = subprocess.run([sys.executable, str(RENDER), "--slots", str(path), "--model", "sonnet"],
-                                      capture_output=True, text=True, env=env)
+                                      capture_output=True, text=True, env=env, encoding="utf-8")
             self.assertEqual(rendered.returncode, 0, rendered.stderr)
-            prompt.write_text(rendered.stdout)
+            prompt.write_text(rendered.stdout, encoding="utf-8")
             lint = subprocess.run([sys.executable, str(LINT), str(prompt), "--model", "sonnet"],
-                                  capture_output=True, text=True, env=env)
+                                  capture_output=True, text=True, env=env, encoding="utf-8")
             self.assertEqual(lint.returncode, 0, lint.stdout + lint.stderr)
 
     def test_ceiling_error_names_limit_and_fix(self):
         from tests.test_dispatch_contract import COMPLIANT_PROMPT
         with tempfile.TemporaryDirectory() as tmp:
             prompt = Path(tmp) / "prompt.txt"
-            prompt.write_text(COMPLIANT_PROMPT + "FAN_OUT: width 3, total 6, depth 2\n")
+            prompt.write_text(COMPLIANT_PROMPT + "FAN_OUT: width 3, total 6, depth 2\n", encoding="utf-8")
             lint = subprocess.run([sys.executable, str(LINT), str(prompt), "--model", "sonnet"],
-                                  capture_output=True, text=True, env={"HOME": tmp, "PATH": "/usr/bin:/bin"})
+                                  capture_output=True, text=True, env={"HOME": tmp, "PATH": "/usr/bin:/bin"}, encoding="utf-8")
             self.assertEqual(lint.returncode, 1)
             self.assertIn("width 2, total 4, depth 1", lint.stdout)
             self.assertIn("reduce", lint.stdout.lower())
@@ -221,11 +221,11 @@ class RenderTest(unittest.TestCase):
     def test_ultra_is_allowed_for_a_codex_model(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "s.json"
-            path.write_text(json.dumps(example(EFFORT="ultra")))
+            path.write_text(json.dumps(example(EFFORT="ultra")), encoding="utf-8")
             env = {"HOME": tmp, "PATH": "/usr/bin:/bin"}
             for model, rc in (("sol", 0), ("haiku", 2)):
                 proc = subprocess.run([sys.executable, str(RENDER), "--slots", str(path), "--model", model],
-                                      capture_output=True, text=True, env=env)
+                                      capture_output=True, text=True, env=env, encoding="utf-8")
                 self.assertEqual(proc.returncode, rc, (model, proc.stderr))
 
     def test_stop_on_block_line_once_after_constraints(self):
@@ -243,8 +243,8 @@ class RenderTest(unittest.TestCase):
         out = render(example()).stdout
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "prompt.txt"
-            path.write_text(out)
-            proc = subprocess.run([sys.executable, str(LINT), str(path)], capture_output=True, text=True)
+            path.write_text(out, encoding="utf-8")
+            proc = subprocess.run([sys.executable, str(LINT), str(path)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 
@@ -273,7 +273,7 @@ class PinnedTest(DispatchBase):
         self.assertIn("dispatch_schema.py", dispatch.PINNED_SCRIPTS)
 
     def test_renderer_imports_its_own_directory_copy(self):
-        src = RENDER.read_text()
+        src = RENDER.read_text(encoding="utf-8")
         self.assertIn("import dispatch_schema", src)
         self.assertIn("_SCRIPT_DIR", src)
 
@@ -282,16 +282,16 @@ class PinnedTest(DispatchBase):
         src.mkdir()
         for name in dispatch.PINNED_SCRIPTS:
             (src / name).write_bytes((SCRIPTS / name).read_bytes())
-        (src.parent / "slots.md").write_text("x")
-        (src.parent / "header.md").write_text("x")
+        (src.parent / "slots.md").write_text("x", encoding="utf-8")
+        (src.parent / "header.md").write_text("x", encoding="utf-8")
         run_id = "20261103T000000Z-haiku-131aaa"
         with mock.patch.object(dispatch, "_trust_path", lambda rid: self.root / "trust" / rid):
             pinned = dispatch._pin_scripts(src, run_id)
             self.assertEqual((pinned / "dispatch_schema.py").read_bytes(), (SCRIPTS / "dispatch_schema.py").read_bytes())
-            record = json.loads((pinned.parent.parent / "trust.json").read_text())
+            record = json.loads((pinned.parent.parent / "trust.json").read_text(encoding="utf-8"))
             self.assertIn("dispatch_schema.py", record["scripts_sha256"])
             self.assertIsNone(dispatch._scripts_tampered(pinned))
-            (pinned / "dispatch_schema.py").write_text("# tampered\n")
+            (pinned / "dispatch_schema.py").write_text("# tampered\n", encoding="utf-8")
             self.assertIn("dispatch_schema.py", dispatch._scripts_tampered(pinned))
 
 
@@ -312,7 +312,7 @@ class SlotsLinkTest(DispatchBase):
         self.assertEqual(rc, 0, out)
         spec = self.spec()
         rows = [json.loads(ln) for ln in
-                (self.state / "host-ledger" / ".workerbees" / "ledger.jsonl").read_text().splitlines() if ln.strip()]
+                (self.state / "host-ledger" / ".workerbees" / "ledger.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()]
         dispatched = [r for r in rows if r.get("status") == "dispatched" and r.get("id") == spec["run_id"]]
         self.assertEqual(len(dispatched), 1, rows)
         self.assertEqual(dispatched[0]["slots_sha256"], hashlib.sha256(slots.read_bytes()).hexdigest())
@@ -323,7 +323,7 @@ class SlotsLinkTest(DispatchBase):
                            FAN_OUT={"width": 0, "total": 0, "depth": 0})
         rc, out, _ = self.dispatch(ok_launch(), slots=slots)
         self.assertEqual(rc, 0, out)
-        self.assertIn("FAN_OUT: width 0, total 0, depth 0", (self.run_dir() / "prompt.md").read_text())
+        self.assertIn("FAN_OUT: width 0, total 0, depth 0", (self.run_dir() / "prompt.md").read_text(encoding="utf-8"))
 
     def test_bad_record_is_refused_before_launch(self):
         rc, out, _ = self.dispatch(ok_launch(), slots=self.slots(schema_version=2))

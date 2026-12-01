@@ -166,7 +166,7 @@ def record_dispatch(workspace: Path, *, node_id: str, run_id: str, model: str, t
                 "source": source,
                 "timestamp": _now_iso()
             })
-            with open(ledger_file, "a") as f:
+            with open(ledger_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
 
         # Write to sqlite if requested (both or sqlite modes)
@@ -345,7 +345,7 @@ def record_return(workspace: Path, *, node_id: str, status: str, seconds: float 
                 "source": None,
                 "timestamp": _now_iso()
             })
-            with open(ledger_file, "a") as f:
+            with open(ledger_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
 
         # Write to sqlite if requested (both or sqlite modes)
@@ -441,7 +441,7 @@ def load(workspace: Path) -> Ledger:
     # Selected backend is authoritative. Both preserves JSONL compatibility.
     if ledger_file.exists() and store_mode != "sqlite":
         try:
-            with open(ledger_file) as f:
+            with open(ledger_file, encoding="utf-8") as f:
                 for line_num, line in enumerate(f, 1):
                     if not line.strip():
                         continue

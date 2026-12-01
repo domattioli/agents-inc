@@ -46,15 +46,15 @@ class _Tmp(unittest.TestCase):
 
     def render(self, slots, *extra):
         path = self.dir / "slots.json"
-        path.write_text(json.dumps(slots))
+        path.write_text(json.dumps(slots), encoding="utf-8")
         return subprocess.run([sys.executable, str(RENDER), "--slots", str(path), *extra],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, encoding="utf-8")
 
     def lint(self, text, *extra):
         path = self.dir / "prompt.txt"
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         return subprocess.run([sys.executable, str(LINT), str(path), *extra],
-                              capture_output=True, text=True, timeout=60, cwd=str(self.dir))
+                              capture_output=True, text=True, timeout=60, cwd=str(self.dir), encoding="utf-8")
 
 
 class ClaimsInstructionTest(_Tmp):
@@ -79,8 +79,8 @@ class ClaimsInstructionTest(_Tmp):
 
     def test_missing_claims_block_is_advisory_for_the_report_profile(self):
         report = self.dir / "report.md"
-        report.write_text("caveman ultra. GRILL: none. [verified] gate rc=0 exit code 0.\nOUT OF SCOPE / INCOMPLETE: none\nWORKERS SPAWNED: 0\n")
-        proc = subprocess.run([sys.executable, str(LINT), str(report), "--profile", "report"], capture_output=True, text=True, timeout=60)
+        report.write_text("caveman ultra. GRILL: none. [verified] gate rc=0 exit code 0.\nOUT OF SCOPE / INCOMPLETE: none\nWORKERS SPAWNED: 0\n", encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(LINT), str(report), "--profile", "report"], capture_output=True, text=True, timeout=60, encoding="utf-8")
         self.assertEqual((proc.returncode, proc.stdout.strip()), (0, "COMPLIANT"), proc.stdout)
         self.assertIn("claims-block-missing", proc.stderr)
 
@@ -159,7 +159,7 @@ class HeaderRenderTest(_Tmp):
 
 class HeaderTextTest(unittest.TestCase):
     def test_header_carries_fixed_elements_and_persistence_line(self):
-        text = HEADER.read_text()
+        text = HEADER.read_text(encoding="utf-8")
         self.assertIn(OPT_OUT, text.splitlines())
         persistence = [ln for ln in text.splitlines() if ln.startswith("PERSISTENCE:")]
         self.assertEqual(len(persistence), 1)
@@ -167,19 +167,19 @@ class HeaderTextTest(unittest.TestCase):
         self.assertIn("300k", persistence[0])
 
     def test_slots_template_documents_experimental_style(self):
-        text = SLOTS.read_text()
+        text = SLOTS.read_text(encoding="utf-8")
         self.assertIn("{{STYLE}}", text)
         self.assertIn("HARD CONSTRAINT: Default to fragments", text)
         self.assertIn("experimental", text.lower())
 
     def test_no_cache_savings_claim(self):
         for path in (HEADER, SLOTS):
-            self.assertNotRegex(path.read_text().lower(), r"saves? \d+%|\d+% (cheaper|fewer)")
+            self.assertNotRegex(path.read_text(encoding="utf-8").lower(), r"saves? \d+%|\d+% (cheaper|fewer)")
 
 
 class PersistenceSkillTextTest(unittest.TestCase):
     def test_skill_states_step_3c(self):
-        text = (WB / "SKILL.md").read_text()
+        text = (WB / "SKILL.md").read_text(encoding="utf-8")
         self.assertEqual(text.count("### Step 3c: Keep a delegate until its context ceiling"), 1)
         section = text.split("### Step 3c: Keep a delegate until its context ceiling", 1)[1].split("### Step 4", 1)[0]
         for needle in ("200k", "300k", "SendMessage", "Step 9", "adversarial review", "Mistral partial",
@@ -187,7 +187,7 @@ class PersistenceSkillTextTest(unittest.TestCase):
             self.assertIn(needle, section)
 
     def test_skill_step_11_names_header_and_contract_rule(self):
-        text = (WB / "SKILL.md").read_text()
+        text = (WB / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("**Header and slots (spec 016).**", text)
         self.assertIn("--transport bare", text)
 

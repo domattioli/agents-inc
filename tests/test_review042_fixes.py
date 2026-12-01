@@ -46,7 +46,7 @@ class SnapBase(unittest.TestCase):
         self.tmp.cleanup()
 
     def _run(self, *args: str):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.repo, capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
 
 
 class F1ClaimsTextIsNotControlTest(VerdictBase):
@@ -113,7 +113,7 @@ class F3UnreadableTest(SnapBase):
 class F4EveryAttemptedRunEndsWithAReturnRowTest(VerdictBase):
     def _ledger(self):
         path = self.root / ".local/state/agents-inc/host-ledger/.workerbees/ledger.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()] if path.is_file() else []
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.is_file() else []
 
     def test_cancel_during_render_writes_a_complete_return_row(self):
         with mock.patch.object(dispatch, "render", side_effect=dispatch.Cancelled("SIGTERM")):
@@ -247,7 +247,7 @@ class F8FenceScanTest(unittest.TestCase):
 class F9ExitCodeIsWhatTheProcessReturnsTest(VerdictBase):
     def _ledger(self):
         path = self.root / ".local/state/agents-inc/host-ledger/.workerbees/ledger.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
     def test_free_precheck_refusal_records_exit_two(self):
         model = next(iter(free_launch.FREE_MODELS))
@@ -293,7 +293,7 @@ class F10ReasonRankTest(unittest.TestCase):
 class F11ResumeRowsTest(VerdictBase):
     def _ledger(self):
         path = self.root / ".local/state/agents-inc/host-ledger/.workerbees/ledger.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
     def _first_turn(self):
         self._go([{"argv": PASS}])

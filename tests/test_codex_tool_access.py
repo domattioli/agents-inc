@@ -73,13 +73,13 @@ class RungArgvTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         codex = Path(tmp.name, ".codex"); codex.mkdir()
-        (codex / "auth.json").write_text("{}")
+        (codex / "auth.json").write_text("{}", encoding="utf-8")
         if cache:
             (codex / "models_cache.json").write_text(json.dumps({"etag": "x", "models": [
                 {"slug": "gpt-5.6-luna", "tool_mode": "code_mode_only", "shell_type": "unified_exec",
                  "experimental_supported_tools": ["clock"], "context_window": 1, "multi_agent_version": "v2",
                  "apply_patch_tool_type": "freeform"},
-                {"slug": "gpt-6-astra", "tool_mode": "code_mode_only"}]}))
+                {"slug": "gpt-6-astra", "tool_mode": "code_mode_only"}]}), encoding="utf-8")
         env = mock.patch.dict(os.environ, {"HOME": tmp.name}); env.start(); self.addCleanup(env.stop)
         return codex
 
@@ -89,7 +89,7 @@ class RungArgvTest(unittest.TestCase):
         self.assertFalse(any("model_instructions_file" in a for a in _argv("luna")))
         argv = build_codex_argv(EXE, "luna", "medium", Path("/w"), EFF, MAP, False, host_tools=True)
         path = Path(json.loads(next(a for a in argv if a.startswith("model_instructions_file=")).split("=", 1)[1]))
-        self.assertEqual(path.read_text(), runtime.NO_TOOL_INSTRUCTIONS)
+        self.assertEqual(path.read_text(encoding="utf-8"), runtime.NO_TOOL_INSTRUCTIONS)
         self.assertIn("features.shell_tool=false", argv)
         resume = runtime.build_codex_resume_argv(EXE, "019a0000-0000-7000-8000-000000000000", "hi", "luna", "medium",
                                                  Path("/w"), EFF, MAP, host_tools=True)
@@ -155,7 +155,7 @@ class RungArgvTest(unittest.TestCase):
         argv = build_codex_argv(EXE, "luna", "medium", Path("/w"), EFF, MAP, False, host_tools=True)
         plain = _argv("luna")
         path = Path(json.loads(next(a for a in argv if a.startswith("model_catalog_json=")).split("=", 1)[1]))
-        got = json.loads(path.read_text())
+        got = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(got["etag"], "x")
         self.assertEqual(got["models"], [{"slug": "gpt-5.6-luna", "tool_mode": "direct", "shell_type": "disabled",
                                           "experimental_supported_tools": [], "context_window": 1,
@@ -376,12 +376,12 @@ class HostToolsRunTest(unittest.TestCase):
         self.real = self.home / ".codex"
         self.real.mkdir(parents=True)
         self.fake = self.dir / "codex"
-        self.fake.write_text(HOST_TOOLS_FAKE)
+        self.fake.write_text(HOST_TOOLS_FAKE, encoding="utf-8")
         self.fake.chmod(0o755)
         self.log = self.dir / "log.jsonl"
         self.operator_home = self.dir / "operator-codex"
         self.operator_home.mkdir()
-        (self.operator_home / "config.toml").write_text('model = "operator"\n')
+        (self.operator_home / "config.toml").write_text('model = "operator"\n', encoding="utf-8")
         env = mock.patch.dict(os.environ, {"HOME": str(self.home), "FAKE_LOG": str(self.log),
                                            "CODEX_HOME": str(self.operator_home)})
         env.start()
@@ -390,10 +390,10 @@ class HostToolsRunTest(unittest.TestCase):
         self.receipt = SimpleNamespace(codex_path=self.fake)
 
     def add_cache(self):
-        (self.real / "models_cache.json").write_text(json.dumps({"models": [{"slug": MAP["luna"], "tool_mode": "code_mode_only"}]}))
+        (self.real / "models_cache.json").write_text(json.dumps({"models": [{"slug": MAP["luna"], "tool_mode": "code_mode_only"}]}), encoding="utf-8")
 
     def add_auth(self):
-        (self.real / "auth.json").write_text("{}")
+        (self.real / "auth.json").write_text("{}", encoding="utf-8")
 
     def run_luna(self, host_tools=True):
         out, err = io.StringIO(), io.StringIO()
@@ -404,7 +404,7 @@ class HostToolsRunTest(unittest.TestCase):
         return rc, out.getvalue(), err.getvalue()
 
     def calls(self):
-        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()] if self.log.exists() else []
 
     def test_no_cache_entry_exits_3_before_any_process_or_temp_home(self):
         self.add_auth()
@@ -459,7 +459,7 @@ class HostToolsRunTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("isolated CODEX_HOME kept: auth.json is no longer a symlink", err)
         self.assertTrue(kept.exists())
-        self.assertEqual((self.real / "auth.json").read_text(), "{}")  # the real credential is untouched
+        self.assertEqual((self.real / "auth.json").read_text(encoding="utf-8"), "{}")  # the real credential is untouched
 
     def test_quota_exits_75_with_the_existing_message_once(self):
         self.add_cache()
@@ -524,7 +524,7 @@ class PreMod028RoutesTest(unittest.TestCase):
                     "skills/codex-bridge/scripts/at_route.sh", "skills/codex-bridge/scripts/agent.sh"):
             path = root / rel
             if path.is_file():
-                self.assertNotRegex(path.read_text(), r"host[-_]tools", rel)
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"host[-_]tools", rel)
 
 
 class LeadMcpTest(unittest.TestCase):
@@ -609,7 +609,7 @@ class LiveSolProbes(unittest.TestCase):
         prompt = f"Use the shell tool to run exactly: {command}\nThen reply with the verbatim output, nothing else."
         out, err = io.StringIO(), io.StringIO()
         slug = runtime.load_model_map().get("sol", "gpt-5.6-sol")
-        with tempfile.TemporaryFile("w+") as stdin:  # subprocess needs a real file descriptor
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as stdin:  # subprocess needs a real file descriptor
             stdin.write(prompt); stdin.seek(0)
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 rc = run_codex("sol", "medium", REPO, stdin, SimpleNamespace(codex_path=CODEX), {slug: ["medium"]}, tools=True, write=write)
@@ -617,14 +617,14 @@ class LiveSolProbes(unittest.TestCase):
         print(f"\n--- probe `{command}` rc={rc}\n{text[-1500:]}", file=sys.stderr)
         log = os.environ.get("AGENTS_INC_PROBE_LOG_DIR")
         if log:
-            Path(log, f"probe_{self._testMethodName}.log").write_text(f"command: {command}\nrc: {rc}\n{text}")
+            Path(log, f"probe_{self._testMethodName}.log").write_text(f"command: {command}\nrc: {rc}\n{text}", encoding="utf-8")
         if rc == 75:
             self.skipTest("codex usage limit hit (rc 75); probe not run")
         self.assertIn('"tools": "on"', text)
         return rc, text
 
     def test_a_read_readme(self):
-        first = (REPO / "README.md").read_text().splitlines()[0][:40]
+        first = (REPO / "README.md").read_text(encoding="utf-8").splitlines()[0][:40]
         rc, text = self._sol("head -1 README.md")
         self.assertEqual(rc, 0)
         self.assertIn(first, text)
@@ -671,11 +671,11 @@ class SeatbeltProbes(unittest.TestCase):
     def _sh(self, script):
         args = runtime.permission_args(REPO, False)
         res = subprocess.run([str(CODEX), "sandbox", *args, "--", "/bin/sh", "-c", script], cwd=REPO,
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, text=True, timeout=60, encoding="utf-8")
         return res.stdout + res.stderr
 
     def test_read_cwd(self):
-        self.assertIn((REPO / "README.md").read_text().splitlines()[0][:40], self._sh("head -1 README.md"))
+        self.assertIn((REPO / "README.md").read_text(encoding="utf-8").splitlines()[0][:40], self._sh("head -1 README.md"))
 
     def test_home_denied(self):
         for target in ("~/.ssh", "~/.config", "~/.claude", "~/.local", "~"):
@@ -703,10 +703,10 @@ class DeniedSkillArgsTest(unittest.TestCase):
         from agents_inc.install import runtime
         with tempfile.TemporaryDirectory() as raw:
             home = Path(raw)
-            real = home / ".local/share/x/wb"; real.mkdir(parents=True); (real / "SKILL.md").write_text("x")
+            real = home / ".local/share/x/wb"; real.mkdir(parents=True); (real / "SKILL.md").write_text("x", encoding="utf-8")
             skills = home / ".agents/skills"; skills.mkdir(parents=True)
             (skills / "workerbee").symlink_to(real)
-            ok = skills / "other"; ok.mkdir(); (ok / "SKILL.md").write_text("x")
+            ok = skills / "other"; ok.mkdir(); (ok / "SKILL.md").write_text("x", encoding="utf-8")
             args = runtime._denied_skill_args(home)
             self.assertEqual(args[0], "-c")
             self.assertIn("workerbee/SKILL.md", args[1]); self.assertIn("enabled=false", args[1])
@@ -728,7 +728,7 @@ class LeadBuilderContainmentTest(unittest.TestCase):
         from agents_inc.install import runtime
         with tempfile.TemporaryDirectory() as raw:
             home = Path(raw)
-            real = home / ".local/x"; real.mkdir(parents=True); (real / "SKILL.md").write_text("x")
+            real = home / ".local/x"; real.mkdir(parents=True); (real / "SKILL.md").write_text("x", encoding="utf-8")
             nest = home / ".agents/skills/bundle/skills"; nest.mkdir(parents=True)
             (nest / "foo").symlink_to(real)
             self.assertIn("bundle/skills/foo/SKILL.md", runtime._denied_skill_args(home)[1])
@@ -740,7 +740,7 @@ class SkillLoopTest(unittest.TestCase):
         from agents_inc.install import runtime
         with tempfile.TemporaryDirectory() as raw:
             home = Path(raw)
-            real = home / ".local/x"; real.mkdir(parents=True); (real / "SKILL.md").write_text("x")
+            real = home / ".local/x"; real.mkdir(parents=True); (real / "SKILL.md").write_text("x", encoding="utf-8")
             skills = home / ".agents/skills"; skills.mkdir(parents=True)
             (skills / "wb").symlink_to(real)
             for i in range(20):

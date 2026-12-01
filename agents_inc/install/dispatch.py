@@ -5,14 +5,16 @@ Only the status line goes to stdout. Everything else lands in the run directory.
 from __future__ import annotations
 import base64
 import contextlib
-import fcntl
 import hashlib
 import hmac
 import importlib.util
 import io
 import json
 import os
-import pwd
+try:
+    import pwd
+except ImportError:
+    pwd = None
 import re
 import secrets
 import shlex
@@ -289,7 +291,7 @@ def snapshot(*args: str, cwd: Path, scripts: Path = SCRIPTS) -> tuple[int, str]:
     if Path(scripts) != SCRIPTS:
         _check_pinned(script)
     res = subprocess.run([sys.executable, str(script), *args],
-                         cwd=str(cwd), capture_output=True, text=True)
+                         cwd=str(cwd), capture_output=True, text=True, encoding="utf-8")
     return res.returncode, res.stdout + res.stderr
 
 
@@ -309,7 +311,7 @@ def _git_rev_parse(cwd, strip: bool):
     env = {k: v for k, v in os.environ.items() if k != "LANGUAGE" and not (strip and k in _GIT_LOCATORS)}
     env["LC_ALL"] = "C"  # the "not a git repository" match below needs git's English message
     return subprocess.run(["git", "-C", str(cwd), "rev-parse", "--is-inside-work-tree"],
-                          capture_output=True, text=True, env=env)
+                          capture_output=True, text=True, env=env, encoding="utf-8")
 
 
 def in_git_work_tree(cwd) -> bool | None:
@@ -1034,7 +1036,7 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
             argv = [SANDBOX_EXEC, "-f", str(profile)] + argv
         limit = _turn_timeout()
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=str(cwd), text=True, start_new_session=True, **extra)
+                                cwd=str(cwd), text=True, encoding="utf-8", start_new_session=True, **extra)
         sink = _LIVE_SINK  # spec 027: the run path installs it; None outside a dispatch run
         # kills the group at the deadline (rc 124, TIMEOUT_MARK) and on cancellation (KeyboardInterrupt included)
         rc, stdout, stderr = _stream_run(proc, prompt, limit, (lambda ln: sink.line("claude", ln)) if sink else None,
@@ -1431,7 +1433,7 @@ def _run_gates(spec: dict, report_path: Path | None = None) -> tuple[list, str |
                     run_argv, env = [SANDBOX_EXEC, "-f", str(profile)] + list(argv), {**os.environ, "TMPDIR": tmp}
                 res = subprocess.run(run_argv, cwd=str(wd), shell=False, env=env,
                                      stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                                     timeout=g["timeout_s"])
+                                     timeout=g["timeout_s"], encoding="utf-8")
                 tail = ((res.stdout or "") + (res.stderr or "")).encode()[-2048:].decode("utf-8", "ignore")
                 row.update(rc=res.returncode, excerpt=screen_text(tail, 2048))
                 row["last_line"] = _last_line(row["excerpt"])
@@ -2165,7 +2167,7 @@ def _process_start(pid: int) -> str | None:
     """`ps` start time of a process: tells a recorded group leader from an unrelated process that took its pid."""
     try:
         out = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
-                             timeout=5).stdout.strip()
+                             timeout=5, encoding="utf-8").stdout.strip()
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return out or None
@@ -3757,6 +3759,7 @@ def _take_broker_lock(root: Path) -> tuple[int | None, str]:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("not a regular file")
         try:
+            import fcntl
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raw = os.pread(fd, 32, 0).decode("ascii", "replace").strip()

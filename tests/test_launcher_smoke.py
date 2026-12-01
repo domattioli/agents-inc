@@ -17,7 +17,7 @@ def _run(args, home, cwd, stdin="", path_prefix=None):
     env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     env["HOME"] = str(home)
     if path_prefix: env["PATH"] = str(path_prefix) + os.pathsep + env.get("PATH", "")
-    return subprocess.run(args, cwd=cwd, env=env, input=stdin, text=True, capture_output=True, timeout=120)
+    return subprocess.run(args, cwd=cwd, env=env, input=stdin, text=True, capture_output=True, timeout=120, encoding="utf-8")
 
 
 class LauncherSmokeTest(unittest.TestCase):
@@ -41,7 +41,7 @@ class LauncherSmokeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             home = Path(raw)
             stub_bin = home / "stub-bin"; stub_bin.mkdir()
-            (stub_bin / "claude").write_text("#!/bin/sh\nexit 0\n"); (stub_bin / "claude").chmod(0o755)  # doctor needs a claude CLI; CI has none
+            (stub_bin / "claude").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8"); (stub_bin / "claude").chmod(0o755)  # doctor needs a claude CLI; CI has none
             result = _run([str(LAUNCHER), "install", "--source", str(REPO), "--without-codex"], home, cwd=raw)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertTrue((home / ".config/agents-inc/install.json").is_file())

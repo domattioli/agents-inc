@@ -34,7 +34,7 @@ class ContextCap(unittest.TestCase):
         self.assertLess(core, cap)
 
     def test_stress_core_list_matches_the_mod(self):
-        src = (ROOT / "mods/agents-inc/hooks/native/loop.ts").read_text()
+        src = (ROOT / "mods/agents-inc/hooks/native/loop.ts").read_text(encoding="utf-8")
         names = re.search(r"GUEST_TOOLS: readonly string\[\] = \[([^\]]*)\]", src).group(1)
         self.assertEqual(tuple(re.findall(r"'(\w+)'", names)), native_stress.GUEST_CORE)
 

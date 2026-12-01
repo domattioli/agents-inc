@@ -14,7 +14,7 @@ from agents_inc.install.runtime import MODEL_ALIASES, build_codex_argv, resolve_
 
 class RuntimeTest(unittest.TestCase):
     def test_aliases_and_isolated_argv(self):
-        tiers = json.loads((Path(__file__).parents[1] / "agents_inc/routing.json").read_text())["tiers"]
+        tiers = json.loads((Path(__file__).parents[1] / "agents_inc/routing.json").read_text(encoding="utf-8"))["tiers"]
         persona_tier = {"astra": "executive", "sol": "orchestrator", "terra": "workhorse", "luna": "grunt"}
         self.assertEqual(MODEL_ALIASES, {alias: tiers[tier]["codex"] for alias, tier in persona_tier.items()})
         argv = build_codex_argv(Path("/opt/Codex CLI/codex"), "astra", "medium", Path("/work here"), {"gpt-6.2-astra": ["medium"]})
@@ -32,7 +32,7 @@ class RuntimeTest(unittest.TestCase):
             cwd.mkdir()
             denied.mkdir()
             snap = denied / "snapshot.json"
-            snap.write_text("{}")
+            snap.write_text("{}", encoding="utf-8")
             prof = permission_profile(cwd, False, home=Path(raw) / "h", extra_deny=(denied,), extra_read=(snap,))
         self.assertEqual(prof[f'"{os.path.realpath(denied)}"'], "none")
         self.assertEqual(prof[f'"{os.path.realpath(snap)}"'], "read")
@@ -40,14 +40,14 @@ class RuntimeTest(unittest.TestCase):
     def test_resolution_needs_absolute_executable(self):
         with tempfile.TemporaryDirectory() as raw:
             exe = Path(raw) / "bin" / "codex"
-            exe.parent.mkdir(); exe.write_text("#!/bin/sh\n")
+            exe.parent.mkdir(); exe.write_text("#!/bin/sh\n", encoding="utf-8")
             exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
             self.assertEqual(resolve_executable("codex", str(exe.parent)), exe.resolve())
         with self.assertRaises(FileNotFoundError):
             resolve_executable("codex", "")
 
     def _fake(self, path):
-        path.parent.mkdir(parents=True, exist_ok=True); path.write_text("#!/bin/sh\n"); path.chmod(0o755)
+        path.parent.mkdir(parents=True, exist_ok=True); path.write_text("#!/bin/sh\n", encoding="utf-8"); path.chmod(0o755)
         return path
 
     def test_resolution_skips_temp_dir_and_shim_entries(self):
@@ -69,7 +69,7 @@ class RuntimeTest(unittest.TestCase):
             build_codex_argv(Path("/x/codex"), "luna", "ultra", Path("/tmp"), {"gpt-5.6-luna": ["low"]})
 
     def test_bundled_catalog_declares_supported_efforts_for_every_alias(self):
-        models = json.loads((Path(__file__).parents[1] / "agents_inc/models.json").read_text())["models"]
+        models = json.loads((Path(__file__).parents[1] / "agents_inc/models.json").read_text(encoding="utf-8"))["models"]
         for slug in MODEL_ALIASES.values():
             self.assertIn("supported_efforts", models[slug])
             self.assertIn("medium", models[slug]["supported_efforts"])
@@ -79,7 +79,7 @@ class RuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             # Create fake codex executable
             fake_codex = Path(raw) / "codex"
-            fake_codex.write_text("#!/bin/sh\necho 'ERROR: You have hit your usage limit. Upgrade or try again at 11:26 PM.' >&2\nexit 0\n")
+            fake_codex.write_text("#!/bin/sh\necho 'ERROR: You have hit your usage limit. Upgrade or try again at 11:26 PM.' >&2\nexit 0\n", encoding="utf-8")
             fake_codex.chmod(fake_codex.stat().st_mode | stat.S_IXUSR)
 
             # Create receipt
@@ -95,12 +95,12 @@ class RuntimeTest(unittest.TestCase):
                 stderr_capture = io.StringIO()
 
                 with contextlib.redirect_stdout(stdout_capture), contextlib.redirect_stderr(stderr_capture):
-                    with tempfile.NamedTemporaryFile(mode='w', delete=False) as tf:
+                    with tempfile.NamedTemporaryFile(mode='w', delete=False, encoding="utf-8") as tf:
                         tf.write("test")
                         tf.flush()
                         stdin_path = tf.name
                     try:
-                        with open(stdin_path) as stdin_file:
+                        with open(stdin_path, encoding="utf-8") as stdin_file:
                             ret = run_codex("astra", "medium", Path("/tmp"), stdin_file, receipt, {"gpt-6.2-astra": ["medium"]})
                     finally:
                         os.unlink(stdin_path)
@@ -118,7 +118,7 @@ class RuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             # Create fake codex executable that prints nothing
             fake_codex = Path(raw) / "codex"
-            fake_codex.write_text("#!/bin/sh\nexit 0\n")
+            fake_codex.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             fake_codex.chmod(fake_codex.stat().st_mode | stat.S_IXUSR)
 
             # Create receipt
@@ -134,12 +134,12 @@ class RuntimeTest(unittest.TestCase):
                 stderr_capture = io.StringIO()
 
                 with contextlib.redirect_stdout(stdout_capture), contextlib.redirect_stderr(stderr_capture):
-                    with tempfile.NamedTemporaryFile(mode='w', delete=False) as tf:
+                    with tempfile.NamedTemporaryFile(mode='w', delete=False, encoding="utf-8") as tf:
                         tf.write("test")
                         tf.flush()
                         stdin_path = tf.name
                     try:
-                        with open(stdin_path) as stdin_file:
+                        with open(stdin_path, encoding="utf-8") as stdin_file:
                             ret = run_codex("astra", "medium", Path("/tmp"), stdin_file, receipt, {"gpt-6.2-astra": ["medium"]})
                     finally:
                         os.unlink(stdin_path)
@@ -154,7 +154,7 @@ class RuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             # Create fake codex executable that prints to stdout
             fake_codex = Path(raw) / "codex"
-            fake_codex.write_text("#!/bin/sh\necho 'REVIEW-OK'\nexit 0\n")
+            fake_codex.write_text("#!/bin/sh\necho 'REVIEW-OK'\nexit 0\n", encoding="utf-8")
             fake_codex.chmod(fake_codex.stat().st_mode | stat.S_IXUSR)
 
             # Create receipt
@@ -168,12 +168,12 @@ class RuntimeTest(unittest.TestCase):
             stderr_capture = io.StringIO()
 
             with contextlib.redirect_stdout(stdout_capture), contextlib.redirect_stderr(stderr_capture):
-                with tempfile.NamedTemporaryFile(mode='w', delete=False) as tf:
+                with tempfile.NamedTemporaryFile(mode='w', delete=False, encoding="utf-8") as tf:
                     tf.write("test")
                     tf.flush()
                     stdin_path = tf.name
                 try:
-                    with open(stdin_path) as stdin_file:
+                    with open(stdin_path, encoding="utf-8") as stdin_file:
                         ret = run_codex("astra", "medium", Path("/tmp"), stdin_file, receipt, {"gpt-6.2-astra": ["medium"]})
                 finally:
                     os.unlink(stdin_path)
@@ -187,7 +187,7 @@ class RuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             # Create fake codex executable that exits with 3
             fake_codex = Path(raw) / "codex"
-            fake_codex.write_text("#!/bin/sh\necho 'x'\nexit 3\n")
+            fake_codex.write_text("#!/bin/sh\necho 'x'\nexit 3\n", encoding="utf-8")
             fake_codex.chmod(fake_codex.stat().st_mode | stat.S_IXUSR)
 
             # Create receipt
@@ -201,12 +201,12 @@ class RuntimeTest(unittest.TestCase):
             stderr_capture = io.StringIO()
 
             with contextlib.redirect_stdout(stdout_capture), contextlib.redirect_stderr(stderr_capture):
-                with tempfile.NamedTemporaryFile(mode='w', delete=False) as tf:
+                with tempfile.NamedTemporaryFile(mode='w', delete=False, encoding="utf-8") as tf:
                     tf.write("test")
                     tf.flush()
                     stdin_path = tf.name
                 try:
-                    with open(stdin_path) as stdin_file:
+                    with open(stdin_path, encoding="utf-8") as stdin_file:
                         ret = run_codex("astra", "medium", Path("/tmp"), stdin_file, receipt, {"gpt-6.2-astra": ["medium"]})
                 finally:
                     os.unlink(stdin_path)
@@ -220,7 +220,7 @@ class RuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             # Create fake codex executable that mentions "429" and "rate limit" in non-ERROR output
             fake_codex = Path(raw) / "codex"
-            fake_codex.write_text("#!/bin/sh\necho 'user: please review this rate limit code; status 429' >&2\necho 'tokens used 14,290' >&2\necho 'REVIEW-OK'\nexit 0\n")
+            fake_codex.write_text("#!/bin/sh\necho 'user: please review this rate limit code; status 429' >&2\necho 'tokens used 14,290' >&2\necho 'REVIEW-OK'\nexit 0\n", encoding="utf-8")
             fake_codex.chmod(fake_codex.stat().st_mode | stat.S_IXUSR)
 
             # Create receipt
@@ -236,12 +236,12 @@ class RuntimeTest(unittest.TestCase):
                 stderr_capture = io.StringIO()
 
                 with contextlib.redirect_stdout(stdout_capture), contextlib.redirect_stderr(stderr_capture):
-                    with tempfile.NamedTemporaryFile(mode='w', delete=False) as tf:
+                    with tempfile.NamedTemporaryFile(mode='w', delete=False, encoding="utf-8") as tf:
                         tf.write("test")
                         tf.flush()
                         stdin_path = tf.name
                     try:
-                        with open(stdin_path) as stdin_file:
+                        with open(stdin_path, encoding="utf-8") as stdin_file:
                             ret = run_codex("astra", "medium", Path("/tmp"), stdin_file, receipt, {"gpt-6.2-astra": ["medium"]})
                     finally:
                         os.unlink(stdin_path)
@@ -285,15 +285,15 @@ class EmptyReplyReasonTest(unittest.TestCase):
             raw = Path(raw)
             fake = raw / "codex"
             event = json.dumps({"type": "thread.started", "thread_id": tid}) if tid else "{}"
-            fake.write_text(f"#!/bin/sh\necho '{event}'\nexit 0\n")
+            fake.write_text(f"#!/bin/sh\necho '{event}'\nexit 0\n", encoding="utf-8")
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
             rollout = raw / "rollout.jsonl"
-            rollout.write_text("".join(json.dumps(l) + "\n" for l in rollout_lines))
+            rollout.write_text("".join(json.dumps(l) + "\n" for l in rollout_lines), encoding="utf-8")
             receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
             err = io.StringIO()
-            prompt = raw / "p"; prompt.write_text("x")
+            prompt = raw / "p"; prompt.write_text("x", encoding="utf-8")
             with mock.patch.object(runtime, "thread_rollout", return_value=rollout), \
-                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), open(prompt) as stdin:
+                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), open(prompt, encoding="utf-8") as stdin:
                 rc = run_codex("luna", "medium", raw, stdin, receipt, {"gpt-6-luna": ["medium"]}, tools=True, thread_out={})
             return rc, err.getvalue()
 
@@ -307,11 +307,11 @@ class EmptyReplyReasonTest(unittest.TestCase):
         from agents_inc.install import runtime
         with tempfile.TemporaryDirectory() as raw:
             raw = Path(raw)
-            fake = raw / "codex"; fake.write_text(script); fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+            fake = raw / "codex"; fake.write_text(script, encoding="utf-8"); fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
             receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
             err, prompt = io.StringIO(), raw / "p"
-            prompt.write_text("edit the file")
-            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), open(prompt) as stdin:
+            prompt.write_text("edit the file", encoding="utf-8")
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), open(prompt, encoding="utf-8") as stdin:
                 rc = run_codex("luna", "medium", raw, stdin, receipt, {"gpt-6-luna": ["medium"]}, tools=True)
             return rc, err.getvalue()
 
@@ -330,12 +330,12 @@ class EmptyReplyReasonTest(unittest.TestCase):
         from agents_inc.install import runtime
         with tempfile.TemporaryDirectory() as raw:
             raw = Path(raw); seen = raw / "seen"
-            fake = raw / "codex"; fake.write_text(f"#!/bin/sh\ncat > {seen}\necho ok\n")
+            fake = raw / "codex"; fake.write_text(f"#!/bin/sh\ncat > {seen}\necho ok\n", encoding="utf-8")
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
             receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
             with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
                 run_codex("luna", "medium", raw, io.StringIO("do it"), receipt, {"gpt-6-luna": ["medium"]}, tools=True)
-            text = seen.read_text()
+            text = seen.read_text(encoding="utf-8")
         self.assertTrue(text.startswith(runtime.NO_ASK_PREAMBLE)); self.assertTrue(text.endswith("do it"))
         self.assertIn("host tool permission flow", text)
         self.assertIn("respect denials", text)
@@ -347,9 +347,9 @@ class EmptyReplyReasonTest(unittest.TestCase):
             raw = Path(raw)
             fake = raw / "codex"
             lines = "".join(f"echo '{json.dumps(e)}'\n" for e in events)
-            fake.write_text(f"#!/bin/sh\ncat >/dev/null\n{lines}exit 0\n")
+            fake.write_text(f"#!/bin/sh\ncat >/dev/null\n{lines}exit 0\n", encoding="utf-8")
             fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
-            catalog = raw / "catalog.json"; catalog.write_text("{}")
+            catalog = raw / "catalog.json"; catalog.write_text("{}", encoding="utf-8")
             receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3"), codex_path=fake)
             err = io.StringIO()
             with mock.patch.object(runtime, "require_host_tools_catalog", return_value=catalog), \

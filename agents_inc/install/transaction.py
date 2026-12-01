@@ -51,7 +51,7 @@ class TransactionJournal:
     @classmethod
     def recover(cls, path: Path):
         if not path.exists(): return
-        try: data = json.loads(path.read_text())
+        try: data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc: raise RuntimeError("WB_RELEASE_UNTRUSTED: invalid lifecycle journal") from exc
         if data.get("committed"): path.unlink(missing_ok=True); return
         for op in reversed(data.get("operations", [])):

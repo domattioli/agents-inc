@@ -35,7 +35,7 @@ class RecoverTranscriptTest(unittest.TestCase):
 
     def write(self, rows, extra_lines=()):
         path = self.dir / "t.jsonl"
-        with path.open("w") as fh:
+        with path.open("w", encoding="utf-8") as fh:
             for row in rows:
                 fh.write(json.dumps(row) + "\n")
             for line in extra_lines:
@@ -43,7 +43,7 @@ class RecoverTranscriptTest(unittest.TestCase):
         return path
 
     def run_script(self, *args):
-        return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True, timeout=60)
+        return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True, timeout=60, encoding="utf-8")
 
     def test_summary_lists_written_files_last_text_and_error(self):
         path = self.write([

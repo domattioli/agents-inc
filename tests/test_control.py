@@ -307,7 +307,7 @@ class TestControlErrorHandling(unittest.TestCase):
         from agents_inc.control import ControlError
 
         # Corrupt the database file by truncating it
-        with open(self.control.db_path, "w") as f:
+        with open(self.control.db_path, "w", encoding="utf-8") as f:
             f.write("invalid sqlite content")
 
         decision = Decision(

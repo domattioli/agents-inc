@@ -39,11 +39,11 @@ class LiveMcpTest(unittest.TestCase):
             root = Path(tmp).resolve()
             cwd = root / "repo"
             cwd.mkdir()
-            (cwd / "README.md").write_text(README_MARK + "\n")
+            (cwd / "README.md").write_text(README_MARK + "\n", encoding="utf-8")
             for cmd in (["git", "init", "-q"], ["git", "add", "README.md"],
                         ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]):
                 subprocess.run(cmd, cwd=cwd, check=True, capture_output=True)
-            slots = json.loads(EXAMPLE.read_text())
+            slots = json.loads(EXAMPLE.read_text(encoding="utf-8"))
             slots["TASK"] = ("Read-only probe. Read line 1 of README.md in the current directory, then reply with the "
                              "following four lines verbatim as plain text, not inside a code fence, with README_LINE "
                              "replaced by line 1 of README.md:\n" + REPORT)
@@ -65,9 +65,9 @@ class LiveMcpTest(unittest.TestCase):
                 (run_dir / "run.json").write_text(json.dumps({
                     "schema_version": 1, "run_id": "live-mcp", "model": "terra", "effort": "high", "cwd": str(cwd),
                     "chain": ["CoS", "terra"], "worker_models": ["haiku"], "permission_mode": "bypassPermissions",
-                    "fan_out": {"width": 1, "total": 1, "depth": 1}}))
+                    "fan_out": {"width": 1, "total": 1, "depth": 1}}), encoding="utf-8")
                 out, err = io.StringIO(), io.StringIO()
-                with tempfile.TemporaryFile("w+") as stdin:
+                with tempfile.TemporaryFile("w+", encoding="utf-8") as stdin:
                     stdin.write(make_prompt(run_dir))
                     stdin.seek(0)
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -77,13 +77,13 @@ class LiveMcpTest(unittest.TestCase):
                 print(f"\nATTEMPT {attempt} LEAD rc:", rc, "\nLEAD OUTPUT TAIL:", text[-2500:], file=sys.stderr)
                 if rc == 75 or (rc != 0 and QUOTA_RE.search(text)):
                     self.skipTest("quota exhausted (evidence): " + text[-300:])
-                spec = json.loads((run_dir / "run.json").read_text())
-                log = (run_dir / "mcp.log").read_text() if (run_dir / "mcp.log").is_file() else ""
+                spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+                log = (run_dir / "mcp.log").read_text(encoding="utf-8") if (run_dir / "mcp.log").is_file() else ""
                 print("MCP LOG:\n" + log, file=sys.stderr)
                 print("run.json counters:", spec.get("workers_spawned"), spec.get("request_counts"), file=sys.stderr)
                 results = sorted(run_dir.glob("mcp-*.result.json"))
                 noncompliant = (len(results) == 1 and
-                                json.loads(results[0].read_text()).get("reason") == "report-noncompliant")
+                                json.loads(results[0].read_text(encoding="utf-8")).get("reason") == "report-noncompliant")
                 never_loaded = not results and "mcp: agents_inc/dispatch" not in text  # Codex-side startup flake
                 if (noncompliant or never_loaded) and attempt == 1:
                     continue
@@ -93,11 +93,11 @@ class LiveMcpTest(unittest.TestCase):
             self.assertRegex(log, r"env-keys: [^\n]*\bCODEX_HOME\b")  # reached the MCP server via the env table
             results = sorted(run_dir.glob("mcp-*.result.json"))
             self.assertEqual(len(results), 1, f"attempt {attempt}: no result file; log:\n" + log)
-            result = json.loads(results[0].read_text())
+            result = json.loads(results[0].read_text(encoding="utf-8"))
             print("RESULT:", json.dumps(result, indent=1), file=sys.stderr)
             self.assertEqual(result["status"], "green", f"attempt {attempt}: {result}")
             self.assertEqual(spec["workers_spawned"], 1)
-            self.assertIn("README_PROBE: " + README_MARK, Path(result["report_path"]).read_text())
+            self.assertIn("README_PROBE: " + README_MARK, Path(result["report_path"]).read_text(encoding="utf-8"))
             self.assertIn("tool=dispatch ok", log)
 
 
@@ -119,7 +119,7 @@ class LiveResumeTest(unittest.TestCase):
             root = Path(tmp).resolve()
             cwd = root / "repo"
             cwd.mkdir()
-            (cwd / "README.md").write_text("resume probe\n")
+            (cwd / "README.md").write_text("resume probe\n", encoding="utf-8")
             for cmd in (["git", "init", "-q"], ["git", "add", "README.md"],
                         ["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"]):
                 subprocess.run(cmd, cwd=cwd, check=True, capture_output=True)
@@ -128,8 +128,8 @@ class LiveResumeTest(unittest.TestCase):
             (run_dir / "run.json").write_text(json.dumps({
                 "schema_version": 1, "run_id": "live-resume", "model": "terra", "effort": "high", "cwd": str(cwd),
                 "chain": ["CoS", "terra"], "worker_models": ["luna"], "permission_mode": "default",
-                "fan_out": {"width": 1, "total": 1, "depth": 1}}))
-            slots = json.loads(EXAMPLE.read_text())
+                "fan_out": {"width": 1, "total": 1, "depth": 1}}), encoding="utf-8")
+            slots = json.loads(EXAMPLE.read_text(encoding="utf-8"))
             slots["TASK"] = (f"Remember this code word for a later question: {CODE_WORD}. Do not repeat it now. "
                              "Reply with these lines verbatim as plain text:\n" + REPORT.replace(
                                  "README_PROBE: README_LINE\n", ""))
@@ -152,7 +152,7 @@ class LiveResumeTest(unittest.TestCase):
                 self.skipTest("quota exhausted (evidence): " + json.dumps(res)[-300:])
             self.assertEqual((res.get("request_id"), res.get("turn"), res.get("resumed_from")), (f"{rid}-r1", 1, rid), res)
             self.assertIn(CODE_WORD, res["report"])
-            spec = json.loads((run_dir / "run.json").read_text())
+            spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
             self.assertEqual((spec["workers_spawned"], spec["resumes"]), (1, 1))
 
 

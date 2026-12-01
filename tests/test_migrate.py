@@ -121,7 +121,7 @@ class TestMigration(unittest.TestCase):
         if dry_run:
             cmd.append("--dry-run")
 
-        result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(Path(__file__).parent.parent))
+        result = subprocess.run(cmd, capture_output=True, text=True, cwd=str(Path(__file__).parent.parent), encoding="utf-8")
         if result.returncode != 0:
             raise RuntimeError(f"Migration failed:\nstdout: {result.stdout}\nstderr: {result.stderr}")
 
@@ -354,7 +354,7 @@ class TestMigrationDynamics(unittest.TestCase):
         db_path = self.temp_path / "missing-source.db"
         result = subprocess.run(
             [sys.executable, str(script), "/nonexistent/workspace", "--db", str(db_path)],
-            capture_output=True, text=True, cwd=str(Path(__file__).parent.parent)
+            capture_output=True, text=True, cwd=str(Path(__file__).parent.parent), encoding="utf-8"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         with sqlite3.connect(db_path) as conn:

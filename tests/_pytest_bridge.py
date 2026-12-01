@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def _pytest(*args: str) -> subprocess.CompletedProcess:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     return subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args],
-                          cwd=ROOT, capture_output=True, text=True, env=env)
+                          cwd=ROOT, capture_output=True, text=True, env=env, encoding="utf-8")
 
 
 def _collect(path: Path) -> list[str]:

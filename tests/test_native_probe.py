@@ -34,7 +34,7 @@ class Probe(unittest.TestCase):
         self.home = Path(self.tmp.name)
         self.paths = InstallPaths.for_home(self.home)
         store = native_http.key_store(self.home); store.parent.mkdir(parents=True, exist_ok=True)
-        store.write_text(f"GEMINI_API_KEY={FAKE}\n"); store.chmod(0o600)
+        store.write_text(f"GEMINI_API_KEY={FAKE}\n", encoding="utf-8"); store.chmod(0o600)
 
     def probe(self, srv):
         return native_probe.probe_one(self.paths, "gemini-flash", env={"AGENTS_INC_NATIVE_GEMINI_URL": srv.url})
@@ -47,7 +47,7 @@ class Probe(unittest.TestCase):
         f = self.paths.state / native.PROBE_FILE
         self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
         self.assertEqual(native.probe_state(self.paths, "gemini-flash")[0], "pass")
-        self.assertNotIn(FAKE, f.read_text())
+        self.assertNotIn(FAKE, f.read_text(encoding="utf-8"))
 
     def test_fail_when_the_reply_names_no_tool(self):
         with FakeProvider([Reply(200, gemini('{"say": "I cannot read files", "tools": []}'))]) as srv:
@@ -81,7 +81,7 @@ class Probe(unittest.TestCase):
             first = self.probe(srv)
         with FakeProvider([Reply(503, {"error": {"message": "busy"}})]) as srv:
             self.probe(srv)
-        stored = json.loads((self.paths.state / native.PROBE_FILE).read_text())["gemini-flash"]
+        stored = json.loads((self.paths.state / native.PROBE_FILE).read_text(encoding="utf-8"))["gemini-flash"]
         self.assertEqual(stored["result"], "pass")
         self.assertEqual(stored["at_epoch"], first["at_epoch"])
         self.assertEqual(stored["last_attempt"]["result"], "unavailable")

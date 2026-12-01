@@ -156,7 +156,7 @@ class BuildTests(unittest.TestCase):
             (source / "docs/governance").mkdir(parents=True)
             shutil.copy2(ROOT / "docs/governance/SCHEMA-3NF.md", source / "docs/governance/SCHEMA-3NF.md")
             env = {**os.environ, "HOME": tmp, "XDG_CACHE_HOME": str(Path(tmp) / "cache")}
-            result = subprocess.run(command, cwd=source, capture_output=True, text=True, env=env, timeout=300)
+            result = subprocess.run(command, cwd=source, capture_output=True, text=True, env=env, timeout=300, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout[-2000:] + result.stderr[-2000:])
         wheels = list(dist.glob(f"agents_inc-{agents_inc.__version__}-*.whl"))
         self.assertEqual(len(wheels), 1, result.stdout[-2000:] + result.stderr[-2000:])

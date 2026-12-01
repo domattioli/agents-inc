@@ -93,12 +93,12 @@ class GoldenTest(FakeCliMixin, CliBase):
     def _check(self, model: str, name: str, has_usage: bool):
         rc, out, _, run = self._dispatch(model)
         self.assertEqual(rc, 0, out)
-        self.assertEqual((run / "stdout.md").read_text(), (GOLDEN / f"{name}.stdout.md").read_text())
+        self.assertEqual((run / "stdout.md").read_text(encoding="utf-8"), (GOLDEN / f"{name}.stdout.md").read_text(encoding="utf-8"))
         if has_usage:
-            self.assertEqual((run / "usage.json").read_text(), (GOLDEN / f"{name}.usage.json").read_text())
+            self.assertEqual((run / "usage.json").read_text(encoding="utf-8"), (GOLDEN / f"{name}.usage.json").read_text(encoding="utf-8"))
         else:
             self.assertFalse((run / "usage.json").exists())
-        self.assertEqual(self._verdict(out, run) + "\n", (GOLDEN / f"{name}.verdict.txt").read_text())
+        self.assertEqual(self._verdict(out, run) + "\n", (GOLDEN / f"{name}.verdict.txt").read_text(encoding="utf-8"))
         # the stripped tokens and lines were really in the output
         self.assertEqual(len(re.findall(r" gates=1/1", out)), 1, out)
         self.assertEqual(len(re.findall(r" claims=not-checked", out)), 1, out)

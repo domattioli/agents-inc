@@ -96,7 +96,7 @@ fi
 if [[ -n "$write_format" ]] && [[ "$write_format" == *"http_code"* ]]; then
     echo "$status"
 fi
-""")
+""", encoding="utf-8")
     curl_shim.chmod(0o755)
 
     # Set up environment
@@ -121,9 +121,9 @@ fi
     codex_dir.mkdir(exist_ok=True)
 
     # Create key files for each provider (scripts look for files, not env vars)
-    (codex_dir / "openrouter-key").write_text("sk-" + "x" * 30)
-    (codex_dir / "gemini-key").write_text("ai-" + "x" * 30)
-    (codex_dir / "mistral-key").write_text("mi-" + "x" * 30)
+    (codex_dir / "openrouter-key").write_text("sk-" + "x" * 30, encoding="utf-8")
+    (codex_dir / "gemini-key").write_text("ai-" + "x" * 30, encoding="utf-8")
+    (codex_dir / "mistral-key").write_text("mi-" + "x" * 30, encoding="utf-8")
 
     return tmp_path, shimdir
 
@@ -165,7 +165,7 @@ class TestWrapperPickDefaultIntegration:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         assert result.returncode != 3, f"oask.sh refused: {result.stderr}"
@@ -173,7 +173,7 @@ class TestWrapperPickDefaultIntegration:
         # curl shim recorded the outgoing request payload -> assert model matches
         payload_file = tmp_path / ".codex-bridge" / "last_curl_payload.json"
         assert payload_file.exists(), "curl shim did not record a request payload"
-        payload = json.loads(payload_file.read_text())
+        payload = json.loads(payload_file.read_text(encoding="utf-8"))
         assert payload["model"] == expected_model
 
     def test_oask_paid_model_refused_exit_3(self, wrapper_env, repo_root, monkeypatch):
@@ -190,7 +190,7 @@ class TestWrapperPickDefaultIntegration:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Must exit 3
@@ -217,7 +217,7 @@ class TestWrapperHealthReporting:
 
         # Create 429 response body
         body_file = tmp_path / "body_429.json"
-        body_file.write_text('{"error":{"message":"Rate limit exceeded. Please retry in 53.02s"}}')
+        body_file.write_text('{"error":{"message":"Rate limit exceeded. Please retry in 53.02s"}}', encoding="utf-8")
 
         monkeypatch.setenv("SHIM_STATUS", "429")
         monkeypatch.setenv("SHIM_BODY_FILE", str(body_file))
@@ -230,7 +230,7 @@ class TestWrapperHealthReporting:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should error
@@ -250,7 +250,7 @@ class TestWrapperHealthReporting:
 
         # Create 429 response
         body_file = tmp_path / "body_429.json"
-        body_file.write_text('{"error":{"message":"Rate limit exceeded"}}')
+        body_file.write_text('{"error":{"message":"Rate limit exceeded"}}', encoding="utf-8")
 
         monkeypatch.setenv("SHIM_STATUS", "429")
         monkeypatch.setenv("SHIM_BODY_FILE", str(body_file))
@@ -262,7 +262,7 @@ class TestWrapperHealthReporting:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should error
@@ -291,7 +291,7 @@ class TestWrapperHealthReporting:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should fail due to proxy
@@ -323,7 +323,7 @@ class TestWrapperHealthReporting:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         assert result.returncode == 0, f"oask failed: {result.stderr}"
@@ -352,7 +352,7 @@ class TestWrapperExecution:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should succeed
@@ -389,7 +389,7 @@ class TestWrapperExecution:
             }
         }
         body_file = tmp_path / "gemini_response.json"
-        body_file.write_text(json.dumps(gemini_response))
+        body_file.write_text(json.dumps(gemini_response), encoding="utf-8")
         monkeypatch.setenv("SHIM_BODY_FILE", str(body_file))
 
         gask_script = repo_root / "skills" / "codex-bridge" / "scripts" / "gask.sh"
@@ -399,7 +399,7 @@ class TestWrapperExecution:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should succeed
@@ -419,7 +419,7 @@ class TestWrapperExecution:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should fail due to connection failure (proxy)

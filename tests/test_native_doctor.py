@@ -36,7 +36,7 @@ class VersionParse(unittest.TestCase):
         self.assertIn(f"installed mod 0.2.0, package {__version__}", w)
 
     def test_shipped_manifest_carries_the_package_version(self):
-        manifest = json.loads((ROOT / "mods/agents-inc/.claude-plugin/plugin.json").read_text())
+        manifest = json.loads((ROOT / "mods/agents-inc/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["version"], __version__)
 
 
@@ -63,7 +63,7 @@ class DoctorCli(unittest.TestCase):
                  PATH=str(cls.bin) + os.pathsep + "/usr/bin:/bin", AGENTS_INC_NO_UPDATE_CHECK="1", **env)
         e.pop("AGENTS_INC_MODEL_MAP", None)
         return subprocess.run([sys.executable, "-m", "agents_inc.install.cli", *argv], cwd=cls.home, env=e,
-                              capture_output=True, text=True, timeout=120)
+                              capture_output=True, text=True, timeout=120, encoding="utf-8")
 
     def test_one_offer_line_per_guest_model_and_version_warning(self):
         out = self.cli("doctor", FAKE_CLAUDE_PLUGIN_LIST=plugin_list("0.2.0")).stdout
@@ -78,7 +78,7 @@ class DoctorCli(unittest.TestCase):
 
     def test_doctor_probe_against_a_fake_server(self):
         keyfile = self.home / ".codex-bridge" / "gemini-key"
-        keyfile.parent.mkdir(exist_ok=True); keyfile.write_text(FAKE_KEY)
+        keyfile.parent.mkdir(exist_ok=True); keyfile.write_text(FAKE_KEY, encoding="utf-8")
         self.addCleanup(keyfile.unlink)
         reply = {"candidates": [{"content": {"parts": [{"text": '{"say": "reading", "tools": [{"name": "Read", "input": {"file_path": "probe.txt"}}]}'}]}}]}
         with FakeProvider([Reply(200, reply)]) as srv:

@@ -397,6 +397,7 @@ class TestInputBudget(unittest.TestCase):
         self.assertGreater(est, 3072)
 
 
+@unittest.skipIf(os.name == "nt", "lock tests require POSIX flock")
 class TestLockBusy(unittest.TestCase):
     """Test lock acquisition (item 14)."""
 
@@ -648,11 +649,11 @@ class TestPipelineLocalOnly(unittest.TestCase):
         from agents_inc.adapters.base import WorkerResult
         self.WorkerResult = WorkerResult
         self.FIX = Path(__file__).resolve().parent.parent / "fixtures"
-        self.exp = json.loads((self.FIX / "sample-b" / "expected.json").read_text())
+        self.exp = json.loads((self.FIX / "sample-b" / "expected.json").read_text(encoding="utf-8"))
         self.ws = Path(tempfile.mkdtemp())
         ws_dir = self.ws / ".workerbees"
         ws_dir.mkdir(parents=True, exist_ok=True)
-        (ws_dir / "authorization.json").write_text(json.dumps({"local_only": True}))
+        (ws_dir / "authorization.json").write_text(json.dumps({"local_only": True}), encoding="utf-8")
 
     def tearDown(self):
         shutil.rmtree(self.ws, ignore_errors=True)
@@ -724,7 +725,7 @@ class TestDoctorNoProbe(unittest.TestCase):
                     "at": "2026-09-22T00:00:00Z",
                     "epoch": _time_module.time()  # fresh cache: no live CLI probe
                 }
-                (ws_dir / "doctor.json").write_text(json.dumps(doctor_json))
+                (ws_dir / "doctor.json").write_text(json.dumps(doctor_json), encoding="utf-8")
 
                 from agents_inc import doctor
                 available = doctor.available(workspace)

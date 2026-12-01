@@ -298,10 +298,10 @@ class ExitCodeTest(DispatchBase):
                 self.assertEqual(self._code(fake), code)
 
     def test_refused_is_3(self):
-        data = json.loads(self.slots().read_text())
+        data = json.loads(self.slots().read_text(encoding="utf-8"))
         data.pop("OUT_OF_SCOPE")
         path = self.root / "bad.json"
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         self.assertEqual(self._code(launch_result(GOOD_REPORT), slots=path), 3)
 
 

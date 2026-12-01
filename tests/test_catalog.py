@@ -45,9 +45,9 @@ class CatalogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             self.assertIsNone(catalog.load(Path(raw) / "none.json"))
             bad = Path(raw) / "bad.json"
-            bad.write_text("{not json")
+            bad.write_text("{not json", encoding="utf-8")
             self.assertIsNone(catalog.load(bad))
-            bad.write_text('{"models": 3}')
+            bad.write_text('{"models": 3}', encoding="utf-8")
             self.assertIsNone(catalog.load(bad))
 
     def test_cache_path_honors_codex_home_and_home(self):
@@ -56,7 +56,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_load_reads_codex_home_cache(self):
         with tempfile.TemporaryDirectory() as raw:
-            (Path(raw) / "models_cache.json").write_text(FIXTURE.read_text())
+            (Path(raw) / "models_cache.json").write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
             models = catalog.load(catalog.cache_path({"CODEX_HOME": raw}))
             self.assertEqual(catalog.newest("sol", models), "gpt-6.1-sol")
 
@@ -72,7 +72,7 @@ class CatalogTrustTest(unittest.TestCase):
         import json
         d = tempfile.mkdtemp()
         p = Path(d) / "models_cache.json"
-        p.write_text(json.dumps(body))
+        p.write_text(json.dumps(body), encoding="utf-8")
         return p
 
     def test_client_version(self):

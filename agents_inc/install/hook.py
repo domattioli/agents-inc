@@ -587,7 +587,7 @@ def task_key(payload: dict) -> str:
 def _inflight(paths: InstallPaths, key: str): return paths.state / "inflight" / f"{key}.json"
 
 def _read_entry(path) -> dict | None:
-    try: entry = json.loads(path.read_text())
+    try: entry = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
     return entry if isinstance(entry, dict) else None
 

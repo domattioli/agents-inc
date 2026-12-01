@@ -6,9 +6,9 @@ FIX = Path(__file__).resolve().parent.parent / "fixtures"
 
 class FixtureTest(unittest.TestCase):
     def _check(self, name, src_file):
-        src = (FIX / name / src_file).read_text()
-        exp = json.loads((FIX / name / "expected.json").read_text())
-        faults = json.loads((FIX / name / "faults.json").read_text())
+        src = (FIX / name / src_file).read_text(encoding="utf-8")
+        exp = json.loads((FIX / name / "expected.json").read_text(encoding="utf-8"))
+        faults = json.loads((FIX / name / "faults.json").read_text(encoding="utf-8"))
         good = [dict(text="", **c) for c in exp["required_claims"]]
         bad = [dict(text="", **c) for c in faults["forged"]]
         self.assertTrue(passed(verify(src, name, good)), "expected claims must verify")
@@ -21,7 +21,7 @@ class FixtureTest(unittest.TestCase):
 
     def test_fixture_omissions_valid(self):
         for name in ["sample-b", "sample-a"]:
-            faults = json.loads((FIX / name / "faults.json").read_text())
+            faults = json.loads((FIX / name / "faults.json").read_text(encoding="utf-8"))
             omissions = faults.get("omissions", [])
             self.assertGreater(len(omissions), 0, f"{name} must have ≥1 omission")
             for om in omissions:

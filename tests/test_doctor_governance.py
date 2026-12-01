@@ -62,7 +62,7 @@ class DoctorGovernanceOffModeTest(unittest.TestCase):
         self.assertEqual(len(result["results"]), 2)
         cache_file = self.ws / ".workerbees" / "doctor.json"
         self.assertTrue(cache_file.exists())
-        cache = json.loads(cache_file.read_text())
+        cache = json.loads(cache_file.read_text(encoding="utf-8"))
         self.assertIn("results", cache)
 
 
@@ -170,7 +170,7 @@ class DoctorGovernanceEnforceDeniedTest(unittest.TestCase):
         )
 
         # Remove the supervisor->doctor delegates_to edge
-        gov_data = json.loads((temp_wb / "governance.json").read_text())
+        gov_data = json.loads((temp_wb / "governance.json").read_text(encoding="utf-8"))
         relationships = gov_data["relationships"]
         gov_data["relationships"] = [
             r for r in relationships
@@ -178,7 +178,7 @@ class DoctorGovernanceEnforceDeniedTest(unittest.TestCase):
                    r.get("target_agent_id") == "agent-doctor-01" and
                    r.get("relationship_type") == "delegates_to")
         ]
-        (temp_wb / "governance.json").write_text(json.dumps(gov_data))
+        (temp_wb / "governance.json").write_text(json.dumps(gov_data), encoding="utf-8")
 
         registry = Registry.load(str(temp_wb))
         gateway = Gateway(workspace=self.ws, registry=registry, mode="enforce")
@@ -386,7 +386,7 @@ class DoctorAvailablePipelineE2ETest(unittest.TestCase):
         self.ws = Path(tempfile.mkdtemp())
         # Create minimal source file
         self.src = self.ws / "test_source.md"
-        self.src.write_text("[p1] Claim here: evidence.\n\n[p2] Another claim: more evidence.")
+        self.src.write_text("[p1] Claim here: evidence.\n\n[p2] Another claim: more evidence.", encoding="utf-8")
 
 
     def test_pipeline_brief_enforce_mode_no_available_arg(self):

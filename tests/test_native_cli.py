@@ -37,7 +37,7 @@ class NativeCli(unittest.TestCase):
 
     def key(self):
         store = native_http.key_store(self.home); store.parent.mkdir(parents=True, exist_ok=True)
-        store.write_text(f"GEMINI_API_KEY={FAKE_KEY}\n"); store.chmod(0o600)
+        store.write_text(f"GEMINI_API_KEY={FAKE_KEY}\n", encoding="utf-8"); store.chmod(0o600)
 
     def probe(self, result="pass", age=0.0):
         native._write_json(self.paths.state / native.PROBE_FILE,
@@ -114,7 +114,7 @@ class NativeCli(unittest.TestCase):
         # #177: the refusal leaves one failed run record for the pane (red, with the reason and the allow command)
         recs = list(scratch.glob("agents-inc-runs/*-gemini-flash-*/run.json"))
         self.assertEqual(len(recs), 1)
-        rec = json.loads(recs[0].read_text())
+        rec = json.loads(recs[0].read_text(encoding="utf-8"))
         self.assertEqual((rec["outcome"], rec["model"]), ("red", "gemini-flash"))
         self.assertIn("needs-authorization", rec["reason"]); self.assertIn("native allow gemini", rec["reason"])
         code, out, _ = run(["native", "allow", "gemini", "--workspace", str(self.ws)])

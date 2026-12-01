@@ -90,7 +90,7 @@ class _CodexStub:
 
     def __call__(self, argv, **kw):
         self.calls.append((argv, kw))
-        Path(argv[argv.index("-o") + 1]).write_text(self.reply)
+        Path(argv[argv.index("-o") + 1]).write_text(self.reply, encoding="utf-8")
         events = json.dumps({"type": "thread.started", "thread_id": self.thread}) + "\n"
         return SimpleNamespace(stdout=events, stderr="", returncode=0)
 
@@ -152,7 +152,7 @@ class FakeCodexScriptTest(unittest.TestCase):
                 'else\n'
                 '  cat > /dev/null; printf "first turn\\n" > "$out"\n'
                 'fi\n'
-                f'echo \'{{"type":"thread.started","thread_id":"{THREAD}"}}\'\n')
+                f'echo \'{{"type":"thread.started","thread_id":"{THREAD}"}}\'\n', encoding="utf-8")
             exe.chmod(0o755)
             receipt = SimpleNamespace(codex_path=str(exe))
             paths = SimpleNamespace(receipt=root / "r.json", current=root)
@@ -167,7 +167,7 @@ class FakeCodexScriptTest(unittest.TestCase):
             self.assertEqual(second["stdout"], f"resumed {THREAD} with: and now?\n")
             self.assertEqual(second["session_id"], THREAD)
             self.assertEqual(second["argv"][-2:], ["resume", THREAD])
-            calls = log.read_text().splitlines()
+            calls = log.read_text(encoding="utf-8").splitlines()
             self.assertTrue(calls[1].startswith(f"exec resume {THREAD} "))
 
 
@@ -198,7 +198,7 @@ class DefaultParentTest(unittest.TestCase):
         repo.mkdir()
         _git(repo, "init", "-q")
         if ignore:
-            (repo / ".gitignore").write_text(".scratch/\n")
+            (repo / ".gitignore").write_text(".scratch/\n", encoding="utf-8")
         if scratch:
             (repo / ".scratch").mkdir()
         return repo
@@ -236,7 +236,7 @@ class HomeRepoTest(unittest.TestCase):
 
     def test_resolution_order(self):
         (self.root / "AGENTS.md").write_text("# x\n\nagents-inc home repo: ~/Projects/DomI\n"
-                                             "agents-inc home repo: /second\n")
+                                             "agents-inc home repo: /second\n", encoding="utf-8")
         self.assertEqual(dispatch.resolve_home_repo(None, self.root), str(self.root / "Projects/DomI"))
         with mock.patch.dict(os.environ, {"AGENTS_INC_HOME_REPO": "/from/env"}):
             self.assertEqual(dispatch.resolve_home_repo(None, self.root), "/from/env")
@@ -244,7 +244,7 @@ class HomeRepoTest(unittest.TestCase):
 
     def test_no_agents_md_or_no_line(self):
         self.assertIsNone(dispatch.resolve_home_repo(None, self.root))
-        (self.root / "AGENTS.md").write_text("no pointer here\n")
+        (self.root / "AGENTS.md").write_text("no pointer here\n", encoding="utf-8")
         self.assertIsNone(dispatch.resolve_home_repo(None, self.root))
 
 
@@ -262,7 +262,7 @@ class ResumeSearchTest(unittest.TestCase):
         self.repo = self.root / "repo"
         self.repo.mkdir()
         _git(self.repo, "init", "-q")
-        (self.repo / ".gitignore").write_text(".scratch/\n")
+        (self.repo / ".gitignore").write_text(".scratch/\n", encoding="utf-8")
         (self.repo / ".scratch").mkdir()
 
     def _resume(self, run_id, run_dir=None):
@@ -275,7 +275,7 @@ class ResumeSearchTest(unittest.TestCase):
     def test_finds_run_under_tmpdir(self):
         run = self.root / "tmpdir" / "agents-inc-runs" / "r1"
         run.mkdir(parents=True)
-        (run / "run.json").write_text(json.dumps({"run_id": "r1", "kind": "claude"}))
+        (run / "run.json").write_text(json.dumps({"run_id": "r1", "kind": "claude"}), encoding="utf-8")
         rc, err = self._resume("r1")
         self.assertEqual(rc, dispatch.EXIT_USAGE)
         self.assertIn("no session id recorded", err)

@@ -171,7 +171,7 @@ def settings_plan(paths: InstallPaths, sandbox_exclude: bool = True) -> tuple[Pa
     """(Claude settings path, new text or None when nothing changes, one line per entry agents-inc owns there)."""
     host = next(h for h in HOSTS if h.name == "claude")
     target = paths.home / host.hooks_file
-    current = target.read_text() if target.exists() else ""
+    current = target.read_text(encoding="utf-8") if target.exists() else ""
     config = add_hooks(_load_json(target), paths, host, sandbox_exclude)
     lines = []
     for event, groups in config.get("hooks", {}).items():
@@ -194,7 +194,7 @@ def gemini_reads_agents_md(config: dict) -> dict:
 
 def _load_json(path: Path) -> dict:
     if not path.exists(): return {}
-    data = json.loads(path.read_text() or "{}")
+    data = json.loads(path.read_text(encoding="utf-8") or "{}")
     if not isinstance(data, dict): raise RuntimeError(f"WB_CONFIG_CONFLICT: {path} is not a JSON object")
     return data
 
@@ -233,7 +233,7 @@ def install_host_wiring(paths: InstallPaths, receipt: InstallReceipt, journal=No
     for host in detected(paths.home):
         block = block_text(paths, host.name)
         target = paths.home / host.instructions
-        current = target.read_text() if target.exists() else ""
+        current = target.read_text(encoding="utf-8") if target.exists() else ""
         updated = upsert_block(current, block)
         if updated != current: write_file(target, updated, paths, journal)
         owned.append(OwnedPath(target, "block", None, _sha(block.encode())))
@@ -243,7 +243,7 @@ def install_host_wiring(paths: InstallPaths, receipt: InstallReceipt, journal=No
         elif host.hooks_file:
             target = paths.home / host.hooks_file
             config = add_hooks(_load_json(target), paths, host, sandbox_exclude)
-            if _dump_json(config) != (target.read_text() if target.exists() else ""): write_file(target, _dump_json(config), paths, journal)
+            if _dump_json(config) != (target.read_text(encoding="utf-8") if target.exists() else ""): write_file(target, _dump_json(config), paths, journal)
             owned.append(OwnedPath(target, "hooks"))
         if host.name == "gemini":
             target = paths.home / GEMINI_SETTINGS
@@ -259,7 +259,7 @@ def remove_host_wiring(paths: InstallPaths, receipt: InstallReceipt, journal=Non
     for item in receipt.owned_paths:
         if not item.path.exists(): continue
         if item.kind == "block":
-            text = item.path.read_text(); stripped = remove_block(text)
+            text = item.path.read_text(encoding="utf-8"); stripped = remove_block(text)
             if stripped == text: continue
             if stripped.strip(): write_file(item.path, stripped, paths, journal)
             else: delete_file(item.path, paths, journal)
@@ -289,7 +289,7 @@ def wiring_problems(paths: InstallPaths) -> list[str]:
     problems = []
     for host in detected(paths.home):
         target = paths.home / host.instructions
-        if not target.exists() or BEGIN not in target.read_text(): problems.append(f"{host.name}:instructions")
+        if not target.exists() or BEGIN not in target.read_text(encoding="utf-8"): problems.append(f"{host.name}:instructions")
         if host.hooks_file:
             try: config = _load_json(paths.home / host.hooks_file)
             except (OSError, ValueError, RuntimeError): problems.append(f"{host.name}:hooks"); continue
@@ -319,6 +319,6 @@ def install_alias_links(paths: InstallPaths, receipt: InstallReceipt, journal=No
         else: create()
         owned.append(OwnedPath(link, "symlink", None, desired))
     if legacy.is_file() and not legacy.is_symlink():
-        if LEGACY_MARKER in legacy.read_text(errors="replace"): delete_file(legacy, paths, journal)
+        if LEGACY_MARKER in legacy.read_text(errors="replace", encoding="utf-8"): delete_file(legacy, paths, journal)
         else: notices.append(f"NOTE: {legacy} is not the agents-inc at_route hook; left in place.")
     return InstallReceipt(receipt.release_hash, receipt.python_path, receipt.codex_path, tuple(owned), receipt.prior_release), notices

@@ -43,7 +43,7 @@ def _fake_subprocess_run(thread_id: str | None, returncode: int, stderr: str = "
         events.append(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}))
         if "-o" in cmd:
             out_path = cmd[cmd.index("-o") + 1]
-            with open(out_path, "w") as handle:
+            with open(out_path, "w", encoding="utf-8") as handle:
                 handle.write("stub response" if returncode == 0 else "")
         return _FakeCompletedProcess(stdout="\n".join(events), stderr=stderr, returncode=returncode)
 
@@ -279,8 +279,8 @@ class AskShBodyShapeTest(unittest.TestCase):
         fake_home = Path(self._tmp.name)
         bridge_dir = fake_home / ".codex-bridge"
         bridge_dir.mkdir(parents=True)
-        (bridge_dir / "token").write_text("fake-token")
-        (bridge_dir / "state.json").write_text(json.dumps({"port": self.port, "timeout": 30}))
+        (bridge_dir / "token").write_text("fake-token", encoding="utf-8")
+        (bridge_dir / "state.json").write_text(json.dumps({"port": self.port, "timeout": 30}), encoding="utf-8")
         self.fake_home = fake_home
         self.ask_sh = REPO_ROOT / "skills" / "codex-bridge" / "scripts" / "ask.sh"
 
@@ -295,7 +295,7 @@ class AskShBodyShapeTest(unittest.TestCase):
         env["HOME"] = str(self.fake_home)
         return subprocess.run(
             [str(self.ask_sh), *extra_args, "hello"],
-            env=env, capture_output=True, text=True, timeout=15,
+            env=env, capture_output=True, text=True, timeout=15, encoding="utf-8",
         )
 
     def test_ask_sh_body_omits_thread_id_when_flag_absent(self) -> None:

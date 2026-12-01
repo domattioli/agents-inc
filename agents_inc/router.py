@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-_TABLE = json.loads((Path(__file__).parent / "routing.json").read_text())
-_CATALOG = json.loads((Path(__file__).parent / "models.json").read_text())["models"]
+_TABLE = json.loads((Path(__file__).parent / "routing.json").read_text(encoding="utf-8"))
+_CATALOG = json.loads((Path(__file__).parent / "models.json").read_text(encoding="utf-8"))["models"]
 _AUTO_FREE = "openrouter/auto:free"
 
 @dataclass(frozen=True)

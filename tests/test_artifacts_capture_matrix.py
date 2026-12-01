@@ -33,7 +33,7 @@ def _node_artifact_rows(ws: Path):
 
 class ArtifactsCaptureMatrixTest(unittest.TestCase):
     def setUp(self):
-        self.exp = json.loads((FIX / "sample-b" / "expected.json").read_text())
+        self.exp = json.loads((FIX / "sample-b" / "expected.json").read_text(encoding="utf-8"))
         self.payload = {"claims": [dict(text="t", **c) for c in self.exp["required_claims"]], "draft": "Brief. (p2)"}
         self._saved_env = {k: os.environ.get(k) for k in ("WORKERBEES_ARTIFACTS", "WORKERBEES_GOVERNANCE")}
 

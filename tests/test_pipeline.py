@@ -19,7 +19,7 @@ def fake_runner_factory(payload: dict, status="returned"):
 class PipelineTest(unittest.TestCase):
     def setUp(self):
         self.ws = Path(tempfile.mkdtemp())
-        self.exp = json.loads((FIX / "sample-b" / "expected.json").read_text())
+        self.exp = json.loads((FIX / "sample-b" / "expected.json").read_text(encoding="utf-8"))
 
     def test_good_worker_output_is_needs_review_not_verified(self):
         # Reviewer gets mismatched JSON → unparsed → status returned.
@@ -558,7 +558,7 @@ class PipelineTest(unittest.TestCase):
         # Now run with write failure by making .workerbees a file
         ws_fail = Path(tempfile.mkdtemp())
         # Create .workerbees as a regular file to block ledger.jsonl creation
-        (ws_fail / ".workerbees").write_text("blocking file")
+        (ws_fail / ".workerbees").write_text("blocking file", encoding="utf-8")
 
         r_fail = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", ws_fail, available={"claude"},
                        runner=fake_runner_factory(good), review_enabled=False)

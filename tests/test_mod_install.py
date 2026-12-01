@@ -41,7 +41,7 @@ class ModInstallTest(unittest.TestCase):
         self.bin = self.home / "fakebin"
         self.bin.mkdir()
         claude = self.bin / "claude"
-        claude.write_text(FAKE_CLAUDE)
+        claude.write_text(FAKE_CLAUDE, encoding="utf-8")
         claude.chmod(0o700)
         self.log = self.home / "claude.log"
 
@@ -49,13 +49,13 @@ class ModInstallTest(unittest.TestCase):
         path = (str(self.bin) + os.pathsep if claude else "") + "/usr/bin:/bin"
         e = dict(os.environ, HOME=str(self.home), PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", PATH=path, **env)
         return subprocess.run([sys.executable, "-m", "agents_inc.install.cli", *argv],
-                              cwd=self.home, env=e, capture_output=True, text=True)
+                              cwd=self.home, env=e, capture_output=True, text=True, encoding="utf-8")
 
     def _install(self, command="install", *extra, **kw):
         return self._cli(command, "--source", str(self.src), "--without-codex", "--no-host-wiring", *extra, **kw)
 
     def _calls(self):
-        return self.log.read_text().splitlines() if self.log.exists() else []
+        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
     def test_bundle_carries_the_mod(self):
         self.assertEqual(self._install().returncode, 0)
@@ -67,8 +67,8 @@ class ModInstallTest(unittest.TestCase):
         self.assertEqual(self._install().returncode, 0)
         hooks = self.home / ".local/share/agents-inc/current/mods/agents-inc/hooks"
         self.assertGreater((hooks / "luna.ts").stat().st_size, 0)
-        self.assertEqual(json.loads((hooks / "hooks.json").read_text())["modules"], ["mod.ts"])
-        self.assertIn("./luna", (hooks / "mod.ts").read_text())
+        self.assertEqual(json.loads((hooks / "hooks.json").read_text(encoding="utf-8"))["modules"], ["mod.ts"])
+        self.assertIn("./luna", (hooks / "mod.ts").read_text(encoding="utf-8"))
 
     def test_install_adds_the_marketplace_then_installs_the_plugin(self):
         r = self._install()
@@ -94,7 +94,7 @@ class ModInstallTest(unittest.TestCase):
 
     def test_bundled_manifest_declares_the_delegate_agent_server(self):
         """Spec 031 FR-013: the plugin manifest ships the DelegateAgent MCP server through a shim."""
-        manifest = json.loads((ROOT / "mods/agents-inc/.claude-plugin/plugin.json").read_text())
+        manifest = json.loads((ROOT / "mods/agents-inc/.claude-plugin/plugin.json").read_text(encoding="utf-8"))
         server = manifest["mcpServers"]["delegate-agent"]
         self.assertEqual(server["command"], "sh")
         self.assertEqual(server["args"], ["${CLAUDE_PLUGIN_ROOT}/mcp/delegate_agent.sh"])
@@ -103,7 +103,7 @@ class ModInstallTest(unittest.TestCase):
 
     def test_shim_without_a_release_exits_1_with_a_message(self):
         r = subprocess.run(["sh", str(ROOT / "mods/agents-inc/mcp/delegate_agent.sh")], capture_output=True, text=True,
-                           env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"})
+                           env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"}, encoding="utf-8")
         self.assertEqual(r.returncode, 1)
         self.assertIn("agents-inc release not installed", r.stderr)
 
@@ -160,7 +160,7 @@ class ModHomeTest(unittest.TestCase):
         home = Path(tempfile.mkdtemp())
         self.addCleanup(_rmtree, home)
         (home / "current/mods/agents-inc/.claude-plugin").mkdir(parents=True)
-        (home / "current/mods/agents-inc/.claude-plugin/plugin.json").write_text("{}")
+        (home / "current/mods/agents-inc/.claude-plugin/plugin.json").write_text("{}", encoding="utf-8")
         paths = mock.Mock(home=home, current=home / "current")
         done = subprocess.CompletedProcess([], 0, "", "")
         with mock.patch.object(cli.shutil, "which", return_value=str(home / "fake-claude")), \
@@ -181,7 +181,7 @@ class PaneModsTest(unittest.TestCase):
         self.addCleanup(_rmtree, home)
         for name in shipped:
             (home / "current/mods" / name / ".claude-plugin").mkdir(parents=True)
-            (home / "current/mods" / name / ".claude-plugin/plugin.json").write_text("{}")
+            (home / "current/mods" / name / ".claude-plugin/plugin.json").write_text("{}", encoding="utf-8")
         return mock.Mock(home=home, current=home / "current")
 
     def _run(self, paths, listed=""):
@@ -202,7 +202,7 @@ class PaneModsTest(unittest.TestCase):
     def _market(self, paths, *names):
         plugins = paths.home / ".claude/plugins"
         plugins.mkdir(parents=True, exist_ok=True)
-        (plugins / "known_marketplaces.json").write_text(json.dumps({n: {"source": {"path": "/x"}} for n in names}))
+        (plugins / "known_marketplaces.json").write_text(json.dumps({n: {"source": {"path": "/x"}} for n in names}), encoding="utf-8")
 
     def test_clean_machine_installs_only_delegate_pane(self):
         calls, notices = self._run(self._paths(["delegate-pane", "agents-manager"]))
@@ -264,7 +264,7 @@ class PaneModsTest(unittest.TestCase):
         plugins = paths.home / ".claude/plugins"
         plugins.mkdir(parents=True)
         (plugins / "known_marketplaces.json").write_text(json.dumps(
-            {"delegate-pane-local": {"source": {"source": "directory", "path": "/old/release/mods/delegate-pane"}}}))
+            {"delegate-pane-local": {"source": {"source": "directory", "path": "/old/release/mods/delegate-pane"}}}), encoding="utf-8")
         calls, notices = self._run(paths, listed="delegate-pane@delegate-pane-local")
         target = str((paths.current / "mods/delegate-pane").resolve())
         self.assertEqual([c for c in calls if c[:2] != ["plugin", "list"]],
@@ -277,7 +277,7 @@ class PaneModsTest(unittest.TestCase):
         plugins = paths.home / ".claude/plugins"
         plugins.mkdir(parents=True)
         target = str((paths.current / "mods/delegate-pane").resolve())
-        (plugins / "known_marketplaces.json").write_text(json.dumps({"delegate-pane-local": {"source": {"path": target}}}))
+        (plugins / "known_marketplaces.json").write_text(json.dumps({"delegate-pane-local": {"source": {"path": target}}}), encoding="utf-8")
         calls, _ = self._run(paths, listed="delegate-pane@delegate-pane-local")
         self.assertNotIn(["plugin", "marketplace", "remove", "delegate-pane-local"], calls)
         self.assertIn(["plugin", "update", "delegate-pane@delegate-pane-local"], calls)

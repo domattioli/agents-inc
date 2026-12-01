@@ -29,7 +29,7 @@ class TestFreeHealthConcurrentReport(unittest.TestCase):
             for p in procs:
                 p.join(60)
                 self.assertEqual(p.exitcode, 0)
-            stats = json.loads((Path(home) / ".codex-bridge" / "rate-limit-stats.json").read_text())
+            stats = json.loads((Path(home) / ".codex-bridge" / "rate-limit-stats.json").read_text(encoding="utf-8"))
             self.assertEqual(stats["p/m"]["calls_total"], 200)
 
 

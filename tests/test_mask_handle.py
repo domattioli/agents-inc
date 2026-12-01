@@ -32,31 +32,31 @@ class MaskHandleTest(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k not in ("SANDBOX_RUNTIME",)}
         env.update(HOME=home, MISTRAL_API_KEY="k" * 30, MISTRAL_AGENT_ID="agent-1", FAKE_CONVERSATION=conversation,
                    PYTHONPATH=shim + os.pathsep + env.get("PYTHONPATH", ""))
-        return subprocess.run(["bash", str(MASK), "--agent", *flags, "hello"], env=env, capture_output=True, text=True, timeout=60)
+        return subprocess.run(["bash", str(MASK), "--agent", *flags, "hello"], env=env, capture_output=True, text=True, timeout=60, encoding="utf-8")
 
     def test_two_handles_get_two_id_files_and_the_legacy_file_is_untouched(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as shim:
-            Path(shim, "sitecustomize.py").write_text(SHIM)
+            Path(shim, "sitecustomize.py").write_text(SHIM, encoding="utf-8")
             a = self.run_mask(home, shim, "conv-a", "--handle", "job-a")
             b = self.run_mask(home, shim, "conv-b", "--handle", "job-b")
             self.assertEqual(a.returncode, 0, a.stderr)
             self.assertEqual(b.returncode, 0, b.stderr)
             base = Path(home, ".codex-bridge")
-            self.assertEqual(Path(base, "mistral-conversations", "job-a").read_text(), "conv-a")
-            self.assertEqual(Path(base, "mistral-conversations", "job-b").read_text(), "conv-b")
+            self.assertEqual(Path(base, "mistral-conversations", "job-a").read_text(encoding="utf-8"), "conv-a")
+            self.assertEqual(Path(base, "mistral-conversations", "job-b").read_text(encoding="utf-8"), "conv-b")
             self.assertFalse(Path(base, "mistral-conversation-id").exists())
 
     def test_without_handle_the_legacy_file_is_used(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as shim:
-            Path(shim, "sitecustomize.py").write_text(SHIM)
+            Path(shim, "sitecustomize.py").write_text(SHIM, encoding="utf-8")
             r = self.run_mask(home, shim, "conv-legacy")
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(Path(home, ".codex-bridge", "mistral-conversation-id").read_text(), "conv-legacy")
+            self.assertEqual(Path(home, ".codex-bridge", "mistral-conversation-id").read_text(encoding="utf-8"), "conv-legacy")
             self.assertFalse(Path(home, ".codex-bridge", "mistral-conversations").exists())
 
     def test_handle_is_sanitised(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as shim:
-            Path(shim, "sitecustomize.py").write_text(SHIM)
+            Path(shim, "sitecustomize.py").write_text(SHIM, encoding="utf-8")
             r = self.run_mask(home, shim, "conv-x", "--handle", "../evil/id")
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(sorted(p.name for p in Path(home, ".codex-bridge", "mistral-conversations").iterdir()), [".._evil_id"])

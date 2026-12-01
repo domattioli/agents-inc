@@ -24,7 +24,7 @@ class TestApprovalStatusTimeZone(unittest.TestCase):
         for tz in ("UTC", "America/New_York", "Asia/Tokyo"):
             env = dict(os.environ, TZ=tz, WORKERBEES_STORE="jsonl", PYTHONPATH=str(ROOT))
             r = subprocess.run([sys.executable, "-c", PROBE], cwd=ROOT, env=env,
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(r.stdout.split(), ["pending", "expired"], tz)
 

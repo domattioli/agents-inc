@@ -35,7 +35,7 @@ class NativeStep(unittest.TestCase):
         self.paths = InstallPaths.for_home(self.home)
         env = mock.patch.dict(os.environ, {"HOME": str(self.home)}); env.start(); self.addCleanup(env.stop)
         store = native_http.key_store(self.home); store.parent.mkdir(parents=True)
-        store.write_text(f"GEMINI_API_KEY={FAKE}\n"); store.chmod(0o600)
+        store.write_text(f"GEMINI_API_KEY={FAKE}\n", encoding="utf-8"); store.chmod(0o600)
         native.allow(self.paths, "gemini", str(self.ws))
 
     def cli_step(self, srv, prompt):

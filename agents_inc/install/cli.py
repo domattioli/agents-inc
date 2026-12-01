@@ -16,7 +16,7 @@ from .transaction import LifecycleLock, TransactionJournal
 
 def _paths(): return InstallPaths.for_home(Path.home())
 def _efforts(release):
-    models = json.loads((release / "agents_inc/models.json").read_text()).get("models", {})
+    models = json.loads((release / "agents_inc/models.json").read_text(encoding="utf-8")).get("models", {})
     return {name: value["supported_efforts"] for name, value in models.items() if "supported_efforts" in value}
 def _is_own_console_script(path: Path) -> bool:
     """True when `path` is the console script pip or pipx generated for this package (it imports our cli)."""
@@ -103,12 +103,12 @@ def _claude(home: Path, *argv, timeout=60):
     claude = shutil.which("claude")
     if not claude: return None
     env = dict(os.environ, HOME=str(home))
-    try: return subprocess.run([claude, *argv], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
+    try: return subprocess.run([claude, *argv], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env, encoding="utf-8")
     except (OSError, subprocess.SubprocessError): return None
 
 def _marketplace_path(home: Path, market: str) -> str | None:
     """The directory Claude Code registered for marketplace `market`, from its own known_marketplaces.json; None when unknown."""
-    try: entry = json.loads((home / ".claude/plugins/known_marketplaces.json").read_text()).get(market)
+    try: entry = json.loads((home / ".claude/plugins/known_marketplaces.json").read_text(encoding="utf-8")).get(market)
     except (OSError, ValueError, AttributeError): return None
     source = entry.get("source") if isinstance(entry, dict) else None
     path = source.get("path") if isinstance(source, dict) else None
@@ -163,7 +163,7 @@ def install_pane_mods(paths: InstallPaths, notices: list) -> None:
 
 def _retire_pane_mods(paths: InstallPaths, notices: list, listed) -> None:
     """Uninstall retired plugins only when listed; remove retired marketplaces only when registered. A failure is a notice."""
-    try: known = json.loads((paths.home / ".claude/plugins/known_marketplaces.json").read_text())
+    try: known = json.loads((paths.home / ".claude/plugins/known_marketplaces.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): known = {}
     known = known if isinstance(known, dict) else {}
     if listed is None:
@@ -272,7 +272,7 @@ def _report_install_failure(paths: InstallPaths, command: str, exc: Exception) -
         paths.state.mkdir(parents=True, exist_ok=True)
         marker = paths.state.joinpath(REPAIR_MARKER)
         stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-        marker.write_text(json.dumps({"command": command, "at": stamp, "error": detail}) + "\n")
+        marker.write_text(json.dumps({"command": command, "at": stamp, "error": detail}) + "\n", encoding="utf-8")
         marker.chmod(0o600)
     except OSError as err:
         print(f"FAIL: could not record the failure for doctor: {err}", file=sys.stderr)
@@ -306,10 +306,10 @@ def _install(args, source: Path):
                 if (paths.home / ".claude").is_dir() and host_hook.legacy_routes(paths):
                     receipt, link_notices = install_alias_links(paths, receipt, journal); notices.extend(link_notices)
             paths.roster.parent.mkdir(parents=True, exist_ok=True)
-            if not paths.roster.exists(): paths.roster.write_text("{}\n")  # empty, user-editable; never overwritten
+            if not paths.roster.exists(): paths.roster.write_text("{}\n", encoding="utf-8")  # empty, user-editable; never overwritten
             # Unowned cache for doctor's hook-drift check; not journaled, kept by uninstall.
             paths.state.mkdir(parents=True, exist_ok=True)
-            (paths.state / "source-checkout").write_text((str(Path(args.source).resolve()) if getattr(args, "source", None) else PACKAGED_SOURCE) + "\n")
+            (paths.state / "source-checkout").write_text((str(Path(args.source).resolve()) if getattr(args, "source", None) else PACKAGED_SOURCE) + "\n", encoding="utf-8")
             source_git.save_record(paths.state, git_state, staged.digest)  # #174: release, HEAD, bundle cleanliness
             # Receipt last: journal recovery of a "receipt" op unlinks the file, so any
             # failure before this point must leave the previous receipt in place.
@@ -532,7 +532,7 @@ def main(argv=None):
                 elif report.untested: print("NOT READY: not tested now: " + ", ".join(report.untested))  # FR-018: never READY on an untested path
                 else: print("READY")
                 if "WB_REPAIR_FAILED" in report.codes:
-                    try: info = json.loads(paths.state.joinpath(REPAIR_MARKER).read_text())
+                    try: info = json.loads(paths.state.joinpath(REPAIR_MARKER).read_text(encoding="utf-8"))
                     except (OSError, ValueError): info = {}
                     print(f"WB_REPAIR_FAILED: last {info.get('command', 'repair')} failed at {info.get('at', '?')}: {info.get('error', '?')}; run agents-inc repair from a normal terminal")
                 print("agent gate: {} ({})".format(*host_hook.agent_gate_mode(paths)))

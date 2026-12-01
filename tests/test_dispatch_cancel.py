@@ -91,7 +91,7 @@ class SignalCancelTest(FakeCliMixin, CliBase):
 
 def _start_of(pid: int) -> str:
     try:
-        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, encoding="utf-8").stdout.strip()
     except OSError:
         raise unittest.SkipTest("ps unavailable here")
 

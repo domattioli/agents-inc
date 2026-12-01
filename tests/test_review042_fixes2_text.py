@@ -113,7 +113,7 @@ class RendererTableTest(unittest.TestCase):
             slots = Path(d) / "s.json"
             slots.write_text(json.dumps(dict(rules.SLOTS_EXAMPLE, GATES=[{"argv": ["true"], "cwd": ".."}])), encoding="utf-8")
             p = subprocess.run([sys.executable, str(SCRIPTS / "render_dispatch.py"), "--slots", str(slots)],
-                               capture_output=True, text=True, cwd=d)
+                               capture_output=True, text=True, cwd=d, encoding="utf-8")
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertIn("gate-cwd-outside", p.stderr)
 

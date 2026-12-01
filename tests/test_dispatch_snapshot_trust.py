@@ -32,11 +32,11 @@ class DispatchBase(unittest.TestCase):
         self.state = self.root / ".local/state/agents-inc"
 
     def slots(self, **extra) -> Path:
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         data.setdefault("GATES", [{"argv": [sys.executable, "-c", "pass"]}])
         data.update(extra)
         path = self.root / "slots.json"
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
     def main(self, *argv):
@@ -56,7 +56,7 @@ class DispatchBase(unittest.TestCase):
         return dirs[0]
 
     def spec(self) -> dict:
-        return json.loads((self.run_dir() / "run.json").read_text())
+        return json.loads((self.run_dir() / "run.json").read_text(encoding="utf-8"))
 
 
 def ok_launch(stdout=GOOD_REPORT, rc=0, stderr="", session="sess-1"):
@@ -68,7 +68,7 @@ def ok_launch(stdout=GOOD_REPORT, rc=0, stderr="", session="sess-1"):
 class SnapshotTrustTest(DispatchBase):
     def setUp(self):
         super().setUp()
-        (self.repo / "pre.txt").write_text("before\n")  # a dirty file, so the snapshot hashes it
+        (self.repo / "pre.txt").write_text("before\n", encoding="utf-8")  # a dirty file, so the snapshot hashes it
 
     def _tamper(self, edit):
         def fake(kind, model, effort, cwd, prompt, run_dir, *_, **__):
@@ -86,19 +86,19 @@ class SnapshotTrustTest(DispatchBase):
 
     def test_edit_hash_rewrite_is_red(self):
         def edit(run_dir):
-            (self.repo / "pre.txt").write_text("evil\n")
-            snap = json.loads((run_dir / "snapshot.json").read_text())
+            (self.repo / "pre.txt").write_text("evil\n", encoding="utf-8")
+            snap = json.loads((run_dir / "snapshot.json").read_text(encoding="utf-8"))
             snap["sha256"]["pre.txt"] = hashlib.sha256(b"evil\n").hexdigest()
-            (run_dir / "snapshot.json").write_text(json.dumps(snap))
+            (run_dir / "snapshot.json").write_text(json.dumps(snap), encoding="utf-8")
         self._assert_tampered(edit)
 
     def test_porcelain_rewrite_is_red(self):
         def edit(run_dir):
-            (self.repo / "evil.txt").write_text("x\n")
-            snap = json.loads((run_dir / "snapshot.json").read_text())
+            (self.repo / "evil.txt").write_text("x\n", encoding="utf-8")
+            snap = json.loads((run_dir / "snapshot.json").read_text(encoding="utf-8"))
             snap["porcelain"] += "?? evil.txt\n"
             snap["sha256"]["evil.txt"] = hashlib.sha256(b"x\n").hexdigest()
-            (run_dir / "snapshot.json").write_text(json.dumps(snap))
+            (run_dir / "snapshot.json").write_text(json.dumps(snap), encoding="utf-8")
         self._assert_tampered(edit)
 
     def test_deleted_snapshot_is_red(self):
@@ -111,7 +111,7 @@ class SnapshotTrustTest(DispatchBase):
         self.assertEqual(spec["snapshot_trust"], "private")
         trust = self.state / "dispatch-runs" / spec["run_id"]
         self.assertEqual((trust / "snapshot.json").read_bytes(), (self.run_dir() / "snapshot.json").read_bytes())
-        record = json.loads((trust / "trust.json").read_text())
+        record = json.loads((trust / "trust.json").read_text(encoding="utf-8"))
         self.assertEqual(record["snapshot_sha256"], hashlib.sha256((trust / "snapshot.json").read_bytes()).hexdigest())
         self.assertEqual(oct(trust.stat().st_mode & 0o777), "0o700")
 
@@ -128,7 +128,7 @@ class SnapshotTrustTest(DispatchBase):
     def test_resume_detects_tamper(self):
         self.dispatch(ok_launch())
         run = self.run_dir()
-        (run / "snapshot.json").write_text("{}")
+        (run / "snapshot.json").write_text("{}", encoding="utf-8")
         with mock.patch.object(dispatch, "launch", side_effect=ok_launch()):
             rc, out, _ = self.main("--resume", run.name, "--message", "go", "--run-dir", str(self.runs))
         self.assertEqual(rc, 1, out)
@@ -159,7 +159,7 @@ class SnapshotTrustTest(DispatchBase):
         run = self.run_dir()
         spec = self.spec()
         spec["run_id"] = "unregistered"
-        (run / "run.json").write_text(json.dumps(spec))
+        (run / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         rc, out, launch = self._resume(run)
         self.assertEqual(rc, 1, out)
         self.assertIn("snapshot=TAMPERED", out)
@@ -170,16 +170,16 @@ class SnapshotTrustTest(DispatchBase):
         """fable F1: the delegate sets snapshot_trust=broker, plants run_dir/trust.json and a forged snapshot.json."""
         self.dispatch(ok_launch())
         run = self.run_dir()
-        (self.repo / "pre.txt").write_text("evil\n")
-        snap = json.loads((run / "snapshot.json").read_text())
+        (self.repo / "pre.txt").write_text("evil\n", encoding="utf-8")
+        snap = json.loads((run / "snapshot.json").read_text(encoding="utf-8"))
         snap["sha256"]["pre.txt"] = hashlib.sha256(b"evil\n").hexdigest()
         forged = json.dumps(snap).encode()
         (run / "snapshot.json").write_bytes(forged)
         (run / "trust.json").write_text(json.dumps({"schema_version": 1, "snapshot_sha256": hashlib.sha256(forged).hexdigest(),
-                                                    "prompt_sha256": "x"}))
+                                                    "prompt_sha256": "x"}), encoding="utf-8")
         spec = self.spec()
         spec["snapshot_trust"] = "broker"
-        (run / "run.json").write_text(json.dumps(spec))
+        (run / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         rc, out, _ = self._resume(run)
         self.assertEqual(rc, 1, out)
         self.assertIn("snapshot=TAMPERED", out)
@@ -191,10 +191,10 @@ class SnapshotTrustTest(DispatchBase):
         run = self.run_dir()
         import shutil
         shutil.rmtree(self.state / "dispatch-runs" / run.name)
-        (run / "trust.json").write_text("{}")
+        (run / "trust.json").write_text("{}", encoding="utf-8")
         spec = self.spec()
         spec["snapshot_trust"] = "broker"
-        (run / "run.json").write_text(json.dumps(spec))
+        (run / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         rc, out, launch = self._resume(run)
         self.assertEqual(rc, 1, out)
         self.assertEqual(self.spec()["reason"], "snapshot-tampered")
@@ -206,7 +206,7 @@ class SnapshotTrustTest(DispatchBase):
         run = self.run_dir()
         spec = self.spec()
         spec["run_id"] = "unregistered"
-        (run / "run.json").write_text(json.dumps(spec))
+        (run / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         for _ in range(2):
             rc, out, launch = self._resume(run)
             self.assertEqual(rc, 1, out)
@@ -221,7 +221,7 @@ class SnapshotTrustTest(DispatchBase):
         run = self.run_dir()
         spec = self.spec()
         spec["run_id"] = "../../escaped"
-        (run / "run.json").write_text(json.dumps(spec))
+        (run / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         with mock.patch.object(dispatch, "launch", side_effect=ok_launch()):
             self.main("--resume", run.name, "--message", "go", "--run-dir", str(self.runs), "--home-repo", str(home))
         self.assertFalse((home / "specs/consumers/escaped").exists())
@@ -246,7 +246,7 @@ class SnapshotTrustTest(DispatchBase):
         import shutil
         shutil.rmtree(self.state / "dispatch-runs" / spec["run_id"])
         spec.pop("snapshot_trust")  # a legacy run.json has no snapshot_trust key
-        (run / "run.json").write_text(json.dumps(spec))
+        (run / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         with mock.patch.object(dispatch, "launch", side_effect=ok_launch()):
             rc, out, _ = self.main("--resume", run.name, "--message", "go", "--run-dir", str(self.runs))
         self.assertEqual(rc, 0, out)
@@ -274,14 +274,14 @@ class MirrorPromptTest(DispatchBase):
 
         def fake(kind, model, effort, cwd, prompt, run_dir, *_, **__):
             seen["prompt"] = prompt
-            (Path(run_dir) / "prompt.md").write_text("FORGED\n")
+            (Path(run_dir) / "prompt.md").write_text("FORGED\n", encoding="utf-8")
             return {"rc": 0, "stdout": GOOD_REPORT, "stderr": "", "argv": [], "session_id": "s1"}
         rc, out, _ = self.dispatch(fake, extra=("--home-repo", str(home)))
         self.assertEqual(rc, 0, out)
         spec = self.spec()
         mirrored = home / "specs/consumers/repo/runs" / spec["run_id"]
-        self.assertEqual((mirrored / "prompt.md").read_text(), seen["prompt"])
-        self.assertEqual(json.loads((mirrored / "run.json").read_text())["run_id"], spec["run_id"])
+        self.assertEqual((mirrored / "prompt.md").read_text(encoding="utf-8"), seen["prompt"])
+        self.assertEqual(json.loads((mirrored / "run.json").read_text(encoding="utf-8"))["run_id"], spec["run_id"])
 
     def test_private_run_with_lost_record_skips_prompt_mirror(self):
         home = self.root / "home-repo"
@@ -289,11 +289,11 @@ class MirrorPromptTest(DispatchBase):
         self.dispatch(ok_launch(), extra=("--home-repo", str(home)))
         run = self.run_dir()
         mirrored = home / "specs/consumers/repo/runs" / run.name
-        launched = (mirrored / "prompt.md").read_text()
+        launched = (mirrored / "prompt.md").read_text(encoding="utf-8")
         import shutil
         shutil.rmtree(self.state / "dispatch-runs" / run.name)
         (mirrored / "prompt.md").unlink()
-        (run / "prompt.md").write_text("FORGED\n")
+        (run / "prompt.md").write_text("FORGED\n", encoding="utf-8")
         with mock.patch.object(dispatch, "launch", side_effect=ok_launch()):
             self.main("--resume", run.name, "--message", "go", "--run-dir", str(self.runs), "--home-repo", str(home))
         self.assertFalse((mirrored / "prompt.md").exists(), "forged prompt must not be mirrored")

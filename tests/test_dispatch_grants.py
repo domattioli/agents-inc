@@ -64,10 +64,10 @@ class GrantsBase(unittest.TestCase):
         self.tmp.cleanup()
 
     def _slots(self, **extra) -> Path:
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         data.update(extra)
         path = self.root / "slots.json"
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
     def _main(self, *argv):
@@ -93,7 +93,7 @@ class GrantsBase(unittest.TestCase):
         return dirs[0]
 
     def _spec(self) -> dict:
-        return json.loads((self._run_dir() / "run.json").read_text())
+        return json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
 
 
 class ToolGrantTest(GrantsBase):
@@ -153,7 +153,7 @@ class ToolGrantTest(GrantsBase):
                 self.assertIn("refused refused-bash-allow:", out)
                 self.assertEqual(self._spec()["outcome"], "refused-bash-allow")
                 self.assertEqual(self.calls, [])
-                self.assertTrue((self._run_dir() / "lint.txt").read_text().strip())
+                self.assertTrue((self._run_dir() / "lint.txt").read_text(encoding="utf-8").strip())
 
     def test_claude_argv_flag_shape(self):
         argv = dispatch.claude_argv("opus", "plan", "s1", "low", ["Read", "Bash(x)"], ["WebFetch"])
@@ -251,7 +251,7 @@ class GrantsSectionTest(GrantsBase):
     PREFIX = "gh issue view 54 -R domattioli/agents-inc"
 
     def _prompt(self) -> str:
-        return (self._run_dir() / "prompt.md").read_text()
+        return (self._run_dir() / "prompt.md").read_text(encoding="utf-8")
 
     def test_prompt_lists_every_allowed_and_denied_rule(self):
         rc, out, _ = self._dispatch()
@@ -365,7 +365,7 @@ class GateRefusalTest(GrantsBase):
         self.assertIn("refused refused-gates:", out)
         self.assertEqual(self._spec()["outcome"], "refused-gates")
         self.assertEqual(self.calls, [])
-        self.assertTrue((self._run_dir() / "lint.txt").read_text().strip())
+        self.assertTrue((self._run_dir() / "lint.txt").read_text(encoding="utf-8").strip())
 
     def test_refusals(self):
         outside = self.root / "outside"
@@ -580,7 +580,7 @@ class ResumeGateTest(GrantsBase):
         self._dispatch(GATES=gate)
         run = self._run_dir()
         first = self._spec()
-        self.assertEqual(counter.read_text(), "x")
+        self.assertEqual(counter.read_text(encoding="utf-8"), "x")
         with mock.patch.object(dispatch, "launch", side_effect=self._fake()):
             rc, out, _ = self._main("--resume", run.name, "--message", "go on", "--run-dir", str(self.runs))
         self.assertEqual(rc, 0, out)
@@ -588,7 +588,7 @@ class ResumeGateTest(GrantsBase):
         self.assertEqual(resumed["resume"], "sess-1")
         self.assertEqual(resumed["allowed_tools"], first["allowed_tools"])
         self.assertEqual(resumed["disallowed_tools"], first["disallowed_tools"])
-        self.assertEqual(counter.read_text(), "xx")
+        self.assertEqual(counter.read_text(encoding="utf-8"), "xx")
         spec = self._spec()
         self.assertEqual(spec["resumes"][-1]["gate_results"][0]["rc"], 0)
         self.assertEqual(spec["gate_results"][0]["rc"], 0)
@@ -596,10 +596,10 @@ class ResumeGateTest(GrantsBase):
     def test_legacy_resume_without_lists_passes_none(self):
         self._dispatch()
         run = self._run_dir()
-        spec = json.loads((run / "run.json").read_text())
+        spec = json.loads((run / "run.json").read_text(encoding="utf-8"))
         for key in ("allowed_tools", "disallowed_tools", "gate_commands"):
             spec.pop(key)
-        (run / "run.json").write_text(json.dumps(spec))
+        (run / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         with mock.patch.object(dispatch, "launch", side_effect=self._fake()):
             rc, out, _ = self._main("--resume", run.name, "--message", "go on", "--run-dir", str(self.runs))
         self.assertEqual(rc, 4, out)
@@ -672,29 +672,29 @@ class BrokerGrantTest(GrantsBase):
         spec = {"schema_version": 1, "run_id": "lead-1", "model": "sol", "effort": "high", "cwd": str(self.repo),
                 "chain": ["CoS", "sol"], "worker_models": ["haiku"], "fan_out": {"width": 1, "total": 2, "depth": 1},
                 "permission_mode": "default"}
-        (self.run_dir / "run.json").write_text(json.dumps(spec))
+        (self.run_dir / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         return spec
 
     def _request(self, rid, **slots):
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         data.update(slots)
         req = {"schema_version": 1, "request_id": rid, "model": "haiku", "effort": "low", "tier": "grunt",
                "slots": data}
         path = self.run_dir / "inbox" / f"{rid}.request.json"
-        path.write_text(json.dumps(req))
+        path.write_text(json.dumps(req), encoding="utf-8")
 
     def _serve(self):
-        (self.run_dir / "inbox" / "lead.done").write_text("")
+        (self.run_dir / "inbox" / "lead.done").write_text("", encoding="utf-8")
         with mock.patch.object(dispatch, "launch", side_effect=self._fake()), contextlib.redirect_stderr(io.StringIO()):
             return dispatch.serve(self.run_dir, poll_interval=0.01, idle_timeout=5)
 
     def _result(self, rid):
-        return json.loads((self.run_dir / f"{rid}.result.json").read_text())
+        return json.loads((self.run_dir / f"{rid}.result.json").read_text(encoding="utf-8"))
 
     def test_bash_allow_is_broker_owned(self):
         spec = self._manifest()
         req = {"schema_version": 1, "request_id": "r1", "model": "haiku", "effort": "low", "tier": "grunt",
-               "slots": dict(json.loads(EXAMPLE.read_text()), BASH_ALLOW="git blame")}
+               "slots": dict(json.loads(EXAMPLE.read_text(encoding="utf-8")), BASH_ALLOW="git blame")}
         self.assertEqual(dispatch._validate_fields(req, spec, "r1"), (None, "broker-owned-slot"))
         self.assertIn("BASH_ALLOW", dispatch.BROKER_OWNED_SLOTS)
 
@@ -708,7 +708,7 @@ class BrokerGrantTest(GrantsBase):
         self.assertEqual((res["status"], res["dispatch_exit_code"], res["outcome"], res["reason"]),
                          ("unverified", 4, "unverified", "gates-skipped-broker"))
         self.assertFalse(marker.exists())
-        spec = json.loads((self.run_dir / "run.json").read_text())
+        spec = json.loads((self.run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(spec["request_counts"]["unverified"], 1)
         self.assertEqual(spec["request_counts"]["green"], 0)
 
@@ -721,9 +721,9 @@ class BrokerGrantTest(GrantsBase):
         spec = self._manifest()
         child = self.run_dir / "workers" / "r1" / "runs" / "c1"
         child.mkdir(parents=True)
-        (child / "run.json").write_text(json.dumps({"session_id": "s", "model": "haiku"}))
+        (child / "run.json").write_text(json.dumps({"session_id": "s", "model": "haiku"}), encoding="utf-8")
         for status, ok in (("unverified", True), ("green", True), ("red", True), ("refused", False)):
-            (self.run_dir / "r1.result.json").write_text(json.dumps({"status": status}))
+            (self.run_dir / "r1.result.json").write_text(json.dumps({"status": status}), encoding="utf-8")
             plan, why = dispatch.plan_resume(self.run_dir, spec, "r1", "go", lambda r: True)
             self.assertEqual(plan is not None, ok, (status, why))
             if not ok:

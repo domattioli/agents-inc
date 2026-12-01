@@ -63,7 +63,7 @@ class ConsentTest(unittest.TestCase):
     def test_nothing_pending_asks_nothing(self):
         from agents_inc.install.host_wiring import settings_plan
         target, text, _ = settings_plan(self.paths)
-        target.write_text(text)
+        target.write_text(text, encoding="utf-8")
         ok, out = self._ask(io.StringIO())
         self.assertTrue(ok); self.assertEqual(out, "")
 
