@@ -13,7 +13,7 @@ import re
 import sys
 from pathlib import Path
 
-from agents_inc import ledger, native_names
+from agents_inc import ledger, native_names, scout_route
 
 _MODELS_PATH = Path(__file__).resolve().parent / "models.json"
 _TASK_CAP = 80
@@ -130,30 +130,16 @@ def dispatch_row(payload) -> dict | None:
             if duration is not None:
                 row["seconds"] = duration / 1000
     else:
-        decisions = tool_input.get("scout_decisions")
-        if tool_input.get("conversation_id") and isinstance(decisions, list):
+        decisions, error = scout_route.valid_scout_decisions(
+            tool_input.get("conversation_id"), tool_input.get("scout_decisions"))
+        if decisions and not error:
             row["scout_decisions"] = [
-                {"request": item["request"][:_TASK_CAP], "decision": item["decision"]}
-                for item in decisions if isinstance(item, dict)
-                and isinstance(item.get("request"), str) and item.get("decision") in ("granted", "trimmed", "refused")
-            ]
+                {"request": item["request"][:_TASK_CAP], "decision": item["decision"]} for item in decisions]
         response = payload.get("tool_response")
-        if isinstance(response, dict):
-            content = response.get("content")
-            response = "\n".join(item.get("text", "") for item in content
-                                 if isinstance(item, dict) and isinstance(item.get("text"), str)) if isinstance(content, list) else response.get("text", "")
-        prefix = "scout_requests (supervisor decides each"
-        if isinstance(response, str) and prefix in response:
-            row["scout_requests"] = 0
-            start = response.rfind(prefix)
-            separator = response.find(": ", start + len(prefix))
-            if separator != -1:
-                try:
-                    requests, _ = json.JSONDecoder().raw_decode(response[separator + 2:])
-                    if isinstance(requests, list):
-                        row["scout_requests"] = len(requests)
-                except ValueError:
-                    pass
+        structured = response.get("structuredContent") if isinstance(response, dict) else None
+        requests = structured.get("scout_requests") if isinstance(structured, dict) else None
+        if isinstance(requests, list):
+            row["scout_requests"] = len(requests)
     return row
 
 

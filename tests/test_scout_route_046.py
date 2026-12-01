@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 from unittest import mock
 
-from agents_inc import host_ledger
+from agents_inc import host_ledger, scout_route
 
 
 MCP = Path(__file__).resolve().parents[1] / "skills/codex-bridge/mcp/codex_agent_mcp.py"
@@ -30,8 +30,7 @@ class ScoutRouteTests(unittest.TestCase):
         self.assertEqual(luna, "Do work")
 
     def test_requests(self):
-        _, content = self.call(stdout="Answer\n\nSCOUT REQUEST: First?  \nSCOUT REQUEST: \n"
-                                      " SCOUT REQUEST: ignored\nSCOUT REQUEST: Second?\n", model="terra")
+        _, content = self.call(stdout="Answer\n\nSCOUT REQUEST: First?  \nSCOUT REQUEST: Second?\n", model="terra")
         self.assertEqual(json.loads(content[-1]["text"].split("): ", 1)[1]), ["First?", "Second?"])
         self.assertEqual(content[1]["text"], "conversation_id: T-1")
         _, no_requests = self.call(stdout="No requests")
@@ -43,7 +42,7 @@ class ScoutRouteTests(unittest.TestCase):
             self.assertEqual(prompt, "Do work")
             self.assertEqual(len(content), 2)
         self.assertFalse(mod.scout_eligible("unknown"))
-        stdout = ("SCOUT REQUEST: early\n\n```text\nSCOUT REQUEST: fenced\n```\n"
+        stdout = ("SCOUT REQUEST: early\n\n```text\nSCOUT REQUEST: fenced\n```\n\n"
                   "SCOUT REQUEST: late\n")
         self.assertEqual(mod.parse_scout_requests(stdout), ["late"])
         self.assertEqual(mod.parse_scout_requests("```\n\nSCOUT REQUEST: fenced\n```"), [])
@@ -72,17 +71,52 @@ class ScoutRouteTests(unittest.TestCase):
             unchanged = host_ledger.dispatch_row({**payload, "tool_response": {"content": [{"text": "answer"}]}})
             self.assertEqual(base, unchanged)
             data = {**payload, "tool_input": {**payload["tool_input"], "conversation_id": "T-1", "scout_decisions": [
-                {"request": "x" * 100, "decision": "granted", "note": "private"},
-                {"request": "y", "decision": "pending"}, {"request": 2}, None]},
-                "tool_response": {"content": [{"text": 'scout_requests (supervisor decides each): ["fake"]'},
-                                               {"text": 'scout_requests (supervisor decides each): ["a", "b"]'}]}}
+                {"request": "x" * 100, "decision": "granted", "note": "private"}]},
+                "tool_response": {"content": [{"text": 'scout_requests (supervisor decides each): ["fake"]'}],
+                                  "structuredContent": {"scout_requests": ["a", "b"]}}}
             row = host_ledger.dispatch_row(data)
             self.assertEqual(row["scout_decisions"], [{"request": "x" * 80, "decision": "granted"}])
             self.assertEqual(row["scout_requests"], 2)
             del data["tool_input"]["conversation_id"]
             self.assertNotIn("scout_decisions", host_ledger.dispatch_row(data))
-            data["tool_response"] = "scout_requests (supervisor decides each): [broken"
-            self.assertEqual(host_ledger.dispatch_row(data)["scout_requests"], 0)
+            imitation = {**payload, "tool_response": {"content": [{"text": 'scout_requests (supervisor decides each): ["a", "b"]'}]}}
+            self.assertNotIn("scout_requests", host_ledger.dispatch_row(imitation))
+            self.assertNotIn("scout_requests", host_ledger.dispatch_row({**payload, "tool_response": "x"}))
+
+    def test_structured_content(self):
+        proc = mock.Mock(returncode=0)
+        proc.communicate.return_value = ("A\n\nSCOUT REQUEST: Q?\n", "")
+        with mock.patch.object(mod, "token_preflight", return_value=""), mock.patch.object(mod.subprocess, "Popen", return_value=proc):
+            result = mod.handle_tools_call(1, {"name": "DelegateAgent", "arguments": {"prompt": "w", "model": "terra"}})["result"]
+        self.assertEqual(result["structuredContent"], {"scout_requests": ["Q?"]})
+
+    def test_parse_blocks(self):
+        parse = mod.parse_scout_requests
+        self.assertEqual(parse("a\n\nSCOUT REQUEST: Q\nthanks"), [])
+        self.assertEqual(parse("a\n\nSCOUT REQUEST: Q\nSCOUT REQUEST: R"), ["Q", "R"])
+        self.assertEqual(parse("~~~\nSCOUT REQUEST: x\n~~~\n\nSCOUT REQUEST: Q"), ["Q"])
+        self.assertEqual(parse("~~~\nx\n```\nSCOUT REQUEST: Q\n~~~"), [])
+        self.assertEqual(parse("````\n```\nSCOUT REQUEST: x\n````\n\nSCOUT REQUEST: Q"), ["Q"])
+        self.assertEqual(parse("````\n```\n\nSCOUT REQUEST: Q\n"), [])
+        self.assertEqual(parse("a\n```\nSCOUT REQUEST: Q"), [])
+
+    def test_shared_validation(self):
+        good = {"request": "r", "decision": "granted", "note": "n"}
+        cases = [("T-1", [{**good, "note": ""}]), ("T-1", [{k: v for k, v in good.items() if k != "note"}]),
+                 ("bad id!", [good]), ("", [good]), ("T-1", [{**good, "decision": "maybe"}]),
+                 ("T-1", []), ("T-1", [good, None])]
+        for cid, decisions in cases:
+            valid, error = scout_route.valid_scout_decisions(cid, decisions)
+            self.assertIsNone(valid)
+            self.assertTrue(error)
+            result = mod.handle_tools_call(1, {"name": "DelegateAgent", "arguments": {
+                "prompt": "w", "conversation_id": cid or None, "scout_decisions": decisions}})["result"]
+            self.assertTrue(result["isError"])
+            payload = {"tool_name": "mcp__x__DelegateAgent", "tool_use_id": "1", "tool_input": {
+                "prompt": "t", "conversation_id": cid, "scout_decisions": decisions}}
+            with mock.patch.object(host_ledger.ledger, "_now_iso", return_value="now"):
+                self.assertNotIn("scout_decisions", host_ledger.dispatch_row(payload))
+        self.assertEqual(scout_route.valid_scout_decisions("T-1", [good]), ([good], None))
 
 
 if __name__ == "__main__":
