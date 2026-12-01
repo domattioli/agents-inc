@@ -1002,3 +1002,16 @@ Status: accepted, ruled by the operator on 2026-11-23 before spike S2 ran. Phase
 - Spike S2 gives one live run per supported delivery path, each showing the sender's identity and the Worker's receipt. A path with no passing run is not supported by D91 and stays out of the Board. Running the spike is not enough.
 
 The different-vendor review was done once by sol on 2026-11-23 (needs-fixes, then fixed). A second review of the final text is not required unless the text changes materially.
+
+## D92 — Scout requests from a DelegateAgent delegate (2026-12-01, status: accepted by the operator 2026-12-01 in principle; text pending cross-vendor review; spec 046 slice 1)
+
+A Codex delegate inside DelegateAgent gets Grunt scout work done on the same terms as a native Anthropic subagent. Native case today: a Claude subagent may start a nested subagent with the Agent tool (DELEGATION-MODEL, Agent-tool subagents nest; chain Opus to Sonnet to Haiku verified). The host permission flow approves or denies each such call, the supervisor sees the nested agent and its transcript under the session `subagents/` directory, and `host_ledger` records the Agent call from its PostToolUse payload. Rung limits come from D46.3: a Workhorse sub-delegates only to the Grunt rung; a Grunt never sub-delegates.
+
+A DelegateAgent delegate runs Codex read-only with no network and cannot start a subagent. So the request goes up instead:
+
+1. The delegate (Workhorse rung or higher) ends its reply with one `SCOUT REQUEST: <question>` line per scout it wants, then stops. The MCP server returns the requests as a `scout_requests` block. luna gets no scout note.
+2. The supervisor decides each request: grant, trim or refuse. This decision sits where the host approval sits in the native case. There is no fixed count cap.
+3. The supervisor runs each granted request as a Grunt read task on the model the routing table gives for that task (no new model rule), then resumes the delegate with `conversation_id` and `scout_decisions` (request, decision, note), with the results in the prompt.
+4. `host_ledger` records `scout_requests` (count) on the DelegateAgent row that asked, and `scout_decisions` on the row that resumed. The scout itself is recorded as any native Agent call.
+
+Out of this slice: network rules, read paths outside cwd and write access for DelegateAgent delegates (later 046 slices). A Grunt's own write authority is unchanged by this entry.

@@ -14,6 +14,7 @@ SEAT_TIERS = {"luna": "grunt", "terra": "workhorse", "sol": "orchestrator", "ast
 TIMEOUT_BY_EFFORT = {"high": 900, "xhigh": 1800}
 DEFAULT_TIMEOUT = 300
 EFFORTS = ["low", "medium", "high", "xhigh"]
+SCOUT_NOTE = ("Scouts: you cannot start a subagent. To ask your supervisor for a Grunt read-only scout, put one line per request in your reply: SCOUT REQUEST: <one-sentence read-only question>. Then stop and wait; the supervisor grants, trims or refuses each request and resumes this conversation with the results. A Workhorse or higher rung may ask; a Grunt (luna) may not.")
 
 
 def _pinned_seats(path=ROUTING, fallback="gpt-6-luna"):
@@ -112,7 +113,8 @@ def handle_tools_list(req_id):
                                     "or use `agents-inc dispatch` for write work. Time limit: %ds by default and for "
                                     "low/medium, %ds high, %ds xhigh; overall deadline is the limit plus 30s. "
                                     "Preflight checks Codex login and enabled MCP bearer token environment variables; "
-                                    "after a timeout, resume with conversation_id."
+                                    "after a timeout, resume with conversation_id. "
+                                    "Scouts: the delegate may reply with SCOUT REQUEST lines; the supervisor grants, trims or refuses each and resumes with scout_decisions."
                                     % (", ".join(models), DEFAULT_TIMEOUT, TIMEOUT_BY_EFFORT["high"],
                                        TIMEOUT_BY_EFFORT["xhigh"])),
                     "inputSchema": {
@@ -136,6 +138,19 @@ def handle_tools_list(req_id):
                             "conversation_id": {
                                 "type": "string",
                                 "description": "Thread id from a previous call; resumes that conversation"
+                            },
+                            "scout_decisions": {
+                                "type": "array",
+                                "description": "The supervisor's decisions on the previous reply's scout requests",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "request": {"type": "string"},
+                                        "decision": {"type": "string", "enum": ["granted", "trimmed", "refused"]},
+                                        "note": {"type": "string"}
+                                    },
+                                    "required": ["request", "decision", "note"]
+                                }
                             }
                         },
                         "required": ["prompt"]
@@ -237,6 +252,16 @@ def handle_tools_call(req_id, params):
     if not prompt:
         return _result(req_id, "Error: prompt required", True)
 
+    decisions = args.get("scout_decisions")
+    if isinstance(decisions, list):
+        lines = ["Supervisor scout decisions:"]
+        for item in decisions:
+            if isinstance(item, dict) and all(isinstance(item.get(k), str) for k in ("decision", "request", "note")):
+                lines.append("{decision}: {request} -- {note}".format(**item))
+        prompt = "\n".join(lines) + "\n\n" + prompt
+    if model != "luna":
+        prompt += "\n\n" + SCOUT_NOTE
+
     # Resolve script path
     script_dir = os.path.dirname(os.path.abspath(__file__))
     script_path = os.path.join(script_dir, "..", "scripts", "codexagent.sh")
@@ -303,6 +328,10 @@ def handle_tools_call(req_id, params):
     for line in stderr.splitlines():
         if line.startswith("CONVERSATION_ID="):
             content.append({"type": "text", "text": "conversation_id: " + line.split("=", 1)[1].strip()})
+    requests = [line[len("SCOUT REQUEST:"):].strip() for line in stdout.splitlines()
+                if line.startswith("SCOUT REQUEST:") and line[len("SCOUT REQUEST:"):].strip()]
+    if requests:
+        content.append({"type": "text", "text": "scout_requests (supervisor decides each: grant, trim or refuse; run each granted one as a Grunt read task under the routing table, then resume with conversation_id and pass scout_decisions): " + json.dumps(requests)})
     return {"jsonrpc": "2.0", "id": req_id, "result": {"content": content}}
 
 

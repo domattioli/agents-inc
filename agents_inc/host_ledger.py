@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -128,6 +129,29 @@ def dispatch_row(payload) -> dict | None:
             duration = _token_counter({"ms": response.get("totalDurationMs")})("ms")
             if duration is not None:
                 row["seconds"] = duration / 1000
+    else:
+        decisions = tool_input.get("scout_decisions")
+        if isinstance(decisions, list):
+            row["scout_decisions"] = [
+                {"request": item["request"][:_TASK_CAP], "decision": item["decision"]}
+                for item in decisions if isinstance(item, dict)
+                and isinstance(item.get("request"), str) and isinstance(item.get("decision"), str)
+            ]
+        response = payload.get("tool_response")
+        if isinstance(response, dict):
+            content = response.get("content")
+            response = "\n".join(item.get("text", "") for item in content
+                                 if isinstance(item, dict) and isinstance(item.get("text"), str)) if isinstance(content, list) else response.get("text", "")
+        if isinstance(response, str) and "scout_requests" in response:
+            row["scout_requests"] = 0
+            match = re.search(r"scout_requests[^\n]*?:\s*(\[)", response)
+            if match:
+                try:
+                    requests, _ = json.JSONDecoder().raw_decode(response[match.start(1):])
+                    if isinstance(requests, list):
+                        row["scout_requests"] = len(requests)
+                except ValueError:
+                    pass
     return row
 
 
