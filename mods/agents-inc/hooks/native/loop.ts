@@ -15,9 +15,9 @@ const MCP_DESC_CAP = 200
 // sleeps mid-step does not fail the step on time alone (macOS stress run, 2026-10-25).
 // Per run: the adapter's run timeout flag (`agents-inc run --timeout`) kills the model process at the limit; this
 // hook's own timer is a backstop STEP_GRACE_S later. A Codex model call stalled with no output for the whole 300 s
-// limit, then the step failed (macOS, 2026-11-11; rollout 01a1cb10 stops at 14:45:01). Default 60 s; normal steps take
+// limit, then the step failed (macOS, 2026-11-11; rollout 01a1cb10 stops at 14:45:01). Default 300 s; normal steps take
 // 3-25 s. The adapter's timeoutEnv (AGENTS_INC_LUNA_STEP_TIMEOUT_S for luna) overrides it.
-export const STEP_TIMEOUT_S = 60
+export const STEP_TIMEOUT_S = 300
 const STEP_GRACE_S = 15
 // A stateless guest sleeps inside `agents-inc native step` between rate-limit retries (up to 65 s, native_http.WAIT_BUDGET_S).
 // `--timeout` is only the socket timeout of each request, so the sleeps are bounded by this hook timer alone: it waits
@@ -118,7 +118,8 @@ const FINAL_RULES =
   'When the task is done, reply with your full report in "say" and "tools": []. That reply ends your run.\n' +
   'There is no SubagentHandback tool here; never call it.\n'
 
-const AGENT_PROMPT = 'You are a general-purpose agent. Complete the task you are given, then hand your report back.'
+const AGENT_PROMPT = 'You are a general-purpose agent. Complete the task you are given, then hand your report back. ' +
+  'Start steps for a guest agent: apply caveman ultra wording to your chat replies, skip any session-resume or session-start script, and start the task at once. Decide routine choices yourself and proceed; nobody can answer a question. A target file that does not exist yet is not a blocker when the task is to create it: write it.'
 
 // Ungrounded values (steps5 runs 7 and 10, 2026-11-11): luna handed back "A=173 B=95 C=41 D=7 E=2" after four Bash steps, and
 // "C=208 D=64 E=127" after two, numbers no tool produced. In a hand-back, a KEY=<number> or KEY: <number> whose number is in
@@ -259,6 +260,15 @@ function resultText(content: unknown): string {
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return content === undefined ? '' : JSON.stringify(content)
   return content.map(b => (b && typeof b === 'object' && typeof (b as Block).text === 'string' ? (b as Block).text : `[${(b as Block)?.type ?? 'block'}]`)).join('\n')
+}
+
+export function noVerdict(messages: readonly Msg[]): string | null {
+  const last = [...messages].reverse().find(m => m.role === 'user')
+  const result = (last?.content ?? []).find(b => b.type === 'tool_result' && /auto mode classifier gave no verdict/i.test(resultText(b.content)))
+  if (!result) return null
+  const call = messages.flatMap(m => m.content ?? []).find(b => b.type === 'tool_use' && b.id === result.tool_use_id)
+  const name = typeof call?.name === 'string' ? ` for ${call.name}` : ''
+  return `the host auto-mode classifier gave no verdict${name} ("${resultText(result.content).slice(0, 200)}"). The host refused the call; this run stops at the first no-verdict. Retry later or use a Claude rung.`
 }
 
 // Every message in order, every block kept: text as written, calls as name + JSON, results capped.
@@ -932,6 +942,20 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     // The harness announces SubagentHandback in a reminder when it serves it; a background agent on some builds has none
     // and loops on "No such tool available" if told to call it (Linux, Claude Code 2.1.310, 2026-10-24).
     const hand = tools.some(t => t.name === HANDBACK) || JSON.stringify(messages).includes(HANDBACK_CUE)
+    const verdict = noVerdict(messages)
+    if (verdict !== null) {
+      const text = `${S.agent} failed: ${verdict}`
+      const out = handback({ say: text, tools: [] }, hand)
+      S.ran.set(id, { outcome: 'failed', usage: S.ran.get(id)?.usage ?? ZERO })
+      yield { kind: 'text', index: 0, text }
+      for (const [index, tool] of out.tools.entries()) {
+        yield { kind: 'tool', index: index + 1, id: `${S.agent}_${e.turnId}_${e.index}_${index}`, name: tool.name }
+        yield { kind: 'input', index: index + 1, json: JSON.stringify(tool.input) }
+      }
+      const stopReason = out.tools.length ? 'tool_use' : 'end_turn'
+      yield { kind: 'stop', stopReason, usage: null }
+      return { turnId: e.turnId, index: e.index, answer: text, toolUses: out.tools, stopReason, usage: null }
+    }
     // A chat-only model gets an empty catalog; the hand-back tool stays, because it is how the turn ends.
     const offeredTools = S.chatOnly ? [] : adapter.kind === 'stateless' ? guestTools(tools) : tools
     const names = [...offeredTools.filter(t => t.name !== HANDBACK).map(t => t.name), ...(hand ? [HANDBACK] : [])]

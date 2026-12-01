@@ -240,7 +240,7 @@ def stale_refusal(paths: InstallPaths) -> str:
     else:
         how = "measured now"
     return (f"agents-inc dispatch refused: INSTALL_STALE (installed bundle differs from {source}; {how}). "
-            f"Run: agents-inc repair --source {source}")
+            f"Operator: run this yourself in a terminal (it edits your Claude user settings, so an agent must not run it): agents-inc repair --source {source}")
 
 def _sandbox_exclusion(paths: InstallPaths) -> list[str]:
     """#100: a Claude Code session that sandboxes Bash cannot start a dispatch (#94) until `agents-inc dispatch *` (or the legacy `agents-inc *`) sits in
