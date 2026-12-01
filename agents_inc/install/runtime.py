@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 
 from .live_events import _stream_run
+from .read_denylist import SECRET_READ_GLOBS
 
 import json
 import sys
@@ -129,9 +130,14 @@ def _toml_key(path) -> str:
     return f'"{text}"'
 
 
+def codex_secret_denies(globs):
+    """Anchor secret globs for Codex filesystem profile keys."""
+    return tuple("/" + glob if glob.startswith("**/") else "/**/" + glob for glob in globs)
+
+
 def permission_profile(cwd: Path, write: bool, home: Path | None = None,
                        write_dir: Path | None = None, extra_deny: tuple = (), extra_read: tuple = (),
-                       extra_write: tuple = ()) -> dict[str, str]:
+                       extra_write: tuple = (), read_parity: bool = False) -> dict[str, str]:
     """Filesystem grants for tool commands. Anything absent (all of HOME except cwd) is unreadable.
     D51: with write_dir (the Lead's run directory), write goes to write_dir/inbox only; write_dir and cwd stay
     read, so run.json, workers/ and results are broker-owned. Without it, --write grants cwd (legacy)."""
@@ -140,6 +146,11 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
               _toml_key("/private/tmp"): "read",
               _toml_key("/System/Library/Perl"): "read",  # /usr/bin/shasum and other perl tools need libperl
               _toml_key(cwd): "write" if (write and write_dir is None) else "read"}
+    if read_parity:
+        grants[_toml_key("/")] = "read"
+        grants[_toml_key(Path(os.path.realpath(home)) / ".codex")] = "none"
+        for glob in codex_secret_denies(SECRET_READ_GLOBS):
+            grants[f'"{glob}"'] = "none"
     if write_dir is not None:
         if (Path(write_dir) / "inbox").is_symlink():
             raise ValueError(f"run-dir inbox must not be a symlink: {Path(write_dir) / 'inbox'}")
@@ -172,11 +183,11 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
 
 def permission_args(cwd: Path, write: bool, home: Path | None = None, write_dir: Path | None = None,
                     extra_deny: tuple = (), extra_read: tuple = (), network: bool = False,
-                    extra_write: tuple = ()) -> list[str]:
+                    extra_write: tuple = (), read_parity: bool = False) -> list[str]:
     """network (#66): opt-in outbound access for tool commands; off unless asked."""
     body = ", ".join(f"{k}={chr(34)}{v}{chr(34)}"
                      for k, v in permission_profile(cwd, write, home, write_dir, extra_deny, extra_read,
-                                                    extra_write).items())
+                                                    extra_write, read_parity).items())
     return (["-c", f'default_permissions="{PROFILE}"', "-c", f"permissions.{PROFILE}.filesystem={{{body}}}"]
             + (["-c", f"permissions.{PROFILE}.network={{enabled=true}}"] if network else []))
 
@@ -476,7 +487,8 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
                      extra_deny: tuple = (), lead_home: Path | None = None, home_repo: str | None = None,
                      json_out: Path | None = None, worker: tuple | None = None, extra_read: tuple = (),
                      network: bool = False, tool_tmp: Path | None = None, host_tools: bool = False,
-                     host_catalog: Path | None = None, no_extensions: bool = False) -> list[str]:
+                     host_catalog: Path | None = None, no_extensions: bool = False,
+                     read_parity: bool = False) -> list[str]:
     """host_tools (tool-free runs only): replace Codex's base instructions with NO_TOOL_INSTRUCTIONS and serve the
     stripped catalog (host_catalog, else built from the real Codex home; HostToolsCatalogMissing when absent). json_out adds `--json -o <json_out>` (D54 session capture); worker=(channel_dir, request_id) adds the
     ask_lead MCP server. network (#66) turns on outbound access for tool commands. tool_tmp (#66): a writable
@@ -502,11 +514,11 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
         raise ValueError("--lead needs tools on and no --run-dir")
     if lead_dir is not None and worker is not None:
         raise ValueError("a Lead gets the broker server, not the Worker ask_lead server")
-    if not tools and extra_deny:
+    if not tools and extra_deny:  # a tool-free run reads no files, so read_parity changes nothing here
         # Broker Worker without a shell tool (luna): emit the deny profile too, so the D51 promise holds on every rung.
         # `-s` is dropped here only: a sandbox_mode override silently replaces default_permissions (proved 2026-10-04);
         # the profile grants cwd read only and shell_tool stays off.
-        argv = ([str(executable), "exec", "-m", slug] + common + permission_args(cwd, False, extra_deny=extra_deny)
+        argv = ([str(executable), "exec", "-m", slug] + common + permission_args(cwd, False, extra_deny=extra_deny, read_parity=read_parity)
                 + no_tool_args(host_tools, slug, host_catalog))
     elif not tools:
         argv = [str(executable), "exec", "-m", slug, "-s", "read-only"] + common + no_tool_args(host_tools, slug, host_catalog)
@@ -523,7 +535,8 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
                                                               "-c", 'shell_environment_policy.set.GIT_CONFIG_GLOBAL="/dev/null"']
                 + tmp_env
                 + permission_args(cwd, write, write_dir=write_dir, extra_deny=extra_deny, extra_read=extra_read,
-                                  network=network, extra_write=() if tool_tmp is None else (tool_tmp,))
+                                  network=network, extra_write=() if tool_tmp is None else (tool_tmp,),
+                                  read_parity=read_parity)
                 + (lead_args(model, lead_dir, None, lead_home, home_repo) if lead_dir is not None else []))
     if no_extensions and tools:  # non-git read-only run: no plugin, app or sub-agent tool (tool-free runs have NO_TOOL_ARGS)
         argv += EXTENSION_OFF_ARGS
@@ -540,7 +553,8 @@ def build_codex_resume_argv(executable: Path, thread_id: str, message: str, mode
                             extra_deny: tuple = (), json_out: Path | None = None,
                             worker: tuple | None = None, extra_read: tuple = (), network: bool = False,
                             tool_tmp: Path | None = None, host_tools: bool = False,
-                            host_catalog: Path | None = None, no_extensions: bool = False) -> list[str]:
+                            host_catalog: Path | None = None, no_extensions: bool = False,
+                            read_parity: bool = False) -> list[str]:
     """D54: `codex exec resume <thread_id> ... <message>` with the same model, effort, -c and permission flags as
     the original run. `exec resume` takes no -C or -s: the caller runs it with cwd set, and `-s <mode>` becomes
     `-c sandbox_mode=<mode>`. The message is the PROMPT positional; a leading space keeps a message that starts
@@ -550,7 +564,7 @@ def build_codex_resume_argv(executable: Path, thread_id: str, message: str, mode
     base = build_codex_argv(executable, model, effort, cwd, supported_efforts, model_map, tools, write, write_dir,
                             None, extra_deny, None, None, json_out, worker, extra_read=extra_read, network=network,
                             tool_tmp=tool_tmp, host_tools=host_tools, host_catalog=host_catalog,
-                            no_extensions=no_extensions)
+                            no_extensions=no_extensions, read_parity=read_parity)
     rest, flags, i = base[2:-1], [], 0  # between [exe, "exec"] and the stdin marker "-"
     while i < len(rest):
         if rest[i] == "-C":
@@ -604,7 +618,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
               extra_deny: tuple = (), isolate_home: bool = False, thread_out: dict | None = None,
               resume_thread: str | None = None, worker: tuple | None = None, extra_read: tuple = (),
               network: bool = False, timeout_s: float | None = None, on_line=None, host_tools: bool = False,
-              on_start=None, no_extensions: bool = False) -> int:
+              on_start=None, no_extensions: bool = False, read_parity: bool = False) -> int:
     """timeout_s: kill the child's process group after that many seconds and return 124 (None: no deadline).
     on_line (spec 027): called with each JSONL stdout line while the child runs; json mode only.
     thread_out (D54): run with `--json -o`, store the thread id in thread_out["thread_id"], and write the last
@@ -689,7 +703,8 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             argv = build_codex_resume_argv(executable, resume_thread, prompt, model, effort, cwd, supported_efforts,
                                            model_map, tools, write, write_dir, deny, json_out, worker,
                                            extra_read=extra_read, network=network, tool_tmp=tool_tmp,
-                                           host_tools=host_tools, host_catalog=host_catalog, no_extensions=no_extensions)
+                                           host_tools=host_tools, host_catalog=host_catalog, no_extensions=no_extensions,
+                                           read_parity=read_parity)
             prompt, extra = "", {"cwd": str(cwd)}  # the message rides the PROMPT positional; resume has no -C
         else:
             if tools and worker is None and prompt.strip():  # #160: nobody answers a question in `codex exec`
@@ -697,7 +712,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             argv = build_codex_argv(executable, model, effort, cwd, supported_efforts, model_map, tools, write, write_dir,
                                     lead_dir, deny, lead_home, home_repo, json_out, worker, extra_read=extra_read,
                                     network=network, tool_tmp=tool_tmp, host_tools=host_tools, host_catalog=host_catalog,
-                                    no_extensions=no_extensions)
+                                    no_extensions=no_extensions, read_parity=read_parity)
         line_cb = on_line if json_mode else None  # Lead runs (no --json) get lifecycle events only
         if timeout_s:
             result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start)

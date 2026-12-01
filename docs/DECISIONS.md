@@ -1002,3 +1002,15 @@ Status: accepted, ruled by the operator on 2026-11-23 before spike S2 ran. Phase
 - Spike S2 gives one live run per supported delivery path, each showing the sender's identity and the Worker's receipt. A path with no passing run is not supported by D91 and stays out of the Board. Running the spike is not enough.
 
 The different-vendor review was done once by sol on 2026-11-23 (needs-fixes, then fixed). A second review of the final text is not required unless the text changes materially.
+
+## D93 — Codex delegates read what a native subagent reads, minus the secret deny list (2026-12-01, status: accepted by the operator 2026-12-01 (batch B1 interview); amends the Codex read rule of D49 and the cwd-only read note of D68; leaves D69 and D76 unchanged; #112 item 3, #135 item 3)
+
+Rule. A Codex delegate that `agents-inc dispatch` starts (astra, sol, terra, luna, and broker Codex Workers) may read what a native subagent in the same session could read. The Codex permission profile grants read on `/` and denies the secret wall. There is no per-dispatch read slot.
+
+Secret wall. One list, `SECRET_READ_GLOBS`, feeds both vendors: Claude delegates get `Read(<glob>)` denies in `--settings`; Codex delegates get one anchored `/**/<glob>` entry set to `none` per glob. The home folders in `HARD_DENY` and `~/.codex` (except `skills` and `generated_images`) stay `none`. This change adds `.git-credentials`, `*.jks`, `*.keystore`, `*.tfvars`, `.kube/`, `.docker/config.json`, `secrets.*`, `service-account*.json`, `.htpasswd`, `.config/gh/hosts.yml` and `.config/gcloud/` to the list. `.config/` as a whole is not on the list; under home it stays denied for Codex through `HARD_DENY`. The comment that called the list a mirror of the slot screens was false and now says the two are separate.
+
+Evidence. codex-cli 0.172.0 on macOS enforces anchored glob keys: with `/`=read and `/**/*.jks`=none, reading a `.jks` file fails with "Operation not permitted", other files read, and a glob `none` also beats a `write` grant on cwd. An unanchored key (`**/*.jks`) is rejected at startup, so the anchoring is required. If a Codex release stops enforcing glob keys, read parity must be switched off before the wall breaks; the live test in `tests/test_codex_read_parity.py` checks this.
+
+Out of scope. Free-provider models (D76) keep their current reads. Writes, network (D56) and the DelegateAgent tool are unchanged.
+
+Review. A canon edit needs a reviewer from another vendor (D46): sol.

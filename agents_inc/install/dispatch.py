@@ -32,6 +32,7 @@ from agents_inc.datafiles import repo_file, repo_root
 from . import free_launch, live_events, rules
 from .live_events import EventSink, _stream_run
 from .runtime import QUOTA_PATTERN, kill_and_reap
+from .read_denylist import SECRET_READ_GLOBS
 
 _LIVE_SINK: EventSink | None = None  # spec 027: events.jsonl writer of the dispatch run in progress
 EXIT_CANCELLED = 130  # spec 027 FR-011: the shell's code for a run ended by SIGINT
@@ -589,11 +590,6 @@ CLAUDE_WORKER_DENY = (".ssh", ".config", ".codex-bridge", ".codex", ".local", ".
 # #94: a broker Claude Worker already runs under our seatbelt. Its own Claude Code Bash sandbox would nest sandbox-exec
 # (rc 71, sandbox_apply: Operation not permitted), so the Worker turns that sandbox off for itself.
 WORKER_SETTINGS = '{"sandbox": {"enabled": false}}'
-# --restricted ignores the user's settings files, so their secret-file deny rules vanish; dispatch passes its own
-# (a --settings value still applies under --restricted). Mirrors the secret-path shapes of the other guards here.
-SECRET_READ_GLOBS = (
-    "**/.env", "**/.env.*", "**/*.env", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.netrc",
-    "**/.npmrc", "**/.pypirc", "**/credentials*", "**/*.p12", "**/*.pfx", "**/.aws/**", "**/.ssh/**", "**/.gnupg/**")
 
 
 def worker_settings_arg(base: bool, read_only: bool) -> str | None:
@@ -1057,7 +1053,7 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), _auth_hint(read_only):
         rc = run_codex(model, effort, cwd, io.StringIO(prompt), receipt, _efforts(paths.current.resolve()), env=env,
                        extra_deny=_BROKER_DENY if _BROKER_SAFE_WRITES else (), isolate_home=_BROKER_SAFE_WRITES or read_only,
-                       no_extensions=read_only,
+                       no_extensions=read_only, read_parity=True,
                        thread_out=None if lead_dir else thread, resume_thread=resume, worker=worker,
                        tools=codex_write or lead_dir is not None or read_tools, write=codex_write, lead_dir=lead_dir,
                        network=codex_write and codex_network and lead_dir is None, timeout_s=_turn_timeout(),
@@ -2298,12 +2294,6 @@ def _run_dir_phase(args, model, kind, effort, slots, slots_path, cwd, run_id, ru
                           f"{refusal}: {refusal.detail}")
             return EXIT_USAGE
     globs = scope_globs(_slot_str("FILES_IN_SCOPE", slots.get("FILES_IN_SCOPE", "")))
-    if kind == "codex":  # #167: the Codex sandbox reads only inside cwd; warn, never refuse
-        outside = outside_cwd_paths(_slot_str("TASK", slots.get("TASK", "")) + "\n"
-                                    + _slot_str("FILES_IN_SCOPE", slots.get("FILES_IN_SCOPE", "")), cwd)
-        if outside:
-            print(f"warning: {model} is a Codex delegate and cannot read outside cwd {cwd}: {' '.join(outside)}; "
-                  "copy the text inside cwd or inline it in the brief", file=sys.stderr)
     gates, bash_allow, why = _grants_from_slots(slots, cwd, sdir)
     if globs:
         why = ("refused-scope", f"FILES_IN_SCOPE has glob patterns the scope gate cannot match: {' '.join(globs)}; list exact paths")

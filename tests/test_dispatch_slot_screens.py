@@ -34,7 +34,7 @@ class AllowPathsTest(unittest.TestCase):
 
 
 class OutsideCwdWarningTest(DispatchBase):
-    """#167: a Codex delegate reads only inside cwd; dispatch warns on stderr and still runs."""
+    """Outside paths do not trigger the obsolete Codex read warning."""
 
     def _run(self, model, task):
         slots = self.slots(TASK=task)
@@ -46,10 +46,9 @@ class OutsideCwdWarningTest(DispatchBase):
         self.assertEqual(got, ["/etc/hosts", "~/notes.md", "../x.txt"])
         self.assertEqual(dispatch.outside_cwd_paths("none, src/a.py", cwd), [])
 
-    def test_codex_rung_warns_and_does_not_refuse(self):
+    def test_codex_rung_does_not_warn(self):
         rc, out, err = self._run("terra", "Summarize /opt/elsewhere/doc.md for me")
-        self.assertIn("/opt/elsewhere/doc.md", err)
-        self.assertIn("cannot read outside cwd", err)
+        self.assertNotIn("cannot read outside cwd", err)
         self.assertNotIn("cannot read outside cwd", out)
 
     def test_claude_rung_and_inside_paths_do_not_warn(self):
