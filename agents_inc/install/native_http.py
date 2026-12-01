@@ -260,6 +260,7 @@ def _seconds(value: str, now: float) -> float | None:
     v = value.strip()
     try:
         n = float(v)
+        if n > 1e12: n /= 1000
         return max(0.0, n - now) if n > 1e9 else max(0.0, n)
     except ValueError: pass
     parts = _DURATION.findall(v)
@@ -296,6 +297,7 @@ def ask(provider: str, slug: str, prompt: str, key: str, *, max_chars: int, time
             wait = min(told, RETRY_AFTER_CAP_S) if told is not None else (waits[used] if used < len(waits) else waits[-1] if waits else 0.0)
             if r.exhausted or used >= retries or slept + wait > WAIT_BUDGET_S:
                 err = r.error
+                err.headers, err.exhausted = r.headers, r.exhausted
                 if used: err.text += f" (after {used} retries)"; err.args = (err.text,)
                 raise err from None
             used += 1
