@@ -59,7 +59,7 @@ class NativeDailyLimit(unittest.TestCase):
     def test_expired_record_is_ignored(self):
         native.record_daily_limit(self.paths, "openrouter", 999, 900)
         self.assertIsNone(native.daily_limit(self.paths, "openrouter", now=1000))
-        self.assertEqual(native.status_one(self.paths, "gemma-31b", str(self.ws))["reason"], "ready")
+        self.assertEqual(native.status_one(self.paths, "gemma-31b", str(self.ws))["reason"].split(" ")[0], "ready")
 
     def test_epoch_milliseconds(self):
         self.assertEqual(native_http._seconds("1700003600000", 1700000000), 3600)

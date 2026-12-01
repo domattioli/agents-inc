@@ -43,6 +43,8 @@ DEFAULT_OFF = frozenset({"sol", "terra", "astra"})
 # Nickname -> provider and slug.
 NATIVE_MODELS: dict[str, dict] = {**{n: {"provider": "codex", "slug": None} for n in CODEX_NICKS}, **_free_nicknames()}
 ALLOW_FILE = "native-allow.json"
+DEFAULTS_FILE = "native-defaults.json"
+DEFAULT_SCOPES = ("all", "ask", "none")
 PROBE_FILE = "native-probes.json"
 DAILY_FILE = "native-daily-limit.json"
 PROBE_TTL_S = 7 * 86400
@@ -145,6 +147,30 @@ def _canon(p: str | Path) -> str:
     return cur
 
 
+def read_default(paths: InstallPaths, provider: str) -> str:
+    value = _read_json(paths.state / DEFAULTS_FILE).get(provider)
+    return value if value in DEFAULT_SCOPES else "ask"
+
+
+def write_default(paths: InstallPaths, provider: str, scope: str) -> None:
+    if provider not in FREE_PROVIDERS or scope not in DEFAULT_SCOPES:
+        raise ValueError("invalid free provider or authorization scope")
+    data = _read_json(paths.state / DEFAULTS_FILE)
+    data[provider] = scope
+    _write_json(paths.state / DEFAULTS_FILE, data)
+
+
+def deny(paths: InstallPaths, provider: str, workspace: str) -> dict:
+    if provider not in FREE_PROVIDERS: raise ValueError(f"invalid free provider: {provider!r}")
+    ws = _canon(workspace)
+    if not Path(ws).is_dir(): raise ValueError(f"workspace is not a directory: {workspace}")
+    record = {"workspace": ws, "provider": provider, "deny": True}
+    data = _read_json(paths.state / ALLOW_FILE)
+    rows = [r for r in data.get("records", []) if isinstance(r, dict) and not (isinstance(r.get("workspace"), str) and _same_dir(r["workspace"], ws) and r.get("provider") == provider)]
+    _write_json(paths.state / ALLOW_FILE, {"records": [*rows, record]})
+    return record
+
+
 # Workspace authorization (D76, data-model WorkspaceAuthorization).
 def allow(paths: InstallPaths, provider: str, workspace: str, write_dirs: list[str] | None = None, note: str = "") -> dict:
     if provider not in FREE_PROVIDERS: raise ValueError(f"authorization is for a free provider ({', '.join(FREE_PROVIDERS)}): {provider!r}")
@@ -159,23 +185,42 @@ def allow(paths: InstallPaths, provider: str, workspace: str, write_dirs: list[s
     return record
 
 
-def authorization(paths: InstallPaths, provider: str, cwd: str) -> dict | None:
+def _covering_records(paths: InstallPaths, provider: str, cwd: str) -> list[dict]:
     """The record covering cwd (the workspace itself or a directory inside it), or None. A directory counts when it is the
     same existing directory under another spelling (case, symlink). The record's write_dirs also come back spelled under
     cwd's own spelling, since the mod compares paths as text."""
     here = _real(cwd)
     spelled = os.path.abspath(os.path.expanduser(str(cwd)))
+    matches = []
     for r in _read_json(paths.state / ALLOW_FILE).get("records", []):
         if not isinstance(r, dict) or r.get("provider") != provider: continue
         ws = r.get("workspace")
         if not isinstance(ws, str): continue
         anc = here
         while True:  # some ancestor of cwd (cwd included) is the workspace directory, under whatever spelling
-            if _same_dir(anc, ws): return _respelled(r, ws, spelled, here, anc)
+            if _same_dir(anc, ws):
+                matches.append(_respelled(r, ws, spelled, here, anc)); break
             up = os.path.dirname(anc)
             if up == anc: break
             anc = up
-    return None
+    return matches
+
+
+def authorization(paths: InstallPaths, provider: str, cwd: str) -> dict | None:
+    records = _covering_records(paths, provider, cwd)
+    if any(r.get("deny") is True for r in records): return None
+    return next(iter(records), None)
+
+
+def effective_authorization(paths: InstallPaths, provider: str, cwd: str) -> tuple[dict | None, str]:
+    records = _covering_records(paths, provider, cwd)
+    if any(r.get("deny") is True for r in records): return None, "workspace-deny"
+    if records: return records[0], "workspace-record"
+    scope = read_default(paths, provider)
+    if scope == "all":
+        ws = _canon(cwd)
+        return {"workspace": ws, "provider": provider, "write_dirs": [os.path.join(ws, ".scratch")], "source": "install-default"}, "install-default"
+    return None, scope
 
 
 def _respelled(record: dict, ws: str, spelled: str, here: str, anc: str) -> dict:
@@ -193,11 +238,14 @@ def _respelled(record: dict, ws: str, spelled: str, here: str, anc: str) -> dict
     return {**record, "write_dirs": dirs}
 
 
-def needs_authorization(nick: str, provider: str, cwd: str) -> dict:
+def needs_authorization(nick: str, provider: str, cwd: str, scope: str | None = None) -> dict:
     ws = _canon(cwd)
-    return {"status": "needs-authorization", "model": nick, "provider": provider, "workspace": ws, "sends": SENDS,
+    result = {"status": "needs-authorization", "model": nick, "provider": provider, "workspace": ws, "sends": SENDS,
             "write_dirs": [os.path.join(ws, ".scratch")],
             "allow": f"agents-inc native allow {provider} --workspace {ws}"}
+    if scope == "none": result["machine_default"] = "none"
+    if scope == "workspace-deny": result["denied"] = True
+    return result
 
 
 # Probe cache (T026 writes it; status only reads it).
@@ -230,7 +278,7 @@ def status_one(paths: InstallPaths, nick: str, cwd: str = ".") -> dict:
     switch = read_switch(paths, nick)
     has_key = native_http.read_key(paths.home, entry["provider"]) is not None
     probe, probe_reason = probe_state(paths, nick)
-    record = authorization(paths, entry["provider"], cwd)
+    record, auth_source = effective_authorization(paths, entry["provider"], cwd)
     authorized = record is not None
     # fail (answered, no tool protocol) means chat only: offered with no tools. none, stale, unavailable, quota-paused stay not offered.
     chat_only = probe == "fail"
@@ -240,11 +288,16 @@ def status_one(paths: InstallPaths, nick: str, cwd: str = ".") -> dict:
     elif probe != "pass": reason = probe_reason
     elif authorized:
         reset = daily_limit(paths, entry["provider"])
-        reason = f"free daily limit spent; resets {_utc_iso(reset)}" if reset is not None else "ready"
+        if reset is not None: reason = f"free daily limit spent; resets {_utc_iso(reset)}"
+        else: reason = "ready (install default all)" if auth_source == "install-default" else "ready (workspace record)"
     else: reason = f"needs workspace allow: operator runs `agents-inc native allow {entry['provider']} --workspace {_canon(cwd)}`"
+    if auth_source == "install-default" and "install default all" not in reason: reason += "; install default all"
+    elif auth_source == "workspace-record" and "workspace record" not in reason: reason += "; workspace record"
+    reason += f"; machine default {read_default(paths, entry['provider'])}"
     return {"nickname": nick, "provider": entry["provider"], "slug": entry["slug"], "kind": "stateless",
             "offered": switch == "on" and has_key and (probe == "pass" or chat_only), "reason": reason,
-            "needs_allow": not authorized, "switch": switch,
+            "needs_allow": not authorized, "switch": switch, "auth_source": auth_source,
+            "machine_default": read_default(paths, entry["provider"]),
             "key": "present" if has_key else "missing", "probe": probe, "authorized": authorized,
             "tools": probe == "pass", "write_dirs": list(record.get("write_dirs") or []) if record else [],
             "max_input_chars": entry.get("max_input_chars")}
@@ -304,9 +357,9 @@ def begin(paths, nick, session, agent, cwd, task) -> tuple[int, dict]:
     if entry["provider"] == "codex":  # D69: the Codex CLI login is the authorization; no workspace record
         return 0, luna_native.begin(paths, session, agent, cwd, task, slug=codex_slug(paths, nick), source="native-codex",
                                     root=f"native-runs/{nick}", nickname=nick)
-    record = authorization(paths, entry["provider"], cwd)
+    record, source = effective_authorization(paths, entry["provider"], cwd)
     if record is None:
-        ask = needs_authorization(nick, entry["provider"], cwd)
+        ask = needs_authorization(nick, entry["provider"], cwd, source)
         write_refused_run(nick, cwd, ask)
         return 3, ask
     result = luna_native.begin(paths, session, agent, cwd, task, slug=entry["slug"], source=f"native-{entry['provider']}",
@@ -370,8 +423,9 @@ def _step(paths, nick, cwd, prompt, timeout, out, err, env, seen: dict) -> int:
     provider = entry["provider"]
     if provider == "codex":
         err.write(f"agents-inc native step: {nick} is a thread model; it runs through agents-inc run\n"); return native_http.EXIT_USAGE
-    if authorization(paths, provider, cwd) is None:
-        err.write(f"agents-inc native step: {NEEDS_AUTH}: {json.dumps(needs_authorization(nick, provider, cwd))}\n")
+    record, source = effective_authorization(paths, provider, cwd)
+    if record is None:
+        err.write(f"agents-inc native step: {NEEDS_AUTH}: {json.dumps(needs_authorization(nick, provider, cwd, source))}\n")
         return native_http.EXIT_NOT_OFFERED
     if provider == "openrouter":
         reset = daily_limit(paths, provider)
@@ -418,6 +472,19 @@ def run_cli(paths: InstallPaths, args) -> int:
             for nick in (NATIVE_MODELS if target == "all" else [model(target)["nickname"]]):
                 write_switch(paths, nick, verb)
                 print(f"{nick} type: {verb}")
+            return 0
+        if verb == "default":
+            provider = args.target or args.provider
+            if provider is None:
+                if args.scope: raise ValueError("native default needs a provider")
+                print(json.dumps({p: read_default(paths, p) for p in FREE_PROVIDERS}))
+            else:
+                write_default(paths, provider, args.scope)
+            return 0
+        if verb == "deny":
+            provider = args.target or args.provider
+            if not provider: raise ValueError("native deny needs a provider")
+            print(json.dumps(deny(paths, provider, args.workspace or args.cwd)))
             return 0
         if verb == "allow":
             provider = args.target or args.provider
