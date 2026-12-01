@@ -135,6 +135,8 @@ def dispatch_row(payload) -> dict | None:
         if decisions and not error:
             row["scout_decisions"] = [
                 {"request": item["request"][:_TASK_CAP], "decision": item["decision"]} for item in decisions]
+        # The host PostToolUse payload is not verified to carry structuredContent;
+        # when it is missing the count is absent rather than guessed.
         response = payload.get("tool_response")
         structured = response.get("structuredContent") if isinstance(response, dict) else None
         requests = structured.get("scout_requests") if isinstance(structured, dict) else None

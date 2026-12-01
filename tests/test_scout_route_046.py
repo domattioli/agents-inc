@@ -85,10 +85,40 @@ class ScoutRouteTests(unittest.TestCase):
 
     def test_structured_content(self):
         proc = mock.Mock(returncode=0)
-        proc.communicate.return_value = ("A\n\nSCOUT REQUEST: Q?\n", "")
+        proc.communicate.return_value = ("A\n\nSCOUT REQUEST: Q?\n", "CONVERSATION_ID=T-1\n")
+        mod.handle_initialize(1, {"protocolVersion": "2025-06-18"})
+        self.addCleanup(mod.handle_initialize, 1, {})
         with mock.patch.object(mod, "token_preflight", return_value=""), mock.patch.object(mod.subprocess, "Popen", return_value=proc):
             result = mod.handle_tools_call(1, {"name": "DelegateAgent", "arguments": {"prompt": "w", "model": "terra"}})["result"]
         self.assertEqual(result["structuredContent"], {"scout_requests": ["Q?"]})
+
+    def run_scout(self, stderr):
+        proc = mock.Mock(returncode=0)
+        proc.communicate.return_value = ("A\n\nSCOUT REQUEST: Q?\n", stderr)
+        with mock.patch.object(mod, "token_preflight", return_value=""), mock.patch.object(mod.subprocess, "Popen", return_value=proc):
+            return mod.handle_tools_call(1, {"name": "DelegateAgent", "arguments": {"prompt": "w", "model": "terra"}})["result"]
+
+    def test_version_negotiation(self):
+        self.addCleanup(mod.handle_initialize, 1, {})
+        old = mod.handle_initialize(1, {"protocolVersion": "2024-11-05"})
+        self.assertEqual(old["result"]["protocolVersion"], "2024-11-05")
+        self.assertNotIn("structuredContent", self.run_scout("CONVERSATION_ID=T-1\n"))
+        new = mod.handle_initialize(1, {"protocolVersion": "2025-06-18"})
+        self.assertEqual(new["result"]["protocolVersion"], "2025-06-18")
+        self.assertIn("structuredContent", self.run_scout("CONVERSATION_ID=T-1\n"))
+
+    def test_requests_need_resumable_id(self):
+        self.addCleanup(mod.handle_initialize, 1, {})
+        mod.handle_initialize(1, {"protocolVersion": "2025-06-18"})
+        for stderr in ("", "CONVERSATION_ID=bad id\n"):
+            result = self.run_scout(stderr)
+            self.assertNotIn("structuredContent", result)
+            self.assertEqual(result["content"][-1]["text"], "scout requests dropped: no resumable conversation_id")
+
+    def test_id_fullmatch(self):
+        self.assertTrue(scout_route.valid_conversation_id("T-1"))
+        self.assertFalse(scout_route.valid_conversation_id("T-1\n"))
+        self.assertIsNotNone(scout_route.valid_scout_decisions("T-1\n", [])[1])
 
     def test_parse_blocks(self):
         parse = mod.parse_scout_requests

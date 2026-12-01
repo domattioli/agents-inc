@@ -12,8 +12,11 @@ import tomllib
 ROUTING = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "agents_inc", "routing.json")
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 try:
-    from agents_inc.scout_route import valid_scout_decisions
+    from agents_inc.scout_route import valid_scout_decisions, valid_conversation_id
 except ImportError:  # partial tree without the module: refuse decisions (fail closed)
+    def valid_conversation_id(value):
+        return False
+
     def valid_scout_decisions(conversation_id, decisions):
         return None, "scout validation unavailable (agents_inc.scout_route missing)"
 SEAT_TIERS = {"luna": "grunt", "terra": "workhorse", "sol": "orchestrator", "astra": "executive"}
@@ -123,13 +126,19 @@ def send_response(obj):
     sys.stdout.write(json.dumps(obj) + "\n")
     sys.stdout.flush()
 
-def handle_initialize(req_id):
-    """Handle initialize method."""
+NEGOTIATED_VERSION = "2024-11-05"
+
+
+def handle_initialize(req_id, params=None):
+    """Handle initialize method; echo a client protocolVersion of 2025-06-18 or later."""
+    global NEGOTIATED_VERSION
+    asked = (params or {}).get("protocolVersion") if isinstance(params, dict) else None
+    NEGOTIATED_VERSION = asked if isinstance(asked, str) and asked >= "2025-06-18" else "2024-11-05"
     return {
         "jsonrpc": "2.0",
         "id": req_id,
         "result": {
-            "protocolVersion": "2024-11-05",
+            "protocolVersion": NEGOTIATED_VERSION,
             "capabilities": {
                 "tools": {}
             },
@@ -153,7 +162,7 @@ def handle_tools_list(req_id):
                 {
                     "name": "DelegateAgent",
                     "description": ("Delegate a task to an agent (Codex models: %s). Runs in the Codex read-only sandbox: "
-                                    "reads files and runs read-only commands under cwd, but writes no files, has no network "
+                                    "reads files and runs read-only commands under cwd, but writes no files, has no shell network (Codex MCP servers in the operator config are a separate path) "
                                     "and cannot run `agents-inc dispatch` or nested codex; ask for file content in the reply, "
                                     "or use `agents-inc dispatch` for write work. Time limit: %ds by default and for "
                                     "low/medium, %ds high, %ds xhigh; overall deadline is the limit plus 30s. "
@@ -376,14 +385,20 @@ def handle_tools_call(req_id, params):
         return _result(req_id, msg, True)
 
     content = [{"type": "text", "text": stdout}]
+    resumable = False
     for line in stderr.splitlines():
         if line.startswith("CONVERSATION_ID="):
-            content.append({"type": "text", "text": "conversation_id: " + line.split("=", 1)[1].strip()})
+            cid = line.split("=", 1)[1].strip()
+            content.append({"type": "text", "text": "conversation_id: " + cid})
+            resumable = resumable or valid_conversation_id(cid)
     requests = parse_scout_requests(stdout) if eligible else []
+    if requests and not resumable:
+        content.append({"type": "text", "text": "scout requests dropped: no resumable conversation_id"})
+        requests = []
     if requests:
         content.append({"type": "text", "text": "scout_requests (supervisor decides each; grant, trim or refuse; run each granted one as a Grunt read task under the routing table, then resume with conversation_id and pass scout_decisions): " + json.dumps(requests)})
     result = {"content": content}
-    if requests:
+    if requests and NEGOTIATED_VERSION >= "2025-06-18":
         result["structuredContent"] = {"scout_requests": requests}
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
@@ -412,7 +427,7 @@ def main():
 
         # Methods with id
         if method == "initialize":
-            response = handle_initialize(req_id)
+            response = handle_initialize(req_id, params)
             send_response(response)
 
         elif method == "tools/list":
