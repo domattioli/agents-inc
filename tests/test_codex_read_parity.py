@@ -28,6 +28,7 @@ class ReadParityTest(unittest.TestCase):
     def test_relative_glob_anchor(self):
         self.assertEqual(codex_secret_denies(('*.jks', '**/.env')), ('/**/*.jks', '/**/.env'))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles use POSIX paths (/opt/homebrew, /tmp); Windows realpath adds a drive and backslashes")
     def test_default_profile_unchanged(self):
         expected = {'":minimal"': 'read', '"/opt/homebrew"': 'read', '"/private/tmp"': 'read',
                     '"/System/Library/Perl"': 'read', '"/w"': 'write',
@@ -39,6 +40,7 @@ class ReadParityTest(unittest.TestCase):
             expected['"/tmp"'] = 'read'
             self.assertEqual(permission_profile(Path('/w'), True, home=Path('/h'), read_parity=False), expected)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles use POSIX paths (/opt/homebrew, /tmp); Windows realpath adds a drive and backslashes")
     def test_root_and_codex_home(self):
         profile = permission_profile(Path('/w'), False, home=Path('/h'), read_parity=True)
         self.assertEqual(profile['"/"'], 'read')
@@ -79,9 +81,11 @@ def _glob_test(glob, codex):
 
 for index, glob in enumerate(NEW_GLOBS):
     setattr(ReadParityTest, f'test_claude_glob_{index}', _glob_test(glob, False))
-    setattr(ReadParityTest, f'test_codex_glob_{index}', _glob_test(glob, True))
+    setattr(ReadParityTest, f'test_codex_glob_{index}',
+            unittest.skipIf(os.name == "nt", "Codex permission profiles use POSIX paths (/opt/homebrew, /tmp); Windows realpath adds a drive and backslashes")(_glob_test(glob, True)))
 
 
+@unittest.skipIf(os.name == "nt", "Codex permission profiles use POSIX paths (/opt/homebrew, /tmp); Windows realpath adds a drive and backslashes")
 class ParityHomeWallTest(unittest.TestCase):
     """sol D93 review: credential stores under home stay unreadable once / is readable."""
 

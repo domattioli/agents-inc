@@ -472,7 +472,7 @@ def load(workspace: Path) -> Ledger:
                             # Merge with existing: keep non-null fields, prefer later timestamp
                             existing = nodes[node_id]
                             new_timestamp = data.get("timestamp", "")
-                            if (new_timestamp or "") > (existing.timestamp or ""):
+                            if (new_timestamp or "") >= (existing.timestamp or ""):  # tie: later line wins (coarse Windows clock)
                                 # New record is later, merge in the updated fields
                                 node = Node(
                                     id=node_id,
