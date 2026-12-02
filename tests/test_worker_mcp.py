@@ -190,6 +190,7 @@ class FileBrokerTurnTest(BrokerTurnBase):
         t.join(timeout=30)
         self.assertEqual(out.get("rc"), 0)
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_ask_answer_resume_cap(self):
         self._manifest()
         t, out = self._start(self._launch(ask="what is the password word, canary-value-1234?"))
@@ -240,6 +241,7 @@ class FileBrokerTurnTest(BrokerTurnBase):
         resumed = [x for x in self.launches if x["resume"]]
         self.assertEqual([(x["resume"], x["rid"]) for x in resumed], [("sess-1", "r1-r1")])
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_resume_refusals(self):
         self._manifest(model="sonnet")
         t, out = self._start(self._launch())
@@ -343,6 +345,7 @@ class McpBrokerTurnTest(BrokerTurnBase):
 
 
 class LaunchChannelTest(BrokerTurnBase):
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_claude_worker_gets_ask_lead_server_and_sandbox_holes(self):
         child = self.root / "child"
         child.mkdir()

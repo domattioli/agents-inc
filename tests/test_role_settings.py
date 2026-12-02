@@ -184,6 +184,7 @@ class SetSurfaceTest(_Home):
         self.paths.receipt.parent.mkdir(parents=True, exist_ok=True)  # repair runs only on an installed home
         InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None).save_atomic(self.paths.receipt)
 
+    @unittest.skipIf(os.name == "nt", 'POSIX file modes are not enforced on Windows')
     def test_write_role_keeps_other_keys_and_reset_removes(self):
         self.settings({"agent_gate": "enforce", "legacy_routes": "off"})
         self.assertIn("role small_task_calls=5", hook.write_role(self.paths, "small_task_calls=5"))

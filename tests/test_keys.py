@@ -96,6 +96,7 @@ class OpenRouterAliasAndPathsTest(unittest.TestCase):
                 default = inspect.signature(mod.setup_key).parameters["env_path"].default
                 self.assertEqual(Path(default).parts[-3:], (".config", "workerbees", ".env"))
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_default_scan_reads_both_store_paths(self):
         home = self.tmp / "home"
         new = home / ".config" / "workerbees" / ".env"

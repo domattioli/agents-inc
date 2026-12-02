@@ -1,6 +1,7 @@
 """Spec 042 phase 1: a verdict says what was measured. Every outcome and gate is passed, failed or not checked;
 `unverified` exits 4; outside-scope changes end `unverified`, never red. Writes only to temp dirs."""
 from __future__ import annotations
+import os
 import contextlib
 import io
 import json
@@ -71,6 +72,7 @@ class ExitCodeTest(unittest.TestCase):
 
 
 class GateVerdictTest(VerdictBase):
+    @unittest.skipIf(os.name == "nt", 'live dispatch path is not supported on Windows (out of scope for #138)')
     def test_a_gate_deleted_during_the_run_is_not_checked(self):
         script, during = self._vanishing_gate()
         code, out, spec = self._go([{"argv": [str(script)]}], during=during)
@@ -386,6 +388,7 @@ class ClaimCheckTest(VerdictBase):
         self.assertEqual(spec["reason"], "delegate-stopped")
         self.assertIn("unsupported stopped claimed=because I felt like it", out)
 
+    @unittest.skipIf(os.name == "nt", 'live dispatch path is not supported on Windows (out of scope for #138)')
     def test_return_row_carries_the_new_fields_and_links_to_its_dispatched_row(self):
         self._go(GATE3, report=_claims("out.txt", "g1=0"))
         rows = self._ledger()
@@ -397,6 +400,7 @@ class ClaimCheckTest(VerdictBase):
         self.assertEqual(returned["scope"]["state"], "passed")
         self.assertEqual(returned["claims"]["items"], [{"kind": "file-changed", "claimed": "out.txt", "observed": "unchanged"}])
 
+    @unittest.skipIf(os.name == "nt", 'live dispatch path is not supported on Windows (out of scope for #138)')
     def test_every_outcome_writes_a_linked_return_row_with_state(self):
         with mock.patch.object(dispatch, "lint_prompt", return_value=([12], "")):
             self._main("--slots", str(self._slots()), "--model", "sonnet", "--cwd", str(self.repo), "--run-dir", str(self.runs))

@@ -23,6 +23,7 @@ def _rmtree(path):
     shutil.rmtree(path, onerror=onerror)
 
 
+@unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
 class TestInstallReceiptRegressions(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp()).resolve()

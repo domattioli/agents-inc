@@ -1,5 +1,6 @@
 """T003: tests for skills/workerbee/scripts/check_dispatch_prompt.py"""
 from __future__ import annotations
+import os
 import unittest
 from pathlib import Path
 import sys
@@ -272,6 +273,7 @@ class TestReportingChain(unittest.TestCase):
     def _p(self, chain: str | None) -> str:
         return COMPLIANT_PROMPT + (f"REPORTING CHAIN: {chain}\n" if chain else "")
 
+    @unittest.skipIf(os.name == "nt", 'live dispatch path is not supported on Windows (out of scope for #138)')
     def test_inverted_chain_flagged_and_exits_1(self):
         text = self._p("fable reports to sonnet; sonnet reports to the operator")
         self.assertIn("reporting-chain-inverted", cdp.check(text))

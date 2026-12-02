@@ -348,6 +348,7 @@ class TestMigrationDynamics(unittest.TestCase):
         import shutil
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_missing_workspace_records_import_issue(self):
         """A missing source workspace is retained as an import issue."""
         script = Path(__file__).parent.parent / "tools" / "migrate_to_3nf.py"

@@ -27,6 +27,7 @@ urllib.request.urlopen = _urlopen
 '''
 
 
+@unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
 class MaskHandleTest(unittest.TestCase):
     def run_mask(self, home: str, shim: str, conversation: str, *flags: str):
         env = {k: v for k, v in os.environ.items() if k not in ("SANDBOX_RUNTIME",)}

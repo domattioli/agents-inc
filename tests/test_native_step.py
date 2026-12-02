@@ -45,6 +45,7 @@ class NativeStep(unittest.TestCase):
             code = cli.main(["native", "step", "--model", "gemini-flash", "--cwd", str(self.ws), "--timeout", "5"])
         return code, out.getvalue(), err.getvalue()
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_reply_and_progress_lines(self):
         reply = '{"say": "", "tools": [{"name": "Read", "input": {"file_path": "a.txt"}}]}'
         with FakeProvider([Reply(200, gemini(reply))]) as srv:
@@ -61,6 +62,7 @@ class NativeStep(unittest.TestCase):
         self.assertIsInstance(kinds["event"]["text"], str)
         self.assertEqual(srv.requests[0].json()["contents"][0]["parts"][0]["text"], "the prompt")
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_exit_codes(self):
         with FakeProvider([Reply(429, {"error": "quota"})]) as srv:
             self.assertEqual(self.cli_step(srv, "p")[0], 75)
@@ -73,6 +75,7 @@ class NativeStep(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         self.assertEqual(native.step(self.paths, "nope", str(self.ws), "p", 5, out=out, err=err), 3)
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_missing_key_is_3_and_sends_nothing(self):
         native_http.key_store(self.home).unlink()
         with FakeProvider([]) as srv:

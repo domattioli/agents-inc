@@ -1,4 +1,5 @@
 """Tests for workerbees.gateway.Gateway governance dispatch."""
+import os
 import unittest
 import tempfile
 import json
@@ -325,6 +326,7 @@ class GatewayTest(unittest.TestCase):
 
             mock_claude.assert_called_once_with("haiku")
 
+    @unittest.skipIf(os.name == "nt", 'live dispatch path is not supported on Windows (out of scope for #138)')
     def test_codex_adapter_called_with_correct_model(self):
         """Codex provider builds command with correct model."""
         with patch('agents_inc.adapters.codex.build_cmd') as mock_codex:

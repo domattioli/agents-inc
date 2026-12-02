@@ -104,6 +104,7 @@ class TestDryRun(DemoCase):
         review = json.loads((d / "slots-review.json").read_text(encoding="utf-8"))
         self.assertEqual(review["GATES"][0]["argv"], ["test", "-s", "REVIEW.md"])
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_d_prompt_has_three_beats_and_no_placeholder(self):
         rc, out = self.run_demo()
         self.assertEqual(rc, 0)

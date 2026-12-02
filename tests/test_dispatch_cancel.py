@@ -16,7 +16,7 @@ from agents_inc.install import cli, dispatch
 from tests.test_dispatch_cli import CliBase
 from tests.test_live_events_golden import FakeCliMixin, setUpModule as golden_setup, tearDownModule as golden_teardown
 
-SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, name))
 
 
 class _Stray(Exception):
@@ -38,6 +38,7 @@ def _gone(pgid: int, within: float) -> bool:
     return False
 
 
+@unittest.skipIf(os.name == "nt", 'signals, process groups and live dispatch cancel are POSIX-only (out of scope for #138)')
 class SignalCancelTest(FakeCliMixin, CliBase):
     def setUp(self):
         super().setUp()
@@ -96,6 +97,7 @@ def _start_of(pid: int) -> str:
         raise unittest.SkipTest("ps unavailable here")
 
 
+@unittest.skipIf(os.name == "nt", 'signals, process groups and live dispatch cancel are POSIX-only (out of scope for #138)')
 class CancelFlagTest(unittest.TestCase):
     def setUp(self):
         import tempfile

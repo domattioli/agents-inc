@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeUsageStatuslineTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_guest_steps_ingested_once_and_windowed(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
@@ -45,6 +46,7 @@ class NativeUsageStatuslineTest(unittest.TestCase):
             row = json.loads(output.read_text(encoding="utf-8"))["free_top4_d7"][0]
             self.assertEqual([row[k]["tokens"] for k in ("session", "h5", "d1")], [0, 120, 120])
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_free_model_equiv_cost_is_priced_not_zero(self):
         """Free-tier usage carries a haiku-tier API-equivalent cost (config free_price_estimate); billed cost stays null."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -67,6 +69,7 @@ class NativeUsageStatuslineTest(unittest.TestCase):
             self.assertIsNone(row["session"]["cost"])
 
 
+@unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
 class PaceColourTest(unittest.TestCase):
     """modelpace and pacecols, extracted from scripts/statusline.sh and run in bash."""
 

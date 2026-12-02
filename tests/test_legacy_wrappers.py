@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "skills" / "codex-bridge" / "scripts"
 
 
+@unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
 class LegacyWrapperGovernanceTest(unittest.TestCase):
     def test_all_wrappers_refuse_governed_lanes_before_credentials(self):
         for name in ("gask.sh", "mask.sh", "oask.sh"):

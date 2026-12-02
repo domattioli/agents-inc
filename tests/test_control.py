@@ -1,3 +1,4 @@
+import os
 import unittest
 import tempfile
 import threading
@@ -128,6 +129,7 @@ class TestControlReservations(unittest.TestCase):
         self.assertEqual(used["calls"], 0)
         self.assertEqual(used["seconds"], 0.0)
 
+    @unittest.skipIf(os.name == "nt", 'SQLite file stays locked or read-only chmod is not honoured on Windows')
     def test_concurrent_same_run_one_denied_run_busy(self):
         barrier = threading.Barrier(2)
         results = []
@@ -161,6 +163,7 @@ class TestControlReplay(unittest.TestCase):
         self.assertEqual(result.state, "new")
         self.assertIsNone(result.artifact_ref)
 
+    @unittest.skipIf(os.name == "nt", 'SQLite file stays locked or read-only chmod is not honoured on Windows')
     def test_replay_readonly_returns_error(self):
         """Test that readonly DB returns error state, not new."""
         # Make DB directory read-only
@@ -217,6 +220,7 @@ class TestControlCancellation(unittest.TestCase):
         # Now it's cancelled
         self.assertTrue(self.control.is_cancelled("run-001"))
 
+    @unittest.skipIf(os.name == "nt", 'SQLite file stays locked or read-only chmod is not honoured on Windows')
     def test_is_cancelled_on_readonly_returns_true(self):
         """Test that is_cancelled returns True on readonly DB (fail closed)."""
         # Make DB directory read-only
@@ -280,6 +284,7 @@ class TestControlErrorHandling(unittest.TestCase):
     def tearDown(self):
         self.tmpdir.cleanup()
 
+    @unittest.skipIf(os.name == "nt", 'SQLite file stays locked or read-only chmod is not honoured on Windows')
     def test_record_decision_readonly_db_returns_false(self):
         """Test that recording to read-only DB returns False, doesn't raise."""
         # Make DB directory read-only

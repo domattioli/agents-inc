@@ -17,6 +17,7 @@ def _completed(stdout="", stderr="", rc=0):
 
 
 class TrialEnvTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_keeps_headless_auth_and_drops_other_claude_vars(self):
         env = {"PATH": "/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN": "x", "ANTHROPIC_API_KEY": "x",
                "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s", "CLAUDE_CODE_EFFORT": "high", "SANDBOX_RUNTIME": "1"}
@@ -40,6 +41,7 @@ class AuthPreflightTest(unittest.TestCase):
     def setUp(self):
         bench._AUTH_OK.clear()
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_logged_out_raises_with_fix(self):
         with mock.patch.object(bench.subprocess, "run", return_value=_completed('{"loggedIn": false}')) as run:
             with self.assertRaises(SystemExit) as cm:

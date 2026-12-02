@@ -54,6 +54,7 @@ class DoctorCodexOptionalTest(unittest.TestCase):
                 r = _run(c)
         self.assertTrue(r.ready); self.assertEqual(r.warnings, (UNCHECKED,))
 
+    @unittest.skipIf(os.name == "nt", 'POSIX file modes are not enforced on Windows')
     def test_non_executable_codex_is_failure(self):
         with tempfile.TemporaryDirectory() as d:
             c = Path(d) / "codex"; c.write_text("x", encoding="utf-8"); c.chmod(0o644)

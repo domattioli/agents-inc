@@ -1,4 +1,6 @@
 """Tests for agents_inc.model_sync (codex slug auto-promotion)."""
+import os
+import unittest
 import json
 
 from agents_inc import model_sync
@@ -276,6 +278,7 @@ def test_malformed_cache_entries_are_skipped(tmp_path):
     assert '"codex": "gpt-6.1-sol"' in routing.read_text(encoding="utf-8")
 
 
+@unittest.skipIf(os.name == "nt", 'POSIX file modes are not enforced on Windows')
 def test_apply_preserves_file_mode(tmp_path):
     import os
     import stat

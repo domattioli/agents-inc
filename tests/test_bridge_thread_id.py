@@ -245,6 +245,7 @@ class BridgeThreadIdTest(unittest.TestCase):
         self.assertIn(global_before, called_cmd)
 
 
+@unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
 @unittest.skipUnless(shutil.which("curl"), "needs curl")
 class AskShBodyShapeTest(unittest.TestCase):
     """T046: ask.sh's POST body omits thread_id entirely when --thread is absent."""

@@ -1,6 +1,7 @@
 """Review 042 phase 2 fixes, slice C: refusal text redaction and cap (G5, G14), scope-unreadable verdict (G6),
 renderer rule table (G9), stale refusal provenance (G13)."""
 from __future__ import annotations
+import os
 import ast
 import json
 import re
@@ -126,6 +127,7 @@ class StaleProvenanceTest(unittest.TestCase):
              mock.patch("pathlib.Path.stat", return_value=mock.Mock(st_mtime=__import__("time").time() - 7200)):
             return doctor.stale_refusal(mock.Mock(receipt="r", state=Path("/state")))
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_record_basis_and_age(self):
         text = self._refusal("record")
         self.assertIn("record", text)

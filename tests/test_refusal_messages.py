@@ -158,6 +158,7 @@ class RenderMessages(Shape):
         res = self._render(TASK="bad \x07 char")
         self.assert_refusal(res.stderr, "control-char", "U+0007")
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_slots_file_unreadable(self):
         res = subprocess.run([sys.executable, str(SCRIPTS / "render_dispatch.py"), "--slots", "/nonexistent/s.json"],
                              capture_output=True, text=True, encoding="utf-8")

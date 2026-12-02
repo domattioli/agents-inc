@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from agents_inc.install.paths import InstallPaths
 from agents_inc.install.receipt import InstallReceipt
 
 
+@unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
 class DiscoveryTest(unittest.TestCase):
     def test_installs_both_skills_for_both_hosts_and_restores_adoption(self):
         with tempfile.TemporaryDirectory() as raw:

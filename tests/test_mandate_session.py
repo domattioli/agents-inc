@@ -30,6 +30,7 @@ sys.path.insert(0, str(RUNNER_DIR))
 import agent_runner  # noqa: E402
 
 
+@unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
 class MandateSessionTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()

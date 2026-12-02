@@ -1,4 +1,5 @@
 """Tests for wrapper script integration (spec 012, T006, T009)."""
+import unittest
 import os
 import subprocess
 from pathlib import Path
@@ -139,6 +140,7 @@ def repo_root():
 class TestWrapperPickDefaultIntegration:
     """Test wrapper scripts use pick_default when MODEL not set."""
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_no_model_uses_pick_default(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh with no MODEL env asks pick_default for a model and sends it."""
         import json
@@ -176,6 +178,7 @@ class TestWrapperPickDefaultIntegration:
         payload = json.loads(payload_file.read_text(encoding="utf-8"))
         assert payload["model"] == expected_model
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_paid_model_refused_exit_3(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh with paid MODEL exits 3 and stderr contains REFUSED."""
         tmp_path, shimdir = wrapper_env
@@ -209,6 +212,7 @@ class TestWrapperPickDefaultIntegration:
 class TestWrapperHealthReporting:
     """Test wrapper scripts report health status via free_health report on exit."""
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_429_with_retry_delay_reports_cooldown(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh receives 429 with 'retry in 53.02s' -> exit trap reports rate_limited with cooldown."""
         from agents_inc import free_health
@@ -242,6 +246,7 @@ class TestWrapperHealthReporting:
         assert health["openrouter"]["status"] == "degraded"
         assert health["openrouter"]["cooldown_until"] is not None
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_gask_429_records_gemini_backend_key(self, wrapper_env, repo_root, monkeypatch):
         """gask.sh receives 429 -> exit trap records under gemini backend key with failure_streak."""
         from agents_inc import free_health
@@ -274,6 +279,7 @@ class TestWrapperHealthReporting:
         assert expected_key in health
         assert health[expected_key]["failure_streak"] == 1
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_mask_429_records_mistral_backend_key(self, wrapper_env, repo_root, monkeypatch):
         """mask.sh with https_proxy loopback -> fails, exit trap reports error under mistral."""
         from agents_inc import free_health
@@ -302,6 +308,7 @@ class TestWrapperHealthReporting:
         assert "mistral" in health
         assert health["mistral"]["last_error"]
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_200_success_resets_streak(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh receives 200 success -> exit trap reports ok, streak resets to 0."""
         from agents_inc import free_health
@@ -339,6 +346,7 @@ class TestWrapperHealthReporting:
 class TestWrapperExecution:
     """Test wrapper script execution with real subprocess calls."""
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_with_shim_executes_and_logs(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh executes via subprocess, curl shim is called, logs recorded."""
         tmp_path, shimdir = wrapper_env
@@ -362,6 +370,7 @@ class TestWrapperExecution:
         curl_log = tmp_path / ".codex-bridge" / "curl_calls.log"
         assert curl_log.exists(), "curl shim was not called"
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_gask_with_shim_executes(self, wrapper_env, repo_root, monkeypatch):
         """gask.sh executes via subprocess with curl shim."""
         import json
@@ -405,6 +414,7 @@ class TestWrapperExecution:
         # Should succeed
         assert result.returncode == 0, f"gask failed: {result.stderr}"
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_mask_with_proxy_fails_gracefully(self, wrapper_env, repo_root, monkeypatch):
         """mask.sh with https_proxy fails gracefully (no external network)."""
         tmp_path, shimdir = wrapper_env

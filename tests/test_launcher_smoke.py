@@ -20,6 +20,7 @@ def _run(args, home, cwd, stdin="", path_prefix=None):
     return subprocess.run(args, cwd=cwd, env=env, input=stdin, text=True, capture_output=True, timeout=120, encoding="utf-8")
 
 
+@unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
 class LauncherSmokeTest(unittest.TestCase):
     def test_bootstrap_works_from_any_cwd(self):
         with tempfile.TemporaryDirectory() as raw:

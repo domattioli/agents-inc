@@ -143,6 +143,7 @@ class RecordTests(_Luna):
     def snapshot_file(self, session="s1", agent="a1"):
         return self.paths.state / "luna-runs" / session / agent / "snapshot.json"
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_begin_writes_the_snapshot_outside_cwd_and_one_dispatch_row(self):
         result = luna_native.begin(self.paths, "s1", "a1", str(self.repo), "count lines")
         self.assertEqual(result, {"snapshot": "captured"})
@@ -203,6 +204,7 @@ class RecordTests(_Luna):
             with self.subTest(session=session, agent=agent), self.assertRaises(ValueError):
                 luna_native.begin(self.paths, session, agent, str(self.repo))
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_the_cli_prints_one_json_object_and_exits_2_on_a_bad_id(self):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -244,6 +246,7 @@ class CliTests(_Luna):
         self.assertEqual(rc, 0)
         self.assertIn("offered: no", out)
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_off_and_on_round_trip(self):
         self.ready()
         self.assertEqual(self.run_cli("off")[0], 0)

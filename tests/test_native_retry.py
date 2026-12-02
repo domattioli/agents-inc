@@ -167,6 +167,7 @@ class DebugPrompt(unittest.TestCase):
             native.step(paths, "gemini-flash", tmp, "SECOND PROMPT", 5, io.StringIO(), io.StringIO(), env, session="s1", agent="a1")
         return paths
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_flag_dumps_only_step_zero_with_mode_0600_and_no_key(self):
         paths = self.run_step({native.DEBUG_PROMPT_ENV: "1"})
         f = paths.state / "native-runs" / "gemini-flash" / "s1" / "a1" / "step0-prompt.txt"
@@ -180,6 +181,7 @@ class DebugPrompt(unittest.TestCase):
 
 
 class Pace(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_second_request_waits_for_the_gap_and_providers_are_independent(self):
         with tempfile.TemporaryDirectory() as tmp:
             slept, now = [], [100.0]
@@ -197,6 +199,7 @@ class Pace(unittest.TestCase):
         self.assertEqual(nh.pace_gap("unknown", {}), nh.PACE_DEFAULT_S)
         self.assertEqual(nh.pace_gap("mistral", {nh.PACE_ENV: "0"}), 0.0)
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_ask_paces_before_each_attempt(self):
         with tempfile.TemporaryDirectory() as tmp:
             slept = []

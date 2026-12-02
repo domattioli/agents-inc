@@ -25,6 +25,7 @@ LEGACY_COMMAND = "bash ~/.claude/scripts/at_route.sh"
 HOST = {"which": lambda *a, **k: "/usr/bin/claude", "sandbox_probe": lambda: True, "net_probe": lambda: True}  # results must not depend on the host
 
 
+@unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
 class AtRouteInstallTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

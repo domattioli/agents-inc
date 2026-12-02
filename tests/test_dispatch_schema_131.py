@@ -3,6 +3,7 @@
 Temp dirs only. No real dispatch runs.
 """
 from __future__ import annotations
+import os
 import hashlib
 import json
 import subprocess
@@ -306,6 +307,7 @@ class SlotsLinkTest(DispatchBase):
         copy = self.run_dir() / "slots.json"
         self.assertEqual(hashlib.sha256(copy.read_bytes()).hexdigest(), spec["slots_sha256"])
 
+    @unittest.skipIf(os.name == "nt", 'live dispatch path is not supported on Windows (out of scope for #138)')
     def test_dispatched_ledger_row_carries_slots_sha256(self):
         slots = self.slots()
         rc, out, _ = self.dispatch(ok_launch(), slots=slots)

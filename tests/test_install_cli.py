@@ -97,6 +97,7 @@ class RunGuardTest(unittest.TestCase):
 
 
 class RepairTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
     def test_install_and_repair_record_stable_codex_not_shim(self):
         import argparse
         from agents_inc.install import cli
@@ -119,6 +120,7 @@ class RepairTest(unittest.TestCase):
                     self.assertEqual(cli.install(args), 0)
                     self.assertEqual(InstallReceipt.load(paths.receipt).codex_path, (tmp / "real" / "codex").resolve())
 
+    @unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
     def test_repair_over_existing_install_keeps_ownership(self):
         import argparse
         from agents_inc.install import cli
@@ -154,6 +156,7 @@ class RepairFailureTest(unittest.TestCase):
         args = argparse.Namespace(command="repair", source=str(source), adopt_existing_workerbee=False, without_codex=True, no_host_wiring=False, no_mod=True, yes=True)
         return paths, args
 
+    @unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
     def test_failed_repair_is_loud_and_marks_doctor_then_clears(self):
         import io
         from contextlib import redirect_stderr, redirect_stdout

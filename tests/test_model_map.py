@@ -17,6 +17,7 @@ LUNA = json.loads((Path(__file__).resolve().parents[1] / "agents_inc/routing.jso
 EFF = {LUNA: ["medium"], "gpt-9-new": ["medium"], "gpt-env": ["medium"]}
 
 
+@unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
 class ModelMapTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)

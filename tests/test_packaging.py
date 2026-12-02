@@ -88,7 +88,7 @@ class ReleaseMetadataTests(unittest.TestCase):
         first = text.splitlines()[0]
         self.assertEqual(first.removeprefix("# "), POLYFORM_TITLE)
         self.assertNotIn("AI/ML TRAINING", text)
-        self.assertEqual(hashlib.sha256((ROOT / "LICENSE").read_bytes()).hexdigest(),
+        self.assertEqual(hashlib.sha256((ROOT / "LICENSE").read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
                          "03eea824bff13316b767424b3e8f49538b46e52d897aecc87d6344343364aa56")
         addendum = (ROOT / "LICENSE-AI.md").read_text(encoding="utf-8")
         self.assertIn("SPDX-" "License-Identifier: LicenseRef-Mattioli-NoAI-Training-1.0", addendum)

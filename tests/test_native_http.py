@@ -195,6 +195,7 @@ class KeyLookupOrder(unittest.TestCase):
         self.assertIsNone(nh.read_key(self.home, "gemini"))
         self.assertEqual(nh.read_key(self.home, "openrouter"), "FAKE-legacy-name-000000000000")
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_missing_text_names_every_place_and_no_value(self):
         from agents_inc.install import native
         from agents_inc.install.paths import InstallPaths

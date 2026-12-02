@@ -94,6 +94,7 @@ class Probe(unittest.TestCase):
                                    now=time.time() - native.PROBE_TTL_S - 1)
         self.assertEqual(native.probe_state(self.paths, "gemini-flash")[0], "stale")
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_models_probe_cli_and_luna_refused(self):
         with FakeProvider([Reply(200, gemini(READ))]) as srv, \
              mock.patch.dict(os.environ, {"HOME": str(self.home), "AGENTS_INC_NATIVE_GEMINI_URL": srv.url}):

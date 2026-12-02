@@ -294,6 +294,7 @@ class UnwireTest(_Gate):
         host_wiring.unwire_hooks(self.paths, "claude")
         self.assertTrue(list((self.paths.state / "backups").glob("settings.json.*")))
 
+    @unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
     def test_cli_unwire_end_to_end_prints_removed_then_nothing_to_remove(self):
         target = self.wired_claude()
         rc, first = self.cli_run(["unwire"])

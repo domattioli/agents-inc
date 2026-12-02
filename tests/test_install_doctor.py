@@ -67,6 +67,7 @@ class DoctorWarningsTest(unittest.TestCase):
 
     def tearDown(self): self.tmp.cleanup()
 
+    @unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
     def test_model_drift_is_a_warning_not_a_code(self):
         report = check_install(self.paths, models=self.models, catalog_path=self.codex_home / "models_cache.json",
                                version_path=str(self.codex_bin), **HOST)
@@ -89,6 +90,7 @@ class DoctorWarningsTest(unittest.TestCase):
         report = check_install(self.paths, catalog_path=self.home / "missing.json", **HOST)
         self.assertFalse([w for w in report.warnings if w.startswith("MODEL_DRIFT")])
 
+    @unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
     def test_cli_text_puts_ready_first_and_warnings_after(self):
         out = io.StringIO()
         stub_bin = Path(self.tmp.name) / "stub-bin"; stub_bin.mkdir()
@@ -215,6 +217,7 @@ def _remove_readonly(func, path, exc_info):
     func(path)
 
 
+@unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
 class GitSourceStaleTest(unittest.TestCase):
     """#174: after a clean git install only a commit that changes a bundle path is stale; work in progress is not."""
     def git(self, *argv, cwd=None):

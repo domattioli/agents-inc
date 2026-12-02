@@ -44,6 +44,7 @@ class NoKeyLeak(unittest.TestCase):
                 if p.is_file() and p != self.store and FAKE.encode() in p.read_bytes(): hits.append(str(p))
         return hits
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_step_success_and_failures_leak_nothing(self):
         replies = [Reply(200, {"candidates": [{"content": {"parts": [{"text": '{"say": "hi", "tools": []}'}]}}]}),
                    Reply(429, {"error": f"quota for {FAKE}"}),

@@ -1,3 +1,4 @@
+import os
 import json
 import subprocess
 import unittest
@@ -10,6 +11,7 @@ AT_ROUTE = ROOT / "skills/codex-bridge/scripts/at_route.sh"
 ALIASES = ("astra", "sol", "terra", "luna")
 
 
+@unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
 class ModelSourcesAgreeTest(unittest.TestCase):
     def setUp(self):
         self.routing = json.loads((ROOT / "agents_inc/routing.json").read_text(encoding="utf-8"))

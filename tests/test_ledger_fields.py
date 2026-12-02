@@ -38,6 +38,7 @@ class _Base(unittest.TestCase):
 
 
 class LedgerFieldsJsonlTest(_Base):
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_new_fields_persist_through_load(self):
         self.assertTrue(self.dispatch(effort="medium", cwd="/repo", source="supervisor"))
         self.assertTrue(ledger.record_return(
