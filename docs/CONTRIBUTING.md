@@ -17,7 +17,11 @@ docker run --rm --network none -v "$PWD:/src:ro" agents-inc-ci bash -c 'cp -r /s
 docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/docker/stress_check.sh:/stress.sh:ro" agents-inc-ci bash /stress.sh
 ```
 
-A fix must work with no setup beyond `agents-inc install`. Without docker, run `python3 -m unittest discover -s tests -p 'test_*.py'` on Python 3.11 or later.
+A fix must work with no setup beyond `agents-inc install`. Without docker, run `env -u SANDBOX_RUNTIME python3 -m unittest discover -s tests -p 'test_*.py'` on Python 3.11 or later. Unset `SANDBOX_RUNTIME` so the sandbox probe tests see a normal terminal.
+
+## Clear the scratch directory
+
+Run `python3 scripts/clear_scratch.py` for the pre-checks and a dry-run manifest. Nothing is deleted until you rerun it with `--delete`. See [RELEASING.md](RELEASING.md) for the keep-list.
 
 ## Path overrides
 

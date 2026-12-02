@@ -6,6 +6,37 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+Planned as 0.9.0. The version number has not changed yet.
+
+### Added
+
+- Install asks once per free provider for a guest-agent default: `all`, `ask` or `none`. `--allow-provider <p> --allow-scope` sets it without a prompt and `agents-inc native default` changes it (D94, #242).
+- A DelegateAgent delegate can end its reply with `SCOUT REQUEST:` lines. The supervisor grants, trims or refuses each one and resumes the delegate with the results (D92, #243).
+- Codex delegates under `agents-inc dispatch` read the whole disk except credential files and `CODEX_HOME/auth.json` (D93, #247).
+- `roles.free_diff_lines` sets the largest diff a free model may write; the default is 50 (D96).
+- Environment overrides for the key store, the shared env file and the statusline config: `AGENTS_INC_KEY_STORE`, `AGENTS_INC_PROJECTS_ENV`, `AGENTS_INC_STATUSLINE_CONFIG` (D99). The list is in `docs/CONTRIBUTING.md`.
+- `scripts/clear_scratch.py` prints pre-checks and a dry-run manifest before it deletes anything under `.scratch` (#245).
+
+### Changed
+
+- The default `SUPERVISOR` in a dispatch prompt is the CoS, the dispatching party (D97).
+- The supported sandbox exclusion is `agents-inc dispatch *`. The refusal text, `doctor` and the docs name that exact pattern (D98, #246).
+- Free-provider guest agents start through native agent types. OpenRouter daily limits and bad reply shapes are reported by name (#241).
+
+### Fixed
+
+- Dispatch lint, resume and run-directory messages name the real problem (#237).
+- The command guard refuses only real violations (#239, D88 amendment).
+- Codex delegates stop on a missing verdict, and DelegateAgent has a token preflight and a hard deadline (#240).
+- A flaky deadline test in docker no longer fails on zombie-only process groups (#248).
+
+### Docs
+
+- Rulings D92 to D101 are recorded. D73 is marked not used. Amended entries carry a back-note, and a test checks them.
+- D88 now names spec 052 for the read and text allowlist.
+- A scoping note for firstmate ideas is in the docs (D100, #236).
+- Human-facing docs match these changes.
+
 ## [0.8.0] — 2026-11-23
 
 ### Added

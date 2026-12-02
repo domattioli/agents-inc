@@ -188,6 +188,8 @@ One call per model asking for `PONG`. This checks that a model answers, not how 
 
 Watch out: `oask.sh` saves every reply to the same file, `/tmp/oask_response.json`. Calls run at the same time overwrite each other and look like empty replies. Run OpenRouter probes one at a time. The "empty completion" failures in the 2026-09-06 probe above may have the same cause.
 
+Free-provider guest agents now report an OpenRouter daily-limit error and an unexpected reply shape by name, so a probe failure says which one it was (#241).
+
 | Provider | Model | Result |
 |---|---|---|
 | Gemini | gemini-3.8-flash (`digest`) | Works |
@@ -1049,3 +1051,7 @@ OpenRouter lane skipped: daily quota exhausted. Cost: subscription, unknown $. C
  }
 ]
 ```
+
+## Planned after 0.9.0
+
+- A bare-prompt route for the bench is tracked in issue #244. `--prompt-file` stays with #234. The bench does not call provider wrappers directly.

@@ -71,6 +71,8 @@ The objective above stays verbatim. This section maps release 0.3.0 facts (`CHAN
   - A Codex delegate under `agents-inc dispatch` gets tools and write access to `--cwd` whenever `PERMISSION_MODE` allows edits, the same as a Claude subagent. The slot `CODEX_WRITE: no` opts out.
 - Agent registry and versions
   - Model sync detects newer Codex slugs and promotes them in `approve` (default) or `auto` mode; pinned aliases are skipped (#57).
+- Sandbox route
+  - One supported route: dispatch runs outside the sandbox through the exclusion `agents-inc dispatch *`; other agents-inc commands stay sandboxed (D98).
 - Deployment
   - Pip-only install: skills and the schema ship as package data, so `agents-inc install` and `repair` work without `--source` (#55, D55).
 - Still open against the brief
