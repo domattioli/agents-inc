@@ -42,7 +42,7 @@ Small composable interfaces; provider-agnostic; declarative versioned config; de
 Smallest complete vertical slice first: registry → graph edge → policy decision → typed message → dispatcher → one supervisor → one worker → one denied request → one successful request → audit/tracing for both. Then expand only where it fits.
 
 ## Operator constraints for THIS repo (added by CTO)
-*(Cross-reference, 2026-09-06: this section instantiates constitution P2 / `AGENTS.md` labor rules under budget modality — it is a runtime-cost filter over the ladder rungs, not a competing rule. See `DomI/specs/consumers/agents_Inc/memory/constitution.md` P2 and root `AGENTS.md` "Project rules".)*
+*(Cross-reference, 2026-09-06: this section applies the `AGENTS.md` labor rules (the rung ladder, D27 and D78) under budget modality. It is a runtime-cost filter over the ladder rungs, not a competing rule. See root `AGENTS.md` "Project rules".)*
 - Prompt policy
   - **Agent prompts**
     - Use caveman ultra for every agent prompt.
@@ -71,6 +71,8 @@ The objective above stays verbatim. This section maps release 0.3.0 facts (`CHAN
   - A Codex delegate under `agents-inc dispatch` gets tools and write access to `--cwd` whenever `PERMISSION_MODE` allows edits, the same as a Claude subagent. The slot `CODEX_WRITE: no` opts out.
 - Agent registry and versions
   - Model sync detects newer Codex slugs and promotes them in `approve` (default) or `auto` mode; pinned aliases are skipped (#57).
+- Sandbox route
+  - One supported route: dispatch runs outside the sandbox through the exclusion `agents-inc dispatch *`; other agents-inc commands stay sandboxed (D98).
 - Deployment
   - Pip-only install: skills and the schema ship as package data, so `agents-inc install` and `repair` work without `--source` (#55, D55).
 - Still open against the brief

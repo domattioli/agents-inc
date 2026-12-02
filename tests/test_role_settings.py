@@ -104,6 +104,20 @@ class OverrideTest(_Home):
         for text in (self.session(), self.nudge()):
             self.assertIn("5 or fewer tool calls on a native orchestrator subagent (model opus)", text)
 
+    def test_free_diff_lines_default_and_setting(self):
+        """D96: the free-model small-diff limit is 50 lines by default and an operator setting changes it."""
+        self.assertEqual(role_defaults.load(None)["free_diff_lines"], 50)
+        self.assertIn("at most 50 changed lines per diff", self.nudge())
+        self.roles(free_diff_lines=120)
+        self.assertEqual(role_defaults.load(self.paths.settings)["free_diff_lines"], 120)
+        self.assertIn("at most 120 changed lines per diff", hook._nudge_text(self.paths, {"session_id": "s2"}))
+        self.assertIn("role free_diff_lines=120 (settings)", "\n".join(role_defaults.show_lines(role_defaults.load(self.paths.settings))))
+        for bad in (0, 1001, "50", True):
+            self.roles(free_diff_lines=bad)
+            r = role_defaults.load(self.paths.settings)
+            self.assertEqual(r["free_diff_lines"], 50)
+            self.assertTrue(any("free_diff_lines" in w for w in r.warnings))
+
     def test_haiku_edit_model_needs_grunt_writes(self):
         self.roles(native_edit_model="haiku", grunt_read_only=False)
         self.assertIn("native grunt subagent (model haiku)", self.nudge())

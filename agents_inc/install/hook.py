@@ -11,7 +11,8 @@ from .paths import InstallPaths
 def nudge_text(roles: dict | None = None, *, enforce: bool = False) -> str:
     if enforce:
         return "agents-inc agent gate is enforced. Verify permitted delegate results yourself."
-    return f"agents-inc reminder: {role_defaults.gate_line(roles)} Use Claude Code for any required approvals."
+    return (f"agents-inc reminder: {role_defaults.gate_line(roles)} {role_defaults.free_diff_line(roles)} "
+            "Use Claude Code for any required approvals.")
 
 def route_rule(roles: dict | None = None, *, enforce: bool = False) -> str:
     return f"{role_defaults.ROUTE_LINE} {nudge_text(roles, enforce=enforce)}"
@@ -123,7 +124,8 @@ def _quickref_text(paths: InstallPaths, payload: dict) -> str:
 COMPOUND_DISPATCH_RE = re.compile(r"agents-inc\s+(?:dispatch|run|luna)\b")
 COMPOUND_MARKERS = ("&&", ";", "|", "cd ", "<<", ">", "$(")
 COMPOUND_DENY_REASON = ("agents-inc must be the whole Bash call. Write the slots file in one call, dispatch in the next. "
-                        "Never set dangerouslyDisableSandbox.")
+                        "Never set dangerouslyDisableSandbox. "
+                        "A pipe, ;, &&, cd, $(...) or output redirect (>, >>, 2>&1) counts as compound; a single < file input is allowed.")
 
 COMPOUND_SAFE_FORM = " Run it as: agents-inc dispatch --slots <file> --model <alias>"
 _OPERATOR_CHARS = ";<>|&"
@@ -171,7 +173,7 @@ class _Word:
     """One shell word. `text` has quotes and escapes removed; the flags keep what the quoting hid."""
     def __init__(self):
         self.text, self.prefix = "", ""  # prefix: leading chars that were plain (unquoted, unescaped, unexpanded)
-        self.broke = self.expands = self.quoted = False
+        self.broke = self.expands = self.quoted = self.ansi = False
     def plain(self, c: str) -> None:
         self.text += c
         if not self.broke: self.prefix += c
@@ -219,7 +221,7 @@ def _parse(s: str, i: int, mode: str):
         nonlocal word, delim, target, herestr
         if word is None: return
         if target:  # a redirection operand or heredoc delimiter: data, not a word of the command
-            target = False; _REDIR_TARGETS.append(word.text)
+            target = False; _REDIR_TARGETS.append(word)
             if delim is not None: pending.append((word.text, delim, word.quoted, cur)); delim = None
             elif herestr: _HEREDOC_BODIES.append((cur, word.text))
         else: cur.append(word)
@@ -293,7 +295,7 @@ def _parse(s: str, i: int, mode: str):
                 j = i + 2
                 while j < n and s[j] != "'": j += 2 if s[j] == "\\" else 1
                 if j >= n: raise ValueError("unterminated quote")
-                word.lit(_ansi_decode(s[i + 2:j])); _FLAGS.add("ansi"); i = j + 1
+                word.lit(_ansi_decode(s[i + 2:j])); word.ansi = True; _FLAGS.add("ansi"); i = j + 1
             elif c == "$": word.expand(c); i += 1
             else: word.plain(c); i += 1
     end_cmd()
@@ -308,7 +310,7 @@ def _squash(text: str) -> str:
 # launcher command or in plain grep/cat/echo style commands joined by pipes, `;`, `&&`, `||` or newlines, with no
 # redirection, substitution, group, keyword, quoted executable or assignment. Everything else is denied as hook-unparsed.
 _LAUNCH_RE = re.compile(r"(?<![A-Za-z0-9_])agents-inc(?!/)[\s,;:()\[\]{}+.]*\b(?:dispatch|run|luna)\b")
-_DATA_ONLY = frozenset({"grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "echo", "printf", "ls"})
+_DATA_ONLY = frozenset("grep egrep fgrep rg cat head tail wc echo printf ls sort uniq cut tr jq diff tee true false".split())
 _DATA_OPS = frozenset({"|", ";", "&&", "||"})
 _LAUNCH_DENY = "unparsed: launch text in a call that is not the lone launcher or data-only commands"
 
@@ -317,19 +319,45 @@ def _no_comments(text: str) -> str:
 
 def _launch_text(text: str) -> bool:
     """The one launch-text detector: every exception path uses it."""
-    return bool(_LAUNCH_RE.search(_squash(_no_comments(re.sub(r"\\\n", "", text)))))
+    text = _squash(_no_comments(re.sub(r"\\\n", "", text)))
+    return bool(_LAUNCH_RE.search(re.sub(r"(?<!\S)-O(?=agents-inc\b)", "-O ", text)))
 
 def _data_only(level, command: str) -> bool:
-    """Every command is plain grep, cat, echo style text handling: unquoted literal executable from the set, no
-    redirection, substitution, group, keyword, ANSI-C word, continuation or control character."""
+    """All executed heads, including substitution and heredoc owners, are read/text commands."""
     cmds, ops, subs = level
-    if subs or "ansi" in _FLAGS or any(o not in _DATA_OPS for o in ops): return False
-    if "\\\n" in command or re.search(r"[\x00-\x08\x0b-\x1f\x7f]", command): return False
+    if re.search(r"[\x00-\x08\x0b-\x1f\x7f]", command): return False
+    if any(w.ansi for w in _REDIR_TARGETS): return False
+    def allowed(words):
+        if not words: return True
+        w = words[0]
+        if w.assign or w.expands or w.quoted: return False
+        if _read_only_launcher(words): return True
+        unsafe_options = {"--pre", "--hostname-bin", "--compress-program", "-O",
+                          "--open-files-in-pager", "--exec", "--ext-diff", "--textconv"}
+        if any(x.text.split("=", 1)[0] in unsafe_options or x.text.startswith("-O") for x in words[1:]): return False
+        if w.text == "printf" and any(x.text.startswith("-v") for x in words[1:]): return False
+        if w.text in ("gh", "git"):
+            args = [x.text for x in words[1:]]
+            if w.text == "git" and any(x == "-c" or x.startswith("-c") or x.startswith("--config-env") for x in args): return False
+            sub = next((x for x in words[1:] if not x.text.startswith("-")), None)
+            return bool(sub and not sub.quoted and not sub.expands and sub.text in
+                        ("issue pr search api repo release run label".split() if w.text == "gh" else "log grep show diff status blame".split()))
+        return w.text in _DATA_ONLY
     for words in cmds:
-        w0 = words[0]
-        if w0.assign or w0.expands or w0.quoted or w0.text not in _DATA_ONLY: return False
-        if w0.text == "printf" and any(w.text.startswith("-v") for w in words[1:]): return False
-    return not _HEREDOC_BODIES
+        rest = list(words)
+        while rest and not rest[0].quoted and rest[0].text in _KEYWORD_HEADS | {"done", "fi"}: rest.pop(0)
+        if rest and rest[0].text == "for" and not rest[0].quoted:
+            if len(rest) < 2 or rest[1].quoted or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", rest[1].text): return False
+            if len(rest) > 2 and (rest[2].text != "in" or rest[2].quoted): return False
+            continue
+        if not allowed(rest): return False
+    return all(_data_only(sub, command) for sub in subs) and all(allowed(owner) for owner, _ in _HEREDOC_BODIES)
+
+def _read_only_launcher(words: list) -> bool:
+    if len(words) != 3 or any(w.quoted or w.expands for w in words): return False
+    return (os.path.basename(words[0].text) == "agents-inc" and
+            ((words[1].text in ("dispatch", "run", "luna") and words[2].text in ("-h", "--help")) or
+             (words[1].text == "dispatch" and words[2].text in ("--rules", "--print-template"))))
 
 def _lone_launcher(level) -> bool:
     cmds, ops, subs = level
@@ -388,7 +416,7 @@ def _judge(level, could_hide: bool) -> tuple[str, bool, bool]:
                 if _script_runs_dispatch(script.text): return f"{name} -c string", False, False
         if os.path.basename(rest[0].text) == "agents-inc" and not rest[0].expands and len(rest) > 1 and rest[1].expands:
             return "unparsed: expanded subcommand word", False, False
-        if _words_dispatch(rest):
+        if _words_dispatch(rest) and not _read_only_launcher(rest):
             dispatch = True; env_prefix = env_prefix or bool(skipped)
     for sub in subs:
         found, ran, _ = _judge(sub, could_hide)
@@ -424,16 +452,27 @@ def _dispatch_shape(command: str) -> str:
     words = " ".join(_level_words(level))
     # A comment that mentions agents-inc is not a launcher: could_hide reads executable words, not the raw text.
     could_hide = _mentions(words) or _mentions(re.sub(r"\$\{[^}]*\}|[\\'\"`]", "", words))
-    if "ansi" in _FLAGS and could_hide: return "unparsed: ANSI-C word"
     if "case" in _FLAGS and _mentions(flat): return "unparsed: case in a substitution"
+    text = "\n".join([" ".join(_level_words(level) + [w.text for w in _REDIR_TARGETS])] + [body for _owner, body in _HEREDOC_BODIES])
+    def ansi_risk(parsed):
+        cmds, _, subs = parsed
+        for command_words in cmds:
+            rest = list(command_words)
+            while rest and (rest[0].assign or rest[0].text in _KEYWORD_HEADS): rest.pop(0)
+            if rest and (rest[0].ansi or (_words_dispatch(rest) and not _read_only_launcher(rest))): return True
+        return any(ansi_risk(sub) for sub in subs)
+    if ("ansi" in _FLAGS and _launch_text(text)
+            and (any(w.ansi for w in _REDIR_TARGETS) or ansi_risk(level))):
+        return "unparsed: ANSI-C word"
     found, dispatch, env_prefix = _judge(level, could_hide)
     if found: return found
     if dispatch:
         if env_prefix: return "env prefix"
+        if (len(level[0]) == 1 and level[1] == ["<"] and not level[2] and len(_REDIR_TARGETS) == 1
+                and not _REDIR_TARGETS[0].quoted and not _REDIR_TARGETS[0].expands and _REDIR_TARGETS[0].text): return ""
         if level[1]: return level[1][0]
         if level[2]: return "command substitution"
-    if _lone_launcher(level): return ""
-    text = "\n".join([" ".join(_level_words(level) + _REDIR_TARGETS)] + [body for _owner, body in _HEREDOC_BODIES])
+    if _lone_launcher(level) and "ansi" not in _FLAGS: return ""
     if _launch_text(text) and not _data_only(level, command): return _LAUNCH_DENY
     return ""
 
@@ -567,9 +606,10 @@ def gate_deny(paths: InstallPaths, payload: object) -> str:
 def gate_notice(paths: InstallPaths) -> str:
     mode, source = agent_gate_mode(paths)
     lines = [f"agents-inc added hooks to {paths.home / '.claude/settings.json'}: SessionStart session-start; PreToolUse agent-nudge "
-             "(Agent|Task, dispatch-shaped Bash, DelegateAgent); PostToolUse agent-done; UserPromptSubmit at_route; "
-             'sandbox.excludedCommands "agents-inc dispatch|run|repair|install *" (these run outside the Bash sandbox; each delegate still gets '
-             "its own sandbox-exec, #94).",
+             "(Agent|Task, dispatch-shaped Bash, DelegateAgent); PostToolUse agent-done; "
+             + ("UserPromptSubmit at_route; " if legacy_routes(paths) else "")
+             + 'sandbox.excludedCommands "agents-inc dispatch *" (runs outside the Bash sandbox; each delegate still gets '
+             "its own sandbox-exec, #94). agents-inc run, repair and install are run by the operator in a terminal.",
              f"agent gate: {mode} ({source}). enforce allows foreground "
              f"{', '.join(sorted(GATE_ALLOW))} and registered agents-inc types."]
     if mode == "advisory":

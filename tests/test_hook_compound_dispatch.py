@@ -35,6 +35,36 @@ class CompoundDispatchTest(unittest.TestCase):
         out = self._run(bash("agents-inc dispatch --model haiku slots.json"))
         self.assertNotIn("deny", out)
 
+    def test_spec051_read_only_and_data(self):
+        for command in ("agents-inc dispatch --help | head", "agents-inc run -h > out", "agents-inc dispatch --rules; echo ok",
+                        "rg 'agents-inc dispatch' $DIR | sort", "echo $(grep 'agents-inc dispatch' file)",
+                        "for x in a b; do grep 'agents-inc dispatch' $x; done",
+                        "cat <<EOF\nagents-inc dispatch\nEOF", "grep $'agents-inc dispatch' file",
+                        "git log --grep='agents-inc dispatch'", "gh issue list --search 'agents-inc dispatch'",
+                        "agents-inc run --model x < slots.json"):
+            with self.subTest(command=command): self._assert_allowed(command)
+
+    def test_spec051_violations_remain_denied(self):
+        for command in ("agents-inc dispatch --help --slots x | cat", "agents-inc run --model x < $F",
+                        "agents-inc dispatch x | cat", "agents-inc dispatch x; echo x", "cd /tmp && agents-inc run x",
+                        "agents-inc luna x 2>&1", "echo $(agents-inc dispatch x)",
+                        "cat <<EOF | bash\nagents-inc dispatch\nEOF", "sh -c 'agents-inc dispatch'",
+                        "env agents-inc dispatch", "find . -exec agents-inc dispatch {} ;",
+                        "'grep' 'agents-inc dispatch'", "$X 'agents-inc dispatch'",
+                        "$'\\x61gents-inc' dispatch", "agents-inc $'dispatch'",
+                        "git -c alias.x='!agents-inc dispatch' x", "gh alias set x 'agents-inc dispatch'",
+                        "python -c 'agents-inc dispatch'", "grep x > $'agents-inc dispatch'"):
+            with self.subTest(command=command): self._assert_denied(command)
+
+    def test_data_commands_cannot_execute_program_arguments(self):
+        for command in ("rg --pre='agents-inc dispatch' x .", "sort --compress-program=agents-inc x; echo agents-inc dispatch",
+                        "git grep -O'agents-inc dispatch' x", "git grep --open-files-in-pager='agents-inc run' x",
+                        "rg --hostname-bin 'agents-inc dispatch' x", "git diff --ext-diff 'agents-inc dispatch'",
+                        "git diff --textconv 'agents-inc dispatch'", "rg --exec 'agents-inc dispatch' x"):
+            with self.subTest(command=command): self._assert_denied(command)
+        command = "sort --compress-program=agents-inc x"
+        self.assertFalse(hook._data_only(hook._parse(command, 0, "")[0], command))
+
     def test_cd_and_dispatch_denied(self):
         self._assert_denied("cd /x && agents-inc dispatch --model haiku slots.json")
 
@@ -157,9 +187,9 @@ class CompoundDispatchTest(unittest.TestCase):
         self._assert_denied("agents-inc dispatch s.json --message '&&' && ls")
 
     def test_quoted_heredoc_body_allowed(self):
-        self._assert_denied("cat <<'EOF'\nagents-inc dispatch s.json\nEOF")  # minimal allowlist ruling 2026-11-16
-        self._assert_denied("cat <<'EOF'\nagents-inc dispatch s.json && ls; echo $(x)\n\nEOF")  # minimal allowlist ruling 2026-11-16
-        self._assert_denied("cat <<-EOF\n\tagents-inc dispatch s.json; ls\n\tEOF")  # minimal allowlist ruling 2026-11-16
+        self._assert_allowed("cat <<'EOF'\nagents-inc dispatch s.json\nEOF")
+        self._assert_allowed("cat <<'EOF'\nagents-inc dispatch s.json && ls; echo $(x)\n\nEOF")
+        self._assert_allowed("cat <<-EOF\n\tagents-inc dispatch s.json; ls\n\tEOF")
 
     def test_heredoc_then_real_dispatch_denied(self):
         self._assert_denied("cat <<'EOF'\nprose\nEOF\nagents-inc dispatch s.json")
@@ -168,7 +198,7 @@ class CompoundDispatchTest(unittest.TestCase):
         self._assert_denied("cat <<EOF\n$(agents-inc dispatch s.json)\nEOF")
 
     def test_quoted_prose_in_substitution_allowed(self):
-        self._assert_denied("""printf '%s' "$(printf '%s' 'agents-inc dispatch s.json')\"""")  # allowlist ruling 2026-11-16
+        self._assert_allowed("""printf '%s' "$(printf '%s' 'agents-inc dispatch s.json')\"""")
 
     def test_comment_substitution_allowed(self):
         self._assert_allowed("printf done # $(agents-inc dispatch s.json)")
@@ -195,12 +225,12 @@ class CompoundDispatchTest(unittest.TestCase):
 
     # #152 F1-F4: a literal mention after for/if/eval/bash -c is allowed; an executed dispatch there is denied.
     def test_f1_for_literal_allowed_executable_denied(self):
-        self._assert_denied('for w in agents-inc dispatch; do echo "$w"; done')  # minimal allowlist ruling 2026-11-16
+        self._assert_allowed('for w in agents-inc dispatch; do echo "$w"; done')
         self._assert_denied("for w in a; do agents-inc dispatch s.json; done")
         self._assert_denied("for w in agents-inc; do $w dispatch s.json; done")
 
     def test_f2_if_literal_allowed_executable_denied(self):
-        self._assert_denied("if grep -q 'agents-inc dispatch' notes.md; then echo yes; fi")  # minimal allowlist ruling 2026-11-16
+        self._assert_allowed("if grep -q 'agents-inc dispatch' notes.md; then echo yes; fi")
         self._assert_denied("if true; then agents-inc dispatch s.json; printf done; fi")
         self._assert_denied("while true; do agents-inc run s.json; done")
 

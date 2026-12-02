@@ -107,23 +107,24 @@ def strip_hooks(config: dict, paths: InstallPaths, legacy: bool = False) -> dict
     return config
 
 BASH_NUDGE_PATTERNS = ("agents-inc", "gask.sh", "mask.sh", "oask.sh", "agent.sh", "codex exec")
-# #100: a sandboxed Bash cannot start a dispatch (#94); Claude Code skips its sandbox for these matches. 2026-11-11: only
-# the subcommands that must leave it: dispatch and run start delegates (provider API, their own sandbox-exec, which cannot
-# nest); install and repair write ~/.claude/settings.json and ~/.local, which the sandbox denies (#155). Every other
-# subcommand (doctor, events, ledger, models, luna, hook, unwire, report) works inside the sandbox or is run by the host.
-SANDBOX_EXCLUDES = ("agents-inc dispatch *", "agents-inc run *", "agents-inc repair *", "agents-inc install *")
-LEGACY_SANDBOX_EXCLUDE = "agents-inc *"  # pre-2026-11-11 broad entry; repair migrates it, unwire removes it
+# #100, D98 amendment 2026-12-01: ONE pattern. Only dispatch must leave the Bash sandbox (provider API, each delegate's own
+# sandbox-exec, which cannot nest). run, repair and install are run by the operator in a terminal; from a sandboxed session
+# they refuse with the exact command line (cli.py). Every other subcommand works inside the sandbox.
+SANDBOX_EXCLUDES = ("agents-inc dispatch *",)
+LEGACY_SANDBOX_EXCLUDE = "agents-inc *"  # pre-2026-11-11 broad entry; install/repair migrate it, unwire removes it
+DROPPED_SANDBOX_EXCLUDES = ("agents-inc run *", "agents-inc repair *", "agents-inc install *")  # 2026-11-11 to 2026-12-01 entries
 SANDBOX_EXCLUDE = SANDBOX_EXCLUDES[0]  # the entry a dispatch needs (doctor, hints)
-OWNED_EXCLUDES = SANDBOX_EXCLUDES + (LEGACY_SANDBOX_EXCLUDE,)
+OWNED_EXCLUDES = SANDBOX_EXCLUDES + DROPPED_SANDBOX_EXCLUDES + (LEGACY_SANDBOX_EXCLUDE,)
 
 def add_sandbox_exclusion(config: dict) -> dict:
-    """Claude host only: list SANDBOX_EXCLUDES under sandbox.excludedCommands, replacing the legacy `agents-inc *`.
+    """Claude host only: list SANDBOX_EXCLUDES under sandbox.excludedCommands, removing the legacy `agents-inc *` and the
+    dropped run, repair and install entries.
     Other entries are left as they are."""
     sandbox = config.setdefault("sandbox", {})
     if not isinstance(sandbox, dict): return config
     excluded = sandbox.setdefault("excludedCommands", [])
     if not isinstance(excluded, list): return config
-    excluded[:] = [e for e in excluded if e != LEGACY_SANDBOX_EXCLUDE]
+    excluded[:] = [e for e in excluded if e not in OWNED_EXCLUDES[len(SANDBOX_EXCLUDES):]]
     excluded.extend(e for e in SANDBOX_EXCLUDES if e not in excluded)
     return config
 

@@ -162,8 +162,8 @@ class HostWiringTest(unittest.TestCase):
         from agents_inc.install.host_wiring import HOSTS, add_hooks, strip_hooks
         claude = next(h for h in HOSTS if h.name == "claude")
         config = add_hooks({"sandbox": {"excludedCommands": ["docker *"]}}, self.paths, claude)
-        self.assertEqual(config["sandbox"]["excludedCommands"], ["docker *", "agents-inc dispatch *", "agents-inc run *", "agents-inc repair *", "agents-inc install *"])
-        self.assertEqual(add_hooks(config, self.paths, claude)["sandbox"]["excludedCommands"], ["docker *", "agents-inc dispatch *", "agents-inc run *", "agents-inc repair *", "agents-inc install *"])
+        self.assertEqual(config["sandbox"]["excludedCommands"], ["docker *", "agents-inc dispatch *"])
+        self.assertEqual(add_hooks(config, self.paths, claude)["sandbox"]["excludedCommands"], ["docker *", "agents-inc dispatch *"])
         self.assertEqual(strip_hooks(config, self.paths)["sandbox"], {"excludedCommands": ["docker *"]})
         codex = next(h for h in HOSTS if h.name == "codex")
         self.assertNotIn("sandbox", add_hooks({}, self.paths, codex))
@@ -194,8 +194,23 @@ class HostWiringTest(unittest.TestCase):
         target.write_text(json.dumps(config), encoding="utf-8")
         removed = unwire_hooks(self.paths, "claude")
         self.assertIn("sandbox.excludedCommands: agents-inc *", removed)
-        self.assertIn("sandbox.excludedCommands: agents-inc run *", removed)
         self.assertNotIn("sandbox", json.loads(target.read_text(encoding="utf-8")))
+
+    def test_written_set_is_exactly_dispatch_and_old_entries_are_removed(self):
+        from agents_inc.install.host_wiring import HOSTS, add_hooks, unwire_hooks
+        claude = next(h for h in HOSTS if h.name == "claude")
+        old = ["agents-inc dispatch *", "agents-inc run *", "agents-inc repair *", "agents-inc install *", "agents-inc *"]
+        config = add_hooks({"sandbox": {"excludedCommands": ["docker *"] + old}}, self.paths, claude)
+        self.assertEqual(config["sandbox"]["excludedCommands"], ["docker *", "agents-inc dispatch *"])
+        self.assertEqual(add_hooks({}, self.paths, claude)["sandbox"]["excludedCommands"], ["agents-inc dispatch *"])
+        self._hosts("claude")
+        install_host_wiring(self.paths, _receipt())
+        target = self.home / ".claude/settings.json"
+        data = json.loads(target.read_text()); data["sandbox"]["excludedCommands"] += old[1:] + ["docker *"]
+        target.write_text(json.dumps(data))
+        removed = unwire_hooks(self.paths, "claude")
+        for e in old: self.assertIn(f"sandbox.excludedCommands: {e}", removed)
+        self.assertEqual(json.loads(target.read_text())["sandbox"], {"excludedCommands": ["docker *"]})
 
     def test_no_sandbox_exclude_adds_no_entry(self):
         self._hosts("claude")

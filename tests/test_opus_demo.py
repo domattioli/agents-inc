@@ -161,7 +161,7 @@ class TestDryRun(DemoCase):
     def test_sandbox_exclude_warning_prints_exact_ask(self):
         rc, out = self.run_demo(doctor="READY\nluna type: ready\nWARNING: WB_SANDBOX_EXCLUDE_MISSING\n")
         self.assertEqual(rc, 0)
-        self.assertIn('add "agents-inc *" to sandbox.excludedCommands', out)
+        self.assertIn('add "agents-inc dispatch *" to sandbox.excludedCommands', out)
 
     def test_demo_json_fields(self):
         self.run_demo()

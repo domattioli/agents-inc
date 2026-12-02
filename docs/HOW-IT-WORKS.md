@@ -40,6 +40,8 @@ related follow-up and send the changes. If the requested model or feature is
 missing, continue any independent work and report the unmet requirement.
 A different route requires its own authority. A host denial ends that action.
 
+A delegate started through DelegateAgent runs Codex read-only with no shell network, and it cannot start a subagent. To get scout work done, it ends its reply with a final block of `SCOUT REQUEST: <question>` lines. The supervisor grants, trims or refuses each request, runs the granted ones as Grunt read tasks, and resumes the delegate with the results (D92). Scout results never exceed the delegate's original task authority.
+
 The local host ledger is append-only. The supervisor runs deterministic checks
 and obtains any required independent review before recording an explicit verdict
 with `agents-inc ledger append --node-id <id> --verdict pass|fail`.
@@ -197,6 +199,8 @@ scripts/watch.sh <stderr>
     - The same sandbox blocks `.git/index.lock`, so delegates cannot commit. Expect `Operation not permitted` and have them report `BLOCKED-SANDBOX`.
   - **Repository**
     - Outside a git repo, use `--skip-git-repo-check`.
+  - **Read access for dispatch Codex delegates**
+    - A Codex delegate under `agents-inc dispatch` reads the whole disk, as a native subagent does, except a secret wall: credential files and stores in the home directory and `CODEX_HOME/auth.json` stay denied. Standalone `agents-inc run` keeps its narrower profile. Tool-free Workers keep the narrow profile too (D93).
   - **Review**
     - Use `--sandbox read-only` for review-only work.
   - **Caller sandbox**
@@ -303,7 +307,7 @@ Moved from the README for release 0.3.0.
 
 ### Reporting chain (0.3.0)
 
-Every dispatch prompt carries a line of the form `REPORTING CHAIN: <delegate> reports to <supervisor>; <supervisor> reports to <executive>; <executive> reports to the operator`. Precedence: explicit slot (`DELEGATE`, `SUPERVISOR`, `EXECUTIVE`), then the setting, then the ladder default. Set the default with `agents-inc models chain supervisor=opus executive=fable`; it writes key `chain` in `~/.config/agents-inc/settings.json`. `agents-inc models chain` with no value lists the setting, and `--clear` removes it. `check_dispatch_prompt.py` rejects a chain whose seat ranks above the seat it reports to. Slot details: [../skills/workerbee/slots.md](../skills/workerbee/slots.md).
+Every dispatch prompt carries a line of the form `REPORTING CHAIN: <delegate> reports to <supervisor>; <supervisor> reports to <executive>; <executive> reports to the operator`. Precedence: explicit slot (`DELEGATE`, `SUPERVISOR`, `EXECUTIVE`), then the setting, then the default: `CoS`, the dispatching party, for the supervisor (D97), the executive-rung alias of the delegate's vendor for the executive. Set the default with `agents-inc models chain supervisor=opus executive=fable`; it writes key `chain` in `~/.config/agents-inc/settings.json`. `agents-inc models chain` with no value lists the setting, and `--clear` removes it. `check_dispatch_prompt.py` rejects a chain whose seat ranks above the seat it reports to. Slot details: [../skills/workerbee/slots.md](../skills/workerbee/slots.md).
 
 ### Prompt contract
 
@@ -326,7 +330,7 @@ The delegation prompt contract is a binding list of 14 elements in [../skills/wo
   - **Where**
     - `specs/consumers/<repo>/runs/` in the home repo. It records the ask, resolved chain, gates, snapshot path and outcome.
   - **Home repo lookup**
-    - `agents-inc dispatch` checks `--home-repo`, then `AGENTS_INC_HOME_REPO`, then a line `agents-inc home repo: <path>` in the working directory's `AGENTS.md`. For this operator the home repo is DomI.
+    - `agents-inc dispatch` checks `--home-repo`, then `AGENTS_INC_HOME_REPO`, then a line `agents-inc home repo: <path>` in the working directory's `AGENTS.md`.
 - Pattern and anti-pattern
   - **Pattern**
     - Grill first, name models second, dispatch third. The CoS dispatches only the Lead with the full mandate and roster. The Lead runs its Workers and reports up once, when the mandate ends.
@@ -390,7 +394,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 - Verification order
   1. **Verifier** ([../agents_inc/verifier.py](../agents_inc/verifier.py)): deterministic, no model call; quote accuracy, file existence, hash match, arithmetic. About 100–500 ms, $0. FAIL stops and returns to a human.
   2. **Reviewer** ([../agents_inc/reviewer.py](../agents_inc/reviewer.py)): semantic review by a different vendor. About 2–20 s. Returns PASS, FAIL or `same_vendor`; `same_vendor` makes no call and means a person must review.
-  3. **Ledger** ([../agents_inc/ledger.py](../agents_inc/ledger.py)): append-only dual write, `~/.workerbees/ledger.jsonl` and `~/.workerbees/ledger.db`. About 10–50 ms per node.
+  3. **Ledger** ([../agents_inc/ledger.py](../agents_inc/ledger.py)): append-only; the governed pipeline writes `<workspace>/.workerbees/ledger.jsonl` and its SQLite store `workerbees.db` beside it; native host rows go to `<install state>/host-ledger/.workerbees/ledger.jsonl` (JSONL only, `host_ledger.py`). Nothing writes `~/.workerbees/`. About 10–50 ms per node.
   - Decision: ACCEPTED when all gates pass, otherwise NEEDS_REVIEW ([../agents_inc/pipeline.py](../agents_inc/pipeline.py)).
   - Illustrative 500-word summary: Worker haiku 2 s + $0.01, verifier 0.2 s, reviewer terra 8 s + $0.04, ledger 0.05 s; about 10 s + $0.05 in total.
 - Schema

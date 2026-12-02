@@ -134,7 +134,7 @@ class NativeCli(unittest.TestCase):
         self.assertIn("needs workspace allow", before["reason"]); self.assertIn(cmd, before["reason"])
         run(["native", "allow", "gemini", "--workspace", str(self.ws)])
         after = self.status()
-        self.assertFalse(after["needs_allow"]); self.assertEqual(after["reason"], "ready")
+        self.assertFalse(after["needs_allow"]); self.assertIn("workspace record", after["reason"])
 
     def test_status_and_begin_carry_write_dirs(self):
         self.key(); self.probe()

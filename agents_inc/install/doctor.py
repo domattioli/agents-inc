@@ -76,6 +76,31 @@ def dispatch_path_probe(env=None, timeout: float = PROBE_TIMEOUT) -> bool:
         with socket.create_connection((PROBE_HOST, 443), timeout=timeout): return True
     except OSError: return False
 
+def dispatch_child_probe(runner=subprocess.run, env=None):
+    """Probe from a child with the same filtered environment as a Claude Worker."""
+    from .dispatch import worker_env
+    probe = """import json, os, socket
+from agents_inc.install.dispatch import api_reachable
+out = {}
+for host in ('api.anthropic.com', 'api.github.com'):
+    if os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy'):
+        out[host] = api_reachable(timeout=3, target=host)
+    else:
+        try:
+            with socket.create_connection((host, 443), timeout=3): out[host] = True
+        except OSError: out[host] = False
+print(json.dumps(out))
+"""
+    # The child may start outside the checkout; give it the importable package root explicitly.
+    child_env = worker_env(sys.executable, os.environ if env is None else env)
+    child_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
+    try:
+        result = runner([sys.executable, "-c", probe], text=True, capture_output=True, env=child_env, check=False, timeout=8)
+        data = json.loads(result.stdout)
+        if result.returncode != 0 or not isinstance(data, dict) or any(type(data.get(h)) is not bool for h in ("api.anthropic.com", "api.github.com")): return None
+        return data
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError): return None
+
 def _hook_drift(paths: InstallPaths) -> list[str]:
     """Warn when the installed at_route hook differs from the source checkout it came from."""
     installed = paths.current / AT_ROUTE
@@ -240,10 +265,10 @@ def stale_refusal(paths: InstallPaths) -> str:
     else:
         how = "measured now"
     return (f"agents-inc dispatch refused: INSTALL_STALE (installed bundle differs from {source}; {how}). "
-            f"Run: agents-inc repair --source {source}")
+            f"Operator: run this yourself in a terminal (it edits your Claude user settings, so an agent must not run it): agents-inc repair --source {source}")
 
 def _sandbox_exclusion(paths: InstallPaths) -> list[str]:
-    """#100: a Claude Code session that sandboxes Bash cannot start a dispatch (#94) until `agents-inc dispatch *` (or the legacy `agents-inc *`) sits in
+    """#100: a Claude Code session that sandboxes Bash cannot start a dispatch (#94) until `agents-inc dispatch *` (the supported pattern; the broad `agents-inc *` no longer counts, D98) sits in
     `sandbox.excludedCommands` of ~/.claude/settings.json. Warn only when that settings file exists."""
     settings = paths.home / ".claude/settings.json"
     try:
@@ -252,11 +277,8 @@ def _sandbox_exclusion(paths: InstallPaths) -> list[str]:
     sandbox = data.get("sandbox") if isinstance(data, dict) else None
     excluded = sandbox.get("excludedCommands", []) if isinstance(sandbox, dict) else []
     out = []
-    if not any(e in ("agents-inc *", "agents-inc dispatch *") for e in excluded if isinstance(e, str)):
-        out.append("WB_SANDBOX_EXCLUDE_MISSING")  # the narrow `agents-inc dispatch *` or the legacy `agents-inc *`
-    network = sandbox.get("network") if isinstance(sandbox, dict) else None
-    domains = network.get("allowedDomains", []) if isinstance(network, dict) else []
-    if not isinstance(domains, list) or "api.anthropic.com" not in domains: out.append("WB_SANDBOX_API_DOMAIN_MISSING")
+    if "agents-inc dispatch *" not in [e for e in excluded if isinstance(e, str)]:
+        out.append("WB_SANDBOX_EXCLUDE_MISSING")  # only the narrow `agents-inc dispatch *` counts (D98)
     return out
 
 def _mod_missing(release: Path, home: Path, runner, which) -> list[str]:
@@ -332,7 +354,7 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
                   models: list[dict] | None = None, catalog_path: Path | None = None,
                   which=None, sandbox_probe=None, net_probe=None, live_versions: bool = False,
                   version_fetch=None, version_path: str | None = None) -> DoctorReport:
-    from .dispatch import WORKER_PATH, sandbox_available, worker_env  # lazy: dispatch is heavy and optional here
+    from .dispatch import WORKER_PATH, SANDBOX_FIX, _caller_sandbox_refusal, sandbox_available, worker_env  # lazy: dispatch is heavy and optional here
     sandbox_probe = sandbox_probe or sandbox_available
     net_probe = net_probe or dispatch_path_probe
     which = which or shutil.which  # resolved per call so a patched shutil.which applies
@@ -385,8 +407,17 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
     repair_failed = paths.state.joinpath("repair-failed.json").exists()
     if repair_failed: codes.append("WB_REPAIR_FAILED")  # before the live probe: no model ping after a failed repair
     items.append(DoctorItem("repair", True, "now", "fail" if repair_failed else "pass", "an earlier repair did not finish" if repair_failed else ""))
+    if _caller_sandbox_refusal("codex") is not None:
+        warnings.append("WB_SANDBOX_CODEX_BLOCKED: Codex write routes cannot run from this sandboxed session; " + SANDBOX_FIX)
+    child = dispatch_child_probe(runner=runner)
+    if child is None: items.append(DoctorItem("dispatch-child", False, "not-tested", "could-not-test", "child probe failed"))
+    else:
+        detail = "child reached " + " ".join(f"{host}={'yes' if child[host] else 'no'}" for host in ("api.anthropic.com", "api.github.com"))
+        items.append(DoctorItem("dispatch-child", False, "now", "pass" if all(child.values()) else "warn", detail))
+    refusal = _caller_sandbox_refusal("claude")
     # FR-019: reachability of the model provider; no model call, no quota. Needs the claude CLI first.
-    if not claude_found: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test", "claude CLI not found"))
+    if refusal: items.append(DoctorItem("dispatch-path", True, "now", "fail", refusal.fix or SANDBOX_FIX))
+    elif not claude_found: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test", "claude CLI not found"))
     elif net_probe(): items.append(DoctorItem("dispatch-path", True, "now", "pass", "api.anthropic.com:443 reachable (no model call)"))
     else: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test",
                                   "api.anthropic.com:443 not reachable from here; check with `agents-inc doctor` from a normal terminal"))

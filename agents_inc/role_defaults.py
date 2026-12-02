@@ -23,6 +23,8 @@ WRITE_RUNG = "workhorse"
 NATIVE_EDIT_MODEL = "sonnet"
 # R3: the tool-call count at or below which a task is small.
 SMALL_TASK_CALLS = 3
+# D96: the most changed lines one free-model coding diff may hold (fixed scope; an operator setting changes it).
+FREE_DIFF_LINES = 50
 
 # D80: the `roles` object in settings.json. Each item: default, then the allowed values (a tuple) or an int range.
 SETTINGS_KEY = "roles"
@@ -34,6 +36,7 @@ DEFAULTS = {
     "native_small_edit": True,
     "native_edit_model": NATIVE_EDIT_MODEL,
     "small_task_calls": SMALL_TASK_CALLS,
+    "free_diff_lines": FREE_DIFF_LINES,
 }
 CHOICES = {
     "write_rung": ("workhorse", "orchestrator"),
@@ -42,6 +45,7 @@ CHOICES = {
     "native_small_edit": (True, False),
     "native_edit_model": tuple(CLAUDE_RUNG),
     "small_task_calls": range(1, 11),
+    "free_diff_lines": range(1, 1001),
 }
 
 class Roles(dict):
@@ -50,7 +54,7 @@ class Roles(dict):
         super().__init__(values); self.sources, self.warnings = sources, warnings
 
 def _valid(key: str, value: object) -> bool:
-    if key == "small_task_calls": return type(value) is int and value in CHOICES[key]
+    if isinstance(CHOICES[key], range): return type(value) is int and value in CHOICES[key]
     return any(value is c if isinstance(c, bool) else (type(value) is str and value == c) for c in CHOICES[key])
 
 def _allowed(key: str) -> str:
@@ -120,9 +124,9 @@ def rung_roles(r: dict | None = None) -> dict:
 
 def executive_line(r: dict | None = None) -> str:
     if _roles(r)["executive_judgment_only"]:
-        return ("Executive (fable, astra; talks to the operator): judgment only (dialogue, decisions, briefs, "
+        return ("CoS (talks to the operator; runs on the executive rung, fable or astra): judgment only (dialogue, decisions, briefs, "
                 "verification, acceptance); delegate all writing and anything a briefed orchestrator or workhorse can do.")
-    return ("Executive (fable, astra; talks to the operator): judgment first (dialogue, decisions, briefs, verification, "
+    return ("CoS (talks to the operator; runs on the executive rung, fable or astra): judgment first (dialogue, decisions, briefs, verification, "
             "acceptance); it may write itself when a brief costs more than the edit, and delegates the rest.")
 
 def roles_line(r: dict | None = None) -> str:
@@ -149,6 +153,10 @@ def gate_line(r: dict | None = None) -> str:
         return f"Keep routine reads of {n} or fewer tool calls local. For delegated edits, use authorized dispatch."
     return (f"Keep routine reads of {n} or fewer tool calls local. In Claude Code, prefer "
             f"{native_edit(r)} when the gate permits it. Verify the result yourself.")
+
+def free_diff_line(r: dict | None = None) -> str:
+    """D96: the free-model coding limit, shown in the hook text (the managed block stays small)."""
+    return f"Free-model coding: fixed scope, at most {_roles(r)['free_diff_lines']} changed lines per diff (D96)."
 
 def show_lines(r: Roles) -> list[str]:
     """One line per item: key=value (default|settings)."""

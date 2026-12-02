@@ -41,7 +41,7 @@ The example has no GATES (a scout writes nothing). A code task adds `"GATES": [{
 
 ```text
 ROLE: Grunt scout (haiku, Agent tool), dispatched by the CoS in /path/to/repo.
-REPORTING CHAIN: haiku reports to sonnet; sonnet reports to fable; fable reports to the operator
+REPORTING CHAIN: haiku reports to CoS; CoS reports to fable; fable reports to the operator
 TASK: Read-only scout. 1. Read agents_inc/policy.py. 2. List every function name that contains the word route, with file:line. 3. Return the list; write nothing.
 CONSTRAINTS: read-only; no file writes; no network; at most 10 tool calls. Follow STOP ON BLOCK below.
 STOP ON BLOCK: never switch tools to route around a denied task operation. Stop and hand back to your supervisor with the work done so far when a hook, permission classifier or sandbox prevents the task from being completed. If only an incidental side effect is denied, such as a cache directory you cannot create, leave it undone, continue the authorized work, and list each such denial in your report.
@@ -91,7 +91,7 @@ Defaults: when ALLOWLIST, CLASSIFICATION, EFFORT, SECOND_OPINION or PLAN_CONTRAC
 | CODEX_WRITE | optional | text | a Codex delegate matches a Claude subagent by default: tools on and write access to `--cwd` whenever PERMISSION_MODE allows edits (`acceptEdits`, the default, or `bypassPermissions`); read-only under `plan` or `default`. `no` opts out, `yes` forces it on. Built-in `image_gen` saves under `~/.codex/generated_images` (readable); the delegate copies the file into cwd. Writes outside `--cwd` are refused (D49): to edit another repository, dispatch with `--cwd <that repo>`. Claude delegates ignore it |
 | CODEX_NETWORK | optional | text | `yes` gives a Codex delegate's tool commands outbound network access (for example DOI lookups). Off by default. Needs CODEX_WRITE on; ignored otherwise. Claude delegates ignore it |
 | EXECUTIVE | optional | text | model alias or role word for the top seat of the REPORTING CHAIN line; precedence: explicit slot, then setting `chain.executive`, then the executive-rung alias of the delegate's vendor (equal to SUPERVISOR when that alias is the delegate or the supervisor) |
-| SUPERVISOR | optional | text | seat the delegate reports to; precedence: explicit slot, then setting `chain.supervisor`, then the alias one rung above the delegate on the grunt, workhorse, orchestrator, executive ladder for the same vendor, else `operator` for an executive delegate (fable, astra) and `CoS` for an unknown model |
+| SUPERVISOR | optional | text | seat the delegate reports to; precedence: explicit slot, then setting `chain.supervisor`, then `CoS`, the dispatching party (D96); a Lead dispatching a Worker names itself in the slot |
 | DELEGATE | optional | text | the delegate's alias; precedence: explicit slot, then the `--model` flag, then the `MODEL` slot, then the first model alias named in `ROLE`, else the word `delegate` |
 | NOTES | optional | text | default `none`; a path must sit under the dispatch scratchpad, never the repo or home |
 | STYLE | optional | text | empty by default; see below |

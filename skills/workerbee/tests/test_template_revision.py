@@ -68,21 +68,21 @@ class RenderTest(unittest.TestCase):
 
     def test_example_has_reporting_chain_line(self):
         proc = self.render(self.example())
-        want = "REPORTING CHAIN: haiku reports to sonnet; sonnet reports to fable; fable reports to the operator"
+        want = "REPORTING CHAIN: haiku reports to CoS; CoS reports to fable; fable reports to the operator"
         self.assertIn(want + "\n", proc.stdout)
-        self.assertIn("chain: haiku < sonnet < fable", proc.stderr)
+        self.assertIn("chain: haiku < CoS < fable", proc.stderr)
         out = self.dir / "prompt.txt"
         out.write_text(proc.stdout, encoding="utf-8")
         self.assertEqual(run(LINT, out).stdout.strip(), "COMPLIANT")
 
     def test_model_flag_sets_delegate(self):
         proc = self.render(self.example(), "--model", "luna")
-        self.assertIn("REPORTING CHAIN: luna reports to terra; terra reports to astra; astra reports to the operator\n",
+        self.assertIn("REPORTING CHAIN: luna reports to CoS; CoS reports to astra; astra reports to the operator\n",
                       proc.stdout)
 
     def test_top_rung_supervisor_has_no_self_link(self):
         proc = self.render(self.example(), "--model", "opus")
-        self.assertIn("REPORTING CHAIN: opus reports to fable; fable reports to the operator\n", proc.stdout)
+        self.assertIn("REPORTING CHAIN: opus reports to CoS; CoS reports to fable; fable reports to the operator\n", proc.stdout)
         out = self.dir / "prompt.txt"
         out.write_text(proc.stdout, encoding="utf-8")
         self.assertEqual(run(LINT, out).stdout.strip(), "COMPLIANT")
@@ -266,6 +266,16 @@ class MissingLabelTest(unittest.TestCase):
         self.assertIn("3 failure-gate", res.stdout)
         self.assertIn("FAILURE GATE line needs a backticked command", res.stdout)
 
+    def test_cli_explains_success_gate_needs_command(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "p.md"
+            p.write_text("SUCCESS GATE: all tests pass\n", encoding="utf-8")
+            res = subprocess.run([sys.executable, cdp.__file__, str(p)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("Rule 2: the SUCCESS GATE line needs a backticked command (the gate runs it); a gate line without one does not count.", res.stdout)
+
 class SharedRungSourceTest(unittest.TestCase):
     def test_renderer_and_checker_share_rung_source(self):
         import dispatch_rungs
@@ -302,9 +312,9 @@ class DeriveChainTest(unittest.TestCase):
         return f'{got["DELEGATE"]} < {got["SUPERVISOR"]} < {got["EXECUTIVE"]}'
 
     def test_defaults_by_vendor(self):
-        self.assertEqual(self.chain(model="haiku"), "haiku < sonnet < fable")
-        self.assertEqual(self.chain(model="luna"), "luna < terra < astra")
-        self.assertEqual(self.chain(model="fable"), "fable < operator < operator")
+        self.assertEqual(self.chain(model="haiku"), "haiku < CoS < fable")
+        self.assertEqual(self.chain(model="luna"), "luna < CoS < astra")
+        self.assertEqual(self.chain(model="fable"), "fable < CoS < CoS")
 
     def test_setting_overrides_default(self):
         self.assertEqual(self.chain(model="haiku", settings={"chain": {"supervisor": "opus"}}), "haiku < opus < fable")
@@ -314,9 +324,9 @@ class DeriveChainTest(unittest.TestCase):
         self.assertEqual(got, "haiku < sol < fable")
 
     def test_role_text_fallback_first_hit_wins(self):
-        self.assertEqual(self.chain({"ROLE": "Workhorse (sonnet, Agent tool)"}), "sonnet < opus < fable")
+        self.assertEqual(self.chain({"ROLE": "Workhorse (sonnet, Agent tool)"}), "sonnet < CoS < fable")
         self.assertEqual(self.chain({"ROLE": "Grunt (haiku) dispatched by Supervisor (opus)"}),
-                         "haiku < sonnet < fable")
+                         "haiku < CoS < fable")
 
     def test_unknown_delegate(self):
         self.assertEqual(self.chain({"ROLE": "nobody"}), "delegate < CoS < CoS")

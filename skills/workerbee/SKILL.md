@@ -41,7 +41,7 @@ Pick the least expensive eligible rung that can do the task.
 
 | tier | Anthropic | OpenAI | use for |
 |---|---|---|---|
-| executive | fable | astra | judgment only: operator dialogue, decisions, briefs, verification, final acceptance (D78) |
+| executive | fable | astra | judgment only: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance (D78) |
 | orchestrator | opus | sol | briefs that need design or scope judgment, adversarial review, gates |
 | workhorse | sonnet | terra | default for anything that writes: code, docs, git and PR mechanics; supervising a pair |
 | grunt | haiku | luna | scouts, summaries, triage and task-authorized edits |
@@ -543,7 +543,7 @@ then reported "no files outside scope touched".
     not rewriting outright.
 14. **Lesson-learned handling: relay up the chain, never sideways.** Delegate
     surfacing a finding w/ canon-doc implications (`AGENTS.md`/`CONTEXT.md`/
-    `docs/DECISIONS.md`/any `SKILL.md`/constitution) tags it
+    `docs/DECISIONS.md`/any `SKILL.md`) tags it
     `LESSON-CANDIDATE` in its report, not buried in prose. Relays to the delegate's supervisor, one level up the chain, never skipping a level. Each
     receiving supervisor either drops it (state why) or relays further. Before it
     reaches the CoS, a scout check (Step 1 Scout mode) must confirm it
@@ -551,9 +551,9 @@ then reported "no files outside scope touched".
     relays is responsible for that check having happened somewhere in the
     chain. **Only the CoS presents a survivor to the
     operator** — one concise paragraph: lesson, evidence, scout's
-    dedup/contradiction result, target canon file. Executive may land
+    dedup/contradiction result, target canon file. The CoS may land
     small/minor doc fixes itself; anything material needs operator sign-off,
-    same bar as amending `AGENTS.md` or the constitution. Not a GitHub issue —
+    same bar as amending `AGENTS.md`. Not a GitHub issue —
     relay up the rung chain, not file sideways (operator ruling 2026-09-06).
 
 These 14 fold into, not replace, the shape below. 10 + 11 conditional; the
@@ -666,7 +666,7 @@ Include, roughly this order:
 14. PLAN CONTRACT (MUST 11), if deliverable is a delegation-capable plan —
     model + gates per task
 15. LESSON-CANDIDATE tag (MUST 14), if applicable — one level up the chain, never
-    sideways; only Executive presents to operator
+    sideways; only the CoS presents to operator
 16. OUTPUT SHAPE — fenced template
 
 Token-vigilance clauses that measurably help on expensive tiers: cap tool
@@ -711,7 +711,7 @@ Load `references/cli-and-interop.md` when you need launcher command syntax or ho
 | A gate is ambiguous | Treat as RED. Never rationalize a marginal gate into a pass |
 | A price cannot be established | Leave it absent. Never write `0.0` to make a total look complete |
 | A permission classifier blocks a dispatch | Report it. Never rephrase to slip past |
-| Dispatch exits 69 with `detail=caller-sandboxed` | Add `"agents-inc *"` to `sandbox.excludedCommands` and rerun as one plain command (no env prefix, `cd` or `&&`). Not `dangerouslyDisableSandbox` (auto mode refuses it) and not `AGENTS_INC_ALLOW_SANDBOXED=1` for Codex (nested sandbox, rc 71). Never retry unchanged (D65, D66) |
+| Dispatch exits 69 with `detail=caller-sandboxed` | Ask the operator to add `{"sandbox": {"excludedCommands": ["agents-inc dispatch *"]}}` to `<project>/.claude/settings.local.json` or the user-wide Claude Code settings file, then rerun `agents-inc dispatch` as one plain command: no `cd`, `&&`, `;`, pipe, redirect, heredoc, `$(...)` or env prefix. The session never disables the sandbox (`dangerouslyDisableSandbox`) and never edits settings files itself; hand the setting to the operator. |
 | Operator changes the premise mid-flight | Kill the running delegate before it reports against the old one |
 | Delegate needs to commit under `workspace-write` | Expect `Operation not permitted`. Land the commit yourself |
 | Non-Claude vendor chosen with no Step 0.5 gate line stated | Non-compliant dispatch. Do not send it |

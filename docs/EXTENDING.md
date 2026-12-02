@@ -53,6 +53,8 @@ for m in d['models']:
 
 ## Add a task class
 
+A free-provider model that writes code keeps to small diffs: 50 changed lines by default, set by `roles.free_diff_lines` (D96). Through governed dispatch, free providers take only small `extract`, `summarize` and `classify` jobs (D75, D76).
+
 1. Add it to `reference/routing-policy.md`.
 2. Give it an ORDERED chain because every backend has a ceiling.
 3. Explain the order in one clause. “Why this order” is a required column.

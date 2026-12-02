@@ -172,7 +172,7 @@ class DoctorWarningsTest(unittest.TestCase):
 
 
 class SandboxExclusionTest(DoctorWarningsTest):
-    """#100: warn when the Claude settings file lacks `agents-inc *` under sandbox.excludedCommands."""
+    """#100: warn when the Claude settings file lacks `agents-inc dispatch *` under sandbox.excludedCommands."""
 
     def _settings(self, data):
         path = self.home / ".claude" / "settings.json"  # keep the hooks the installer wired
@@ -186,8 +186,8 @@ class SandboxExclusionTest(DoctorWarningsTest):
         self.assertIn("WB_SANDBOX_EXCLUDE_MISSING", report.warnings)
 
     def test_present_exclusion_is_silent(self):
-        self._settings({"sandbox": {"excludedCommands": ["agents-inc *"]}})
-        self.assertNotIn("WB_SANDBOX_EXCLUDE_MISSING", check_install(self.paths, models=self.models, **HOST).warnings)
+        self._settings({"sandbox": {"excludedCommands": ["agents-inc *"]}})  # D98: the broad form no longer counts
+        self.assertIn("WB_SANDBOX_EXCLUDE_MISSING", check_install(self.paths, models=self.models, **HOST).warnings)
         self._settings({"sandbox": {"excludedCommands": ["agents-inc dispatch *"]}})  # H: the narrow form counts
         self.assertNotIn("WB_SANDBOX_EXCLUDE_MISSING", check_install(self.paths, models=self.models, **HOST).warnings)
         self._settings({"sandbox": {"excludedCommands": ["agents-inc doctor *"]}})  # a non-dispatch entry does not
@@ -197,19 +197,6 @@ class SandboxExclusionTest(DoctorWarningsTest):
         (self.home / ".claude" / "settings.json").unlink(missing_ok=True)
         self.assertNotIn("WB_SANDBOX_EXCLUDE_MISSING", check_install(self.paths, models=self.models, **HOST).warnings)
 
-    def test_api_domain_missing_is_a_warning(self):
-        self._settings({"sandbox": {"excludedCommands": ["agents-inc *"], "network": {"allowedDomains": ["github.com"]}}})
-        report = check_install(self.paths, models=self.models, **HOST)
-        self.assertEqual(report.codes, ())
-        self.assertIn("WB_SANDBOX_API_DOMAIN_MISSING", report.warnings)
-
-    def test_api_domain_present_is_silent(self):
-        self._settings({"sandbox": {"network": {"allowedDomains": ["api.anthropic.com"]}}})
-        self.assertNotIn("WB_SANDBOX_API_DOMAIN_MISSING", check_install(self.paths, models=self.models, **HOST).warnings)
-
-    def test_no_settings_file_no_api_domain_warning(self):
-        (self.home / ".claude" / "settings.json").unlink(missing_ok=True)
-        self.assertNotIn("WB_SANDBOX_API_DOMAIN_MISSING", check_install(self.paths, models=self.models, **HOST).warnings)
 
 
 def _remove_readonly(func, path, exc_info):

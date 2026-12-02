@@ -1,6 +1,6 @@
 """Spec 031: the DelegateAgent MCP server offers all 4 seats, takes effort and a conversation id, and never reports an
 empty Codex result as success. StdioTests run the server as a subprocess with a fake codex first on PATH; InProcessTests
-import the module and patch subprocess.run for the timeout map."""
+import the module and patch subprocess.Popen for the timeout map."""
 import importlib.util
 import json
 import os
@@ -28,6 +28,8 @@ class StdioTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.home = Path(self.tmp.name) / "home"
         self.home.mkdir()
+        (self.home / ".codex").mkdir()
+        (self.home / ".codex/auth.json").write_text("{}")
         self.log = Path(self.tmp.name) / "codex.log"
         self._id = 0
 
@@ -191,7 +193,7 @@ class StdioTests(unittest.TestCase):
     def test_description_states_read_only_and_limits(self):
         req = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
         desc = self._run([req])[0]["result"]["tools"][0]["description"]
-        for s in ("read-only", "writes no files", "no network", "agents-inc dispatch", "300s", "900s", "1800s"):
+        for s in ("read-only", "writes no files", "no shell network", "agents-inc dispatch", "300s", "900s", "1800s"):
             self.assertIn(s, desc)
 
     @unittest.skipIf(os.name == "nt", "fake Codex executable or process groups require POSIX")
@@ -229,14 +231,16 @@ class InProcessTests(unittest.TestCase):
 
     def _timeout_for(self, effort):
         mod = self._load()
-        done = subprocess.CompletedProcess([], 0, "answer\n", "CONVERSATION_ID=T-1\n")
-        with mock.patch.object(mod.subprocess, "run", return_value=done) as run:
+        proc = mock.Mock(returncode=0)
+        proc.communicate.return_value = ("answer\n", "CONVERSATION_ID=T-1\n")
+        with mock.patch.object(mod, "token_preflight", return_value=""), \
+             mock.patch.object(mod.subprocess, "Popen", return_value=proc) as run:
             args = {"prompt": "x"}
             if effort:
                 args["effort"] = effort
             mod.handle_tools_call(1, {"name": "DelegateAgent", "arguments": args})
         kw = run.call_args.kwargs
-        return kw["timeout"], kw["env"]["CODEXAGENT_TIMEOUT"]
+        return proc.communicate.call_args.kwargs["timeout"], kw["env"]["CODEXAGENT_TIMEOUT"]
 
     def test_timeout_map(self):
         self.assertEqual(self._timeout_for("high"), (930, "900"))
@@ -246,7 +250,11 @@ class InProcessTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "fake Codex executable or process groups require POSIX")
     def test_timeout_error_names_effort_and_limit(self):
         mod = self._load()
-        with mock.patch.object(mod.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 930)):
+        proc = mock.Mock(pid=123)
+        proc.communicate.side_effect = [subprocess.TimeoutExpired("x", 930), ("", "")]
+        with mock.patch.object(mod, "token_preflight", return_value=""), \
+             mock.patch.object(mod.subprocess, "Popen", return_value=proc), \
+             mock.patch.object(mod.os, "killpg"):
             res = mod.handle_tools_call(1, {"name": "DelegateAgent", "arguments": {"prompt": "x", "effort": "high"}})
         self.assertTrue(res["result"]["isError"])
         text = res["result"]["content"][0]["text"]

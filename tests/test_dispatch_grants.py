@@ -643,19 +643,19 @@ class RendererTest(GrantsBase):
         self.assertEqual(rc, 2)
         self.assertIn("BASH_ALLOW invalid:", err)
 
-    def test_executive_chain_defaults_to_operator(self):
+    def test_executive_chain_defaults_to_cos(self):
         for model in ("fable", "astra"):
             with self.subTest(model=model):
                 rc, prompt, err = self._render(model)
                 self.assertEqual(rc, 0, err)
-                self.assertIn(f"REPORTING CHAIN: {model} reports to the operator\n", prompt)
+                self.assertIn(f"REPORTING CHAIN: {model} reports to CoS; CoS reports to the operator\n", prompt)
                 self.assertFalse(CHECK.reporting_chain_inverted(prompt.lower()))
 
     def test_lower_chains_unchanged(self):
-        expect = {"opus": "opus reports to fable; fable reports to the operator",
-                  "sonnet": "sonnet reports to opus; opus reports to fable; fable reports to the operator",
-                  "haiku": "haiku reports to sonnet; sonnet reports to fable; fable reports to the operator",
-                  "terra": "terra reports to sol; sol reports to astra; astra reports to the operator"}
+        expect = {"opus": "opus reports to CoS; CoS reports to fable; fable reports to the operator",
+                  "sonnet": "sonnet reports to CoS; CoS reports to fable; fable reports to the operator",
+                  "haiku": "haiku reports to CoS; CoS reports to fable; fable reports to the operator",
+                  "terra": "terra reports to CoS; CoS reports to astra; astra reports to the operator"}
         for model, chain in expect.items():
             with self.subTest(model=model):
                 _, prompt, _ = self._render(model)

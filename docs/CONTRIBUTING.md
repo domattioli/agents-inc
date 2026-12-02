@@ -17,7 +17,23 @@ docker run --rm --network none -v "$PWD:/src:ro" agents-inc-ci bash -c 'cp -r /s
 docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/docker/stress_check.sh:/stress.sh:ro" agents-inc-ci bash /stress.sh
 ```
 
-A fix must work with no setup beyond `agents-inc install`. Without docker, run `python3 -m unittest discover -s tests -p 'test_*.py'` on Python 3.11 or later.
+A fix must work with no setup beyond `agents-inc install`. Without docker, run `env -u SANDBOX_RUNTIME python3 -m unittest discover -s tests -p 'test_*.py'` on Python 3.11 or later. Unset `SANDBOX_RUNTIME` so the sandbox probe tests see a normal terminal.
+
+## Clear the scratch directory
+
+Run `python3 scripts/clear_scratch.py` for the pre-checks and a dry-run manifest. Nothing is deleted until you rerun it with `--delete`. See [RELEASING.md](RELEASING.md) for the keep-list.
+
+## Path overrides
+
+Each per-user default location has one environment override. The override is a file path; `~` expands. Set it before you start the tool. Defaults stay as listed (D99).
+
+| Default | Override | Used by |
+|---|---|---|
+| Key store `~/.config/workerbees/.env` | `AGENTS_INC_KEY_STORE` | `agents_inc/keys.py`, `agents_inc/install/native_http.py` |
+| Shared env file `~/Projects/.env` | `AGENTS_INC_PROJECTS_ENV` | the same two modules and `skills/codex-bridge/scripts/gask.sh`, `mask.sh`, `oask.sh` |
+| Statusline config `scripts/statusline.d/config.json` | `AGENTS_INC_STATUSLINE_CONFIG` (the `--config` flag wins) | `scripts/statusline.d/collect_usage.py` |
+
+Tests for the overrides use temporary files and never read a real key file: `tests/test_path_overrides.py`. Statusline details: [scripts/statusline.d/SPEC.md](../scripts/statusline.d/SPEC.md).
 
 ## Pull requests
 

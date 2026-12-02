@@ -332,7 +332,7 @@ class EmptyReplyReasonTest(unittest.TestCase):
         line = "ERROR codex_core::tools::router: error=request_user_input is unavailable in Default mode"
         rc, err = self._run_failing(f"#!/bin/sh\ncat >/dev/null\necho '{line}' >&2\necho '{line}' >&2\nexit 1\n")
         self.assertEqual(rc, 1)
-        self.assertIn("returned an empty reply (request_user_input calls: 2); cause: the model asked the user", err)
+        self.assertIn("failed: tried unavailable tool request_user_input (2 calls); cause: the model asked the user", err)
 
     @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_160_other_failure_keeps_plain_exit(self):

@@ -116,6 +116,15 @@ class Unparsed(unittest.TestCase):
                     self.assertIn("hook-unparsed", reason)
                     self.assertIn("could not be parsed", reason)
 
+    def test_ansi_words_in_risky_positions(self):
+        for command in ("$'echo' agents-inc dispatch",
+                        "echo agents-inc dispatch > $'out'",
+                        "cat <<$'EOF'\ntext\nEOF\nagents-inc dispatch x",
+                        "echo $'ok'; agents-inc dispatch x"):
+            with self.subTest(command=command):
+                self.assertIn("hook-unparsed", self.reason(command))
+        self.assertEqual(self.reason("echo $'ok' 'agents-inc dispatch'"), "")
+
     def test_parser_error_fails_closed_when_launcher_named(self):
         with mock.patch.object(hook, "_dispatch_shape", side_effect=RuntimeError("boom")):
             self.assertIn("hook-unparsed", self.reason("agents-inc dispatch --slots s.json --model terra"))
