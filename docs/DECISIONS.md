@@ -1113,7 +1113,7 @@ Known limit (2026-12-01). The Board sends only while one agent snapshot lists th
 
 The different-vendor review was done once by sol on 2026-11-23 (needs-fixes, then fixed). A second review of the final text is not required unless the text changes materially.
 
-## D92 — Scout requests from a DelegateAgent delegate (2026-12-01, status: accepted by operator ruling 2026-12-01; spec 046 slice 1)
+## D92 — Scout requests from a DelegateAgent delegate (2026-12-01, status: accepted by operator ruling 2026-12-01, confirmed 2026-12-02; spec 046 slice 1)
 
 A Codex delegate inside DelegateAgent gets Grunt scout work done on the same terms as a native Anthropic subagent. Native case today: a Claude subagent may start a nested subagent with the Agent tool (DELEGATION-MODEL, Agent-tool subagents nest; chain Opus to Sonnet to Haiku verified). That is a harness capability; whether a given call is permitted follows D89 (host policy, agent gate) and D59 (a governed Lead never uses the Agent tool). Where it is permitted, the host permission flow approves or denies each call, the supervisor sees the nested agent and its transcript under the session `subagents/` directory, and `host_ledger` records the Agent call from its PostToolUse payload when the agents-inc hooks are wired. Rung limits come from D46.3: a Workhorse sub-delegates only to the Grunt rung, from an enumerated allowlist, within the mandate's depth cap; a Grunt never sub-delegates.
 
@@ -1130,7 +1130,7 @@ Out of this slice: network rules, read paths outside cwd and write access for De
 
 The different-vendor review (D46) was done by sol through DelegateAgent on 2026-12-01: needs-fixes in rounds 1 to 4, each fixed; round 5 approve-with-nits. Open nit: an unsupported client protocol version falls back to 2024-11-05, not the newest supported version, so such a client gets no scout count.
 
-## D93 — Codex dispatch delegates read the whole disk except the secret wall (2026-12-01, status: accepted by the operator 2026-12-01 (batch B1 interview); amends D49 for `agents-inc dispatch` only (standalone `agents-inc run` keeps the D49 profile); qualifies D69 Q3 (dispatch and broker Worker routes now use this read profile); qualifies D68 R2 (its "the Codex read-only sandbox is not widened" clause no longer holds for dispatch Codex delegates; its unreadable-skill fallback stands); leaves D76 unchanged; #112 item 3, #135 item 3)
+## D93 — Codex dispatch delegates read the whole disk except the secret wall (2026-12-01, status: accepted by the operator 2026-12-01 (batch B1 interview), confirmed 2026-12-02; amends D49 for `agents-inc dispatch` only (standalone `agents-inc run` keeps the D49 profile); qualifies D69 Q3 (dispatch and broker Worker routes now use this read profile); qualifies D68 R2 (its "the Codex read-only sandbox is not widened" clause no longer holds for dispatch Codex delegates; its unreadable-skill fallback stands); leaves D76 unchanged; #112 item 3, #135 item 3)
 
 Rule. A Codex delegate that `agents-inc dispatch` starts with a shell tool (astra, sol, terra, luna, and broker Codex Workers) gets a fixed read profile: read on `/`, minus the secret wall below. The aim is the reach a native subagent of the same session has; the profile does not import that session's own read rules. There is no per-dispatch read slot. Write grants, network (D56), tool-free runs and the DelegateAgent tool are unchanged.
 
