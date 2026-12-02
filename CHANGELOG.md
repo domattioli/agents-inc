@@ -6,7 +6,9 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-Planned as 0.9.0. The version number has not changed yet.
+## [0.9.0] — 2026-12-01
+
+This release adds guest-agent defaults at install, scout requests for DelegateAgent delegates, and wider reads for Codex delegates. It also cleans up the governance rulings and narrows the sandbox exclusion.
 
 ### Added
 
@@ -37,6 +39,12 @@ Planned as 0.9.0. The version number has not changed yet.
 - D88 now names spec 052 for the read and text allowlist.
 - A scoping note for firstmate ideas is in the docs (D100, #236).
 - Human-facing docs match these changes.
+
+### Known limits
+
+- The pane picks for the codestral and nemotron-ultra models were deferred by the operator and not verified live.
+- An OpenRouter 429 and an unparsable ministral reply could not be forced live. Tests with fakes cover both; neither was seen live.
+- The scout round trip and the hook carrying `structuredContent` (D92) have no live proof yet.
 
 ## [0.8.0] — 2026-11-23
 
