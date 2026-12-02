@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Resolve a rung name to its dispatchable model slugs, parsed live from this
 repo's docs/governance/ROUTING-RANKING.md (table of record) -- never a
-hardcoded copy, so it can never drift from canon (agents_for_dummies-native
+hardcoded copy, so it can never drift from canon (agents-inc-native
 addition to the forked speckit-pipeline (fork of the upstream private governance repo's skill), D35/D34).
 
 Usage: resolve_rung.py <RungName> [--repo-root PATH]
@@ -10,7 +10,7 @@ Usage: resolve_rung.py <RungName> [--repo-root PATH]
 
 Prints JSON to stdout: {"rung": "...", "default": ["slug", ...], "escalate_to": ["slug", ...]}
 Exit 0 on success. Exit 1 with a message on stderr if the rung or table row
-is not found (fail closed, per constitution P4 -- never guess a route).
+is not found (fail closed: never guess a route).
 """
 from __future__ import annotations
 import argparse
@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 # Display-name -> dispatch slug. Claude slugs are Agent-tool `model` values;
-# Codex slugs are workerbee vendor nicknames (constitution P7 -- never mix
+# Codex slugs are workerbee vendor nicknames (never mix
 # the two families up). Extend here only, never hardcode a routing table
 # elsewhere -- this is the single normalization point.
 _SLUG_MAP = {

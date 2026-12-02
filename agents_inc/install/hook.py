@@ -11,7 +11,8 @@ from .paths import InstallPaths
 def nudge_text(roles: dict | None = None, *, enforce: bool = False) -> str:
     if enforce:
         return "agents-inc agent gate is enforced. Verify permitted delegate results yourself."
-    return f"agents-inc reminder: {role_defaults.gate_line(roles)} Use Claude Code for any required approvals."
+    return (f"agents-inc reminder: {role_defaults.gate_line(roles)} {role_defaults.free_diff_line(roles)} "
+            "Use Claude Code for any required approvals.")
 
 def route_rule(roles: dict | None = None, *, enforce: bool = False) -> str:
     return f"{role_defaults.ROUTE_LINE} {nudge_text(roles, enforce=enforce)}"
@@ -605,9 +606,10 @@ def gate_deny(paths: InstallPaths, payload: object) -> str:
 def gate_notice(paths: InstallPaths) -> str:
     mode, source = agent_gate_mode(paths)
     lines = [f"agents-inc added hooks to {paths.home / '.claude/settings.json'}: SessionStart session-start; PreToolUse agent-nudge "
-             "(Agent|Task, dispatch-shaped Bash, DelegateAgent); PostToolUse agent-done; UserPromptSubmit at_route; "
-             'sandbox.excludedCommands "agents-inc dispatch|run|repair|install *" (these run outside the Bash sandbox; each delegate still gets '
-             "its own sandbox-exec, #94).",
+             "(Agent|Task, dispatch-shaped Bash, DelegateAgent); PostToolUse agent-done; "
+             + ("UserPromptSubmit at_route; " if legacy_routes(paths) else "")
+             + 'sandbox.excludedCommands "agents-inc dispatch *" (runs outside the Bash sandbox; each delegate still gets '
+             "its own sandbox-exec, #94). agents-inc run, repair and install are run by the operator in a terminal.",
              f"agent gate: {mode} ({source}). enforce allows foreground "
              f"{', '.join(sorted(GATE_ALLOW))} and registered agents-inc types."]
     if mode == "advisory":

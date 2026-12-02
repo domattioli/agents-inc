@@ -182,7 +182,7 @@ class StdioTests(unittest.TestCase):
     def test_description_states_read_only_and_limits(self):
         req = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
         desc = self._run([req])[0]["result"]["tools"][0]["description"]
-        for s in ("read-only", "writes no files", "no network", "agents-inc dispatch", "300s", "900s", "1800s"):
+        for s in ("read-only", "writes no files", "no shell network", "agents-inc dispatch", "300s", "900s", "1800s"):
             self.assertIn(s, desc)
 
     def test_missing_codex_names_the_cli(self):

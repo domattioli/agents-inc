@@ -249,7 +249,7 @@ def _install_defaults(paths, args):
     stored = native._read_json(paths.state / native.DEFAULTS_FILE)
     for provider in native.FREE_PROVIDERS:
         if provider in stored or provider in providers: continue
-        print(f"A {provider} guest agent sends {native.SENDS} It writes only in <workspace>/.scratch. Choose none or ask for workspaces with confidential data (D94).")
+        print(f"{_article(provider).capitalize()} {provider} guest agent sends {native.SENDS}. It writes only in <workspace>/.scratch. Choose none or ask for workspaces with confidential data (D94).")
         print(f"Authorize {provider} guest agents in every workspace on this machine? all / ask / none [ask]: ", end="", flush=True)
         scope = sys.stdin.readline().strip().lower()
         native.write_default(paths, provider, scope if scope in native.DEFAULT_SCOPES else "ask")
@@ -456,6 +456,15 @@ def _handles(args) -> int:
     for h in rows:
         print(f"{h.get('id')}  {h.get('provider')}/{h.get('nickname')}  {h.get('state')}  chars {h.get('charsSent')}/{h.get('ceiling')}  restarts {h.get('restarts')} ({h.get('lastRestartReason') or 'none'})  thread {h.get('thread')}")
     return 0
+OPERATOR_ONLY = ("run", "repair", "install")  # D98 amendment 2026-12-01: only dispatch is excluded from the Bash sandbox
+
+def operator_only_refusal(command: str, argv: list[str]) -> str:
+    import shlex
+    return (f"agents-inc {command}: refused inside the sandbox. agents-inc run, repair and install are run by the operator in a "
+            f"terminal, not by a sandboxed session. Do not retry. Ask the operator to run: agents-inc {' '.join(shlex.quote(a) for a in argv)}")
+
+def _article(word: str) -> str: return "an" if word[:1].lower() in "aeiou" else "a"
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="agents-inc")
     subs = parser.add_subparsers(dest="command", required=True)
@@ -478,6 +487,10 @@ def main(argv=None):
     p = subs.add_parser("narrate", help="speak a short digest of each new Claude Code assistant message (prototype)"); p.add_argument("verb", choices=("on", "off", "status", "run")); p.add_argument("--summarizer", choices=("luna", "local"), default="luna"); p.add_argument("--voice", default="Samantha"); p.add_argument("--transcript"); p.add_argument("--decide-only", action="store_true"); p.add_argument("--once", action="store_true"); p.add_argument("--dry-run", action="store_true")
     subs.add_parser("rollback"); p = subs.add_parser("uninstall"); p.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv); paths = _paths()
+    if args.command in OPERATOR_ONLY:
+        from .dispatch import caller_sandbox  # lazy: dispatch imports from cli
+        if caller_sandbox():
+            print(operator_only_refusal(args.command, sys.argv[1:] if argv is None else list(argv)), file=sys.stderr); return 69
     try:
         if args.command == "handles": return _handles(args)
         if args.command == "mcp":

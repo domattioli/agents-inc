@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
-from agents_inc import ledger, native_names
+from agents_inc import ledger, native_names, scout_route
 
 _MODELS_PATH = Path(__file__).resolve().parent / "models.json"
 _TASK_CAP = 80
@@ -128,6 +129,19 @@ def dispatch_row(payload) -> dict | None:
             duration = _token_counter({"ms": response.get("totalDurationMs")})("ms")
             if duration is not None:
                 row["seconds"] = duration / 1000
+    else:
+        decisions, error = scout_route.valid_scout_decisions(
+            tool_input.get("conversation_id"), tool_input.get("scout_decisions"))
+        if decisions and not error:
+            row["scout_decisions"] = [
+                {"request": item["request"][:_TASK_CAP], "decision": item["decision"]} for item in decisions]
+        # The host PostToolUse payload is not verified to carry structuredContent;
+        # when it is missing the count is absent rather than guessed.
+        response = payload.get("tool_response")
+        structured = response.get("structuredContent") if isinstance(response, dict) else None
+        requests = structured.get("scout_requests") if isinstance(structured, dict) else None
+        if isinstance(requests, list):
+            row["scout_requests"] = len(requests)
     return row
 
 

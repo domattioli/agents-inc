@@ -15,7 +15,7 @@ This page is for people who have not run it before. The other docs are written f
 - Optional: Codex CLI, signed in through a ChatGPT account. Its model slugs depend on your account. `~/.config/agents-inc/roster.json` overrides the defaults in `agents_inc/routing.json`.
 - Optional: Gemini, Mistral or OpenRouter API keys. See below.
 
-## Install (0.8.0)
+## Install (0.9.0)
 
 ```bash
 pip install agents-inc
@@ -38,9 +38,9 @@ You can skip this section. Claude alone is enough.
 
 1. Run `python3 -m workerbees.keys gemini`. It opens the provider's key page and asks for a hidden paste. Press Enter to skip.
 2. Repeat with `mistral` and `openrouter` if you want them.
-3. Keys are saved to `~/.config/workerbees/.env` with mode `0600`. The agent never sees the raw key.
+3. Keys are saved to `~/.config/workerbees/.env` with mode `0600`. The agent never sees the raw key. Set `AGENTS_INC_KEY_STORE` to use another file.
 
-A skipped key only removes that provider from the pool. Through dispatch, optional providers get small `extract`, `summarize` and `classify` jobs. As native agent types they can do general work in a workspace you authorize.
+A skipped key only removes that provider from the pool. Through dispatch, optional providers get small `extract`, `summarize` and `classify` jobs. As native agent types they can do general work in a workspace you authorize. `agents-inc install` asks you once per provider for a default: `all`, `ask` or `none`. Change it later with `agents-inc native default <provider> all|ask|none`. Free models keep to small diffs (50 changed lines by default; `agents-inc repair --role free_diff_lines=N` changes it).
 
 Never type a key into a command or paste it into a chat with a model. If a real key ends up in a chat, replace it.
 
@@ -58,7 +58,7 @@ Tell the Claude Code session what to do and which models to use. For example: "F
 
 For Claude models the session uses Claude Code's own Agent tool. For other models it uses the agent types the mod registers, such as `agents-inc:luna`. `agents-inc native status` lists the types available to you. Claude Code's agent gate still applies, and it asks you when approval is needed.
 
-`agents-inc dispatch` is the lower-level command for cross-provider jobs and scripts. Every launched dispatch writes one row to the ledger. See [Asking for work](HOW-IT-WORKS.md#asking-for-work) for the details. To change the default supervisor, run `agents-inc models chain supervisor=opus`.
+`agents-inc dispatch` is the lower-level command for cross-provider jobs and scripts. Every launched dispatch writes one row to the ledger. See [Asking for work](HOW-IT-WORKS.md#asking-for-work) for the details. The default supervisor in the reporting chain is the Chief of Staff, the session that dispatches. To change it, run `agents-inc models chain supervisor=opus`.
 
 ## Watching a delegate
 

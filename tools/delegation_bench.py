@@ -22,7 +22,7 @@ without it a delegate started from the trial's Bash tool runs with no login. A p
 the trial env) runs once per arm before its first trial; skip it with --no-auth-check.
 
 Sandbox: the harness launches `claude -p` and `agents-inc` itself, so the repo's sandbox.excludedCommands entry
-`agents-inc *` does not cover it. Either add `python3 tools/delegation_bench.py *` to sandbox.excludedCommands or
+`agents-inc dispatch *` does not cover it. Either add `python3 tools/delegation_bench.py *` to sandbox.excludedCommands or
 run it from a plain terminal (agents-inc dispatch exits 69 inside the sandbox).
 """
 from __future__ import annotations

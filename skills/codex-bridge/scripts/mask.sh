@@ -11,6 +11,7 @@ fi
 
 command -v python3 >/dev/null || { echo "error: python3 required" >&2; exit 1; }
 
+PROJECTS_ENV_FILE="${AGENTS_INC_PROJECTS_ENV:-$HOME/Projects/.env}"
 KEY_FILE="$HOME/.config/devstral/api_key"
 AGENT_ID_FILE="$HOME/.config/devstral/agent_id"
 USAGE_LOG="$HOME/.codex-bridge/usage.jsonl"
@@ -157,10 +158,10 @@ if [[ -z "$KEY" ]] && [[ -f "$KEY_FILE" ]]; then
   KEY=$(cat "$KEY_FILE")
 fi
 
-# Fallback: read from ~/Projects/.env if key is missing/empty/placeholder
+# Fallback: read from ~/Projects/.env (override: AGENTS_INC_PROJECTS_ENV, D99) if key is missing/empty/placeholder
 if [[ -z "$KEY" ]] || [[ ${#KEY} -lt 20 ]]; then
-  if [[ -f "$HOME/Projects/.env" ]]; then
-    ENV_KEY=$(grep -m1 -E '^MISTRAL_API_KEY=' "$HOME/Projects/.env" 2>/dev/null | cut -d= -f2- || true)
+  if [[ -f "$PROJECTS_ENV_FILE" ]]; then
+    ENV_KEY=$(grep -m1 -E '^MISTRAL_API_KEY=' "$PROJECTS_ENV_FILE" 2>/dev/null | cut -d= -f2- || true)
     if [[ -n "$ENV_KEY" ]]; then
       ENV_KEY="${ENV_KEY%\"}"
       ENV_KEY="${ENV_KEY#\"}"
