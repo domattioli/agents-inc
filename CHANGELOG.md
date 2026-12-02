@@ -20,7 +20,7 @@ Planned as 0.9.0. The version number has not changed yet.
 ### Changed
 
 - The default `SUPERVISOR` in a dispatch prompt is the CoS, the dispatching party (D97).
-- The supported sandbox exclusion is `agents-inc dispatch *`. The refusal text, `doctor` and the docs name that exact pattern (D98, #246).
+- The supported sandbox exclusion is `agents-inc dispatch *`. The refusal text, `doctor` and the docs name that exact pattern (D98, #246). Install and repair write only that pattern and remove the dropped `run`, `repair` and `install` entries; `agents-inc run`, `repair` and `install` refuse inside a sandbox and print the command for the operator (D98 amendment).
 - Free-provider guest agents start through native agent types. OpenRouter daily limits and bad reply shapes are reported by name (#241).
 
 ### Fixed
