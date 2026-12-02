@@ -10,7 +10,7 @@ from .paths import InstallPaths
 
 def nudge_text(roles: dict | None = None, *, enforce: bool = False) -> str:
     if enforce:
-        return "agents-inc agent gate is enforced. Verify permitted delegate results yourself."
+        return f"agents-inc agent gate is enforced. Verify permitted delegate results yourself. {role_defaults.free_diff_line(roles)}"
     return (f"agents-inc reminder: {role_defaults.gate_line(roles)} {role_defaults.free_diff_line(roles)} "
             "Use Claude Code for any required approvals.")
 
@@ -54,7 +54,8 @@ def session_start(paths: InstallPaths, host: str) -> str:
     read = (f"the first Bash dispatch or DelegateAgent call loads the quick reference; read {skill} yourself only before a "
             "direct mcp__agents-inc__run call" if host == "claude" else f"read {skill} before the first dispatch")
     routing = (route_rule(role_defaults.load(paths.settings), enforce=agent_gate_mode(paths)[0] == "enforce")
-               if host == "claude" else role_defaults.host_route(host))
+               if host == "claude" else
+               f"{role_defaults.host_route(host)} {role_defaults.free_diff_line(role_defaults.load(paths.settings))}")
     authority = (" Respect host denials. Continue independent work if a delegate is unavailable and report any unmet review. "
                  "No paid API fallback." if host == "codex" else "")
     text = (f"agents-inc is installed (doctor: {status}). {routing}{authority} "

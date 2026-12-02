@@ -119,3 +119,27 @@ class ParityHomeWallTest(unittest.TestCase):
             profile = permission_profile(Path('/w'), False, home=Path('/h'), read_parity=False)
         self.assertNotIn('"/elsewhere/codexhome"', profile)
         self.assertNotIn('"/h/Library/Keychains"', profile)
+
+
+class ExactDenyAfterGrantsTest(unittest.TestCase):
+    """sol 0.9.0 #1, #2: exact credential denies survive every later grant; D99 override paths are denied."""
+
+    def test_auth_json_denied_after_grants(self):
+        with tempfile.TemporaryDirectory() as d:
+            home, codex = Path(d) / 'h', Path(d) / 'ch'
+            home.mkdir(); codex.mkdir()
+            real_home, real_codex = os.path.realpath(home), os.path.realpath(codex)
+            with mock.patch.dict(os.environ, {'CODEX_HOME': str(codex)}):
+                profile = permission_profile(Path(d) / 'w', True, home=home, read_parity=True,
+                                             extra_read=(codex,), extra_write=(codex, home / '.codex'))
+            self.assertEqual(profile[f'"{real_codex}/auth.json"'], 'none')
+            self.assertEqual(profile[f'"{real_home}/.codex/auth.json"'], 'none')
+
+    def test_override_paths_denied(self):
+        with tempfile.TemporaryDirectory() as d:
+            store, proj = Path(d) / 'ks' / 'keys.env', Path(d) / 'p' / 'shared.env'
+            env = {'AGENTS_INC_KEY_STORE': str(store), 'AGENTS_INC_PROJECTS_ENV': str(proj)}
+            with mock.patch.dict(os.environ, env):
+                profile = permission_profile(Path(d), False, home=Path(d) / 'h', read_parity=True)
+            self.assertEqual(profile[f'"{os.path.realpath(store)}"'], 'none')
+            self.assertEqual(profile[f'"{os.path.realpath(proj)}"'], 'none')

@@ -373,3 +373,10 @@ class CancelCleanupTest(DispatchBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OperatorOnlyIgnoresOverrideTest(unittest.TestCase):
+    def test_override_does_not_skip_operator_check(self):
+        env = {"SANDBOX_RUNTIME": "1", dispatch.ALLOW_SANDBOXED_ENV: "1"}
+        self.assertIsNone(dispatch.caller_sandbox(env))
+        self.assertIn("SANDBOX_RUNTIME", dispatch.caller_sandbox(env, honor_override=False))

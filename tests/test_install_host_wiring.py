@@ -247,3 +247,23 @@ class HostWiringTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+from unittest import mock
+
+
+class OptOutMigratesTest(unittest.TestCase):
+    def test_opt_out_removes_obsolete_entries_only(self):
+        from agents_inc.install.host_wiring import HOSTS, add_hooks
+        claude = next(h for h in HOSTS if h.name == "claude")
+        paths = mock.MagicMock()
+        paths.current = Path("/x/current"); paths.launcher = Path("/x/launcher")
+        cfg = {"sandbox": {"excludedCommands": ["agents-inc *", "agents-inc run *", "agents-inc repair *",
+                                                "agents-inc install *", "docker *"]}}
+        with mock.patch("agents_inc.install.host_wiring._legacy_routes", return_value=False):
+            out = add_hooks(cfg, paths, claude, sandbox_exclude=False)
+        self.assertEqual(out["sandbox"]["excludedCommands"], ["docker *"])
+
+    def test_enforce_nudge_states_free_diff_limit(self):
+        from agents_inc.install import hook
+        self.assertIn("changed lines per diff", hook.nudge_text(None, enforce=True))

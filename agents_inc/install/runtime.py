@@ -197,6 +197,17 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
         grants[_toml_key(path)] = "write"
     for path in extra_deny:  # e.g. the isolated Lead CODEX_HOME
         grants[_toml_key(path)] = "none"
+    # Exact denies last so no later read/write grant (cwd, extra_read, extra_write) can reopen them (sol 0.9.0 #1, #2).
+    if read_parity:
+        custom_home = os.environ.get("CODEX_HOME")
+        auth_homes = [Path(os.path.realpath(home)) / ".codex"] + ([Path(os.path.realpath(custom_home))] if custom_home else [])
+        for codex_home in auth_homes:
+            grants[_toml_key(codex_home / "auth.json")] = "none"
+        for env_name, default in (("AGENTS_INC_KEY_STORE", Path(home) / ".config" / "workerbees" / ".env"),
+                                  ("AGENTS_INC_PROJECTS_ENV", Path(home) / "Projects" / ".env")):
+            raw = os.environ.get(env_name, "").strip()
+            if raw:
+                grants[_toml_key(Path(raw).expanduser())] = "none"
     return grants
 
 
