@@ -6,8 +6,7 @@ from pathlib import Path
 TEXT = (Path(__file__).resolve().parent.parent / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
 VERBS = r"(?:amends|extends|narrows|refines|qualifies|supersedes)"
 NOTE = r"(?:Amended|Superseded|Narrowed|Extended|Qualified|Refined)[^\n]*"
-# D91 amends D54 and D46 for the Board only; the back-notes wait on the operator's ruling on how the Board delivers a Memo.
-PENDING = {("D91", "D54"), ("D91", "D46")}
+PENDING = set()
 
 
 def sections():

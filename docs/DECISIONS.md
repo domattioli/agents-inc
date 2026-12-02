@@ -498,6 +498,7 @@ Source: a two-round design debate between fable and astra, who reached consensus
 ## D46 — Lead, kickoff grammar, CoS hands, separation gates (2026-10-03, status: binding)
 
 Source: operator grill of 2026-10-03 (operator as CEO, the fable session as CoS).
+Amended by D91 (2026-12-01 back-note): Board Memo from operator to native Worker; chain unchanged.
 
 1. **Hierarchy recitation dropped.** The mandatory line "Executive is above Supervisor" before dispatch is removed from `QUICKREF.md` and `SKILL.md` Step 1. The ladder gives rank; the operator never types it.
 2. **Order resolution.** When the operator names two or more models, the ladder (`docs/governance/ROUTING-RANKING.md`) decides who manages: the higher rung manages and the lower reports to it. At the same rung, the CoS asks the operator one interactive question to name the Lead, recommended answer first. The CoS states the resolved chain in one line only when the result is surprising, with a discrete justification.
@@ -615,6 +616,7 @@ Amended by D78 (2026-12-01 back-note: the managed block shrinks; the Claude Sess
 ## D54 — Delegate turns: resume for both vendors, broker resume tool (2026-10-04, status: accepted)
 
 A finished delegate can take one more turn in its own session, for Claude and for Codex. A Worker that is still running can ask its Lead a question. No other message reaches a running Worker.
+Amended by D91 (2026-12-01 back-note): one exception, operator Memo via Board to native Workers only.
 Codex runs now use `--json -o`. The `thread.started` event gives the thread id, which `run.json` records as `session_id`. `agents-inc dispatch --resume <run> --message <text>` runs `claude -p --resume <id>` or `codex exec resume <id>` with the same model, effort, permission profile, and sandbox. The output goes to `stdout.<n>.md` and `verify.<n>.txt`.
 The broker has a `resume` MCP tool. The file inbox takes the same request as `kind: resume`. The request_id must be one this broker issued, and its result must be green or red. The message passes the credential screen and the 64 KiB size limit.
 Cap: 1 resume for a Grunt Worker and 2 for Workhorse and above. Past the cap the broker refuses with `resume-cap`. The new id is `<root>-r<n>`. The turn runs in the Worker's child run directory and writes `<id>.result.json` and `<id>.report.md`, with `resumed_from` and `turn`. A resume adds to `request_counts` and `resumes`. It never adds to `workers_spawned`.
@@ -1075,6 +1077,8 @@ The operator may send a Memo through the Board to a running Worker. A Memo is th
 Scope of D63. D91 adopts only the operator-to-Worker Board route from D63. It adopts nothing else from D63.
 
 What changes. D54 says "No other message reaches a running Worker." That sentence gains one exception: a Memo from the operator through the Board. This applies to the Board only.
+
+Delivery (C8 ruling 2026-12-01, no code change): native Worker gets operator Memo mid-run. Finished Worker gets "worker finished" reply + Board row. Dispatched Worker still gets Memo on next governed resume.
 
 A governed resume is a resume through `agents-inc dispatch --resume` or the broker resume tool (D54).
 
