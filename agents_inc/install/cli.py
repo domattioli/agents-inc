@@ -249,7 +249,7 @@ def _install_defaults(paths, args):
     stored = native._read_json(paths.state / native.DEFAULTS_FILE)
     for provider in native.FREE_PROVIDERS:
         if provider in stored or provider in providers: continue
-        print(f"A {provider} guest agent sends {native.SENDS} It writes only in <workspace>/.scratch. Choose none or ask for workspaces with confidential data (D94).")
+        print(f"{_article(provider).capitalize()} {provider} guest agent sends {native.SENDS}. It writes only in <workspace>/.scratch. Choose none or ask for workspaces with confidential data (D94).")
         print(f"Authorize {provider} guest agents in every workspace on this machine? all / ask / none [ask]: ", end="", flush=True)
         scope = sys.stdin.readline().strip().lower()
         native.write_default(paths, provider, scope if scope in native.DEFAULT_SCOPES else "ask")
@@ -462,6 +462,8 @@ def operator_only_refusal(command: str, argv: list[str]) -> str:
     import shlex
     return (f"agents-inc {command}: refused inside the sandbox. agents-inc run, repair and install are run by the operator in a "
             f"terminal, not by a sandboxed session. Do not retry. Ask the operator to run: agents-inc {' '.join(shlex.quote(a) for a in argv)}")
+
+def _article(word: str) -> str: return "an" if word[:1].lower() in "aeiou" else "a"
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="agents-inc")

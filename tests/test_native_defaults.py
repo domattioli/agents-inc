@@ -80,6 +80,10 @@ class Defaults(unittest.TestCase):
                 self.assertEqual(cli.main(['install']), 0)
             self.assertEqual(native.read_default(self.paths, 'gemini'), 'all')
             self.assertNotIn('Authorize mistral', stdout.getvalue())
+            self.assertIn('A gemini guest agent sends', stdout.getvalue())
+            self.assertIn('An openrouter guest agent sends', stdout.getvalue())
+            self.assertIn('files the agent reads. It writes only in <workspace>/.scratch.', stdout.getvalue())
+            self.assertEqual(cli._article('openrouter'), 'an'); self.assertEqual(cli._article('mistral'), 'a')
             self.assertEqual(native.read_default(self.paths, 'openrouter'), 'ask')
 
     def test_native_cli_status_and_default(self):
