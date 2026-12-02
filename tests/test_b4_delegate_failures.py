@@ -31,6 +31,7 @@ class DelegateFailuresTest(unittest.TestCase):
                          'A target file that does not exist yet is not a blocker', 'handback({ say: text, tools: [] }, hand)'):
             self.assertIn(expected, text)
 
+    @unittest.skipIf(os.name == "nt", "needs a /bin/sh fake Codex and a TOML profile path without backslashes")
     def test_unavailable_request_user_input(self):
         line = 'request_user_input is unavailable in Default mode'
         rc, err = test_install_runtime.EmptyReplyReasonTest()._run_failing(f"#!/bin/sh\ncat >/dev/null\necho '{line}' >&2\nexit 1\n")
@@ -43,7 +44,7 @@ class DelegateFailuresTest(unittest.TestCase):
         with mock.patch.object(doctor.InstallReceipt, 'load', return_value=receipt), \
              mock.patch.object(doctor, '_stale_basis', return_value=(Path('/source'), 'measured')):
             text = doctor.stale_refusal(paths)
-        self.assertTrue(text.endswith('Operator: run this yourself in a terminal (it edits your Claude user settings, so an agent must not run it): agents-inc repair --source /source'))
+        self.assertTrue(text.endswith('Operator: run this yourself in a terminal (it edits your Claude user settings, so an agent must not run it): agents-inc repair --source ' + str(Path('/source'))))
 
     def test_token_preflight(self):
         mod = load_mcp()
@@ -63,6 +64,7 @@ class DelegateFailuresTest(unittest.TestCase):
             config.write_text('invalid = [')
             self.assertEqual(mod.token_preflight({'OPENAI_API_KEY': 'fake'}, home), '')
 
+    @unittest.skipIf(os.name == "nt", "fake delegate is a /bin/sh script and the test checks POSIX process-group kill")
     def test_overall_timeout_kills_grandchild(self):
         mod = load_mcp()
         with tempfile.TemporaryDirectory() as tmp:

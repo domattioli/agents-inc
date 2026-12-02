@@ -30,7 +30,8 @@ class Defaults(unittest.TestCase):
         self.assertEqual(native.read_default(self.paths, 'mistral'), 'ask')
         native.write_default(self.paths, 'mistral', 'all')
         self.assertEqual(native.read_default(self.paths, 'mistral'), 'all')
-        self.assertEqual(stat.S_IMODE((self.paths.state / native.DEFAULTS_FILE).stat().st_mode), 0o600)
+        if os.name != "nt":  # Windows has no POSIX mode bits
+            self.assertEqual(stat.S_IMODE((self.paths.state / native.DEFAULTS_FILE).stat().st_mode), 0o600)
         for provider, scope in [('codex', 'all'), ('mistral', 'bad')]:
             with self.assertRaises(ValueError): native.write_default(self.paths, provider, scope)
         native._write_json(self.paths.state / native.DEFAULTS_FILE, {'mistral': 'bad'})
