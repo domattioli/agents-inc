@@ -251,6 +251,14 @@ class GateCliTest(_Gate):
         for needle in ("agents-inc unwire", "AGENTS_INC_AGENT_GATE=off", "settings.json", "agents-inc repair --agent-gate advisory|off|enforce"):
             with self.subTest(needle=needle): self.assertIn(needle, text)
 
+    def test_notice_claims_at_route_only_when_legacy_routes_on(self):
+        # Fault 2: the summary named at_route unconditionally, but add_hooks writes it only with --legacy-routes.
+        self.assertNotIn("at_route", hook.gate_notice(self.paths))
+        self.assertIn('"agents-inc dispatch *"', hook.gate_notice(self.paths))
+        self.assertNotIn("dispatch|run", hook.gate_notice(self.paths))
+        hook.write_legacy_routes(self.paths, True)
+        self.assertIn("UserPromptSubmit at_route", hook.gate_notice(self.paths))
+
     def test_install_notice_omits_advisory_warning_under_enforce(self):
         self.set_env("enforce")
         self.assertNotIn("Advisory:", hook.gate_notice(self.paths))
