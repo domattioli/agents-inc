@@ -62,14 +62,18 @@ Order for 0.9.0: merge the feature pull requests into `development`, finish the 
 Before cleaning the local `.scratch` directory, run `python3 scripts/clear_scratch.py` to print the pre-checks and a dry-run manifest. Review the manifest and add any paths to keep to a keep-list file passed with `--keep-file`, then rerun with `--delete`. Entries with a file newer than seven days and git repositories with unsaved work are never deleted.
 
 1. Before tagging, review the [BenchLM triage evidence](benchlm-triage.md) if a local snapshot is used: refresh it from an authorized source, verify model IDs, job, direct/proxy evidence, cohort and source date, check the applicable data terms, then run `python3 -m agents_inc.benchlm /path/to/snapshot.json`. The command validates structure and freshness, not the correctness of the source data. If no authorized current data is available, leave the advisory off; do not bundle rankings or block the release.
-2. Pre-tag gate. Both commands must pass:
-   - `grep -c TODO-operator CITATION.cff .zenodo.json` prints 0 for both files.
+2. Pre-tag gate. All of these must be true before you tag:
+   - Every pull request for the release is merged.
+   - Every release item is closed.
    - `python3 -m unittest discover -s tests -p 'test_*.py'` ends with `OK`.
+   - The live checks passed.
+   - Nothing else is open.
+   - `grep -c TODO-operator CITATION.cff .zenodo.json` prints 0 for both files.
 2. Check that `CHANGELOG.md` has a dated `[0.9.0]` section and that `agents_inc.__version__` is `0.9.0`. The mod's `mods/agents-inc/.claude-plugin/plugin.json` carries the same version (a test checks it); without a new version, `claude plugin update` keeps the old mod.
 3. Merge `development` into `main` by pull request.
 4. On `main`, create the tag: `git tag -a v0.9.0 -m "agents-inc 0.9.0"`.
 5. Push the tag: `git push origin v0.9.0`.
-6. Watch the `release` workflow in the Actions tab. The `publish` job waits for the `pypi` environment approval if a reviewer was set.
+6. Watch the `release` workflow in the Actions tab. The operator is the PyPI approver. The `publish` job waits for the operator to approve the `pypi` environment in the Actions tab.
 7. Confirm that https://pypi.org/project/agents-inc/0.9.0/ exists and that the GitHub release lists the wheel and the sdist. The release notes must open with the tagline as one italic line followed by a blank line; the workflow adds it. If you write notes by hand, paste this first:
 
    `*Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, a script checks every result, and a reviewer must accept it.*`

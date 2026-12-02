@@ -4,9 +4,9 @@ The recommendation is a partial go: pursue host-provided worktree guidance and s
 
 ## What changed since the issue was filed
 
-Claude delegates now run as native host subagents (docs/DECISIONS.md D89 line 929; D79 line 789 proposed). The host ledger records their native lifecycle (docs/HOW-IT-WORKS.md lines 28-55).
+Claude delegates now run as native host subagents (docs/DECISIONS.md D89 and D79, both accepted 2026-11-17). The host ledger records their native lifecycle (docs/HOW-IT-WORKS.md lines 28-55).
 
-The direction that agents-inc becomes a mod and drops its own sandbox and gates is not repo canon. D69 Q1 says sandbox, isolation and gate code stays (docs/DECISIONS.md line 710). This note does not rely on that direction.
+The direction that agents-inc becomes a mod and drops its own sandbox and gates is not repo canon. D69 Q1 says sandbox, isolation and gate code stays (docs/DECISIONS.md, entry D69). This note does not rely on that direction.
 
 ## Verdicts
 
@@ -25,12 +25,13 @@ The issue asks whether firstmate's first mate or the supervisor owns escalation.
 
 - **T1, docs:** Add a worktree paragraph to Native delegation in docs/HOW-IT-WORKS.md. When parallel writers share one repo, brief each native delegate with host worktree isolation. Keep the Codex-in-worktree git limit. Update the comparison table row only after it is true.
 - **T2, docs:** Add the same guidance to the brief checklist in skills/workerbee QUICKREF/SKILL.
-- **T3, code:** Add optional, repeatable `--evidence <url-or-path>` to `agents-inc ledger append`, stored as a list on the row, with a test. Keep the ledger append-only; do not fetch or validate targets.
-- **T4, docs:** Mention `--evidence` in the HOW-IT-WORKS ledger paragraph.
+- **T3, code (post-release, issue #250):** Add optional, repeatable `--evidence <url-or-path>` to `agents-inc ledger append`, stored as a list on the row, with a test. Keep the ledger append-only; do not fetch or validate targets.
+- **T4, docs (post-release):** Mention `--evidence` in the HOW-IT-WORKS ledger paragraph.
 
 ## Proposed ruling
 
-The operator decides whether to add this ruling; it is not yet in DECISIONS.md:
+Accepted by the operator on 2026-12-01, all four verdicts. It is recorded as D100 in DECISIONS.md. T3 (issue #250) and T4 are post-release work.
+
 
 > Worktree isolation comes from the host; agents-inc builds no worktree manager. Ledger rows may carry evidence pointers; a pointer is a reference, never a verdict.
 
@@ -42,6 +43,5 @@ The operator decides whether to add this ruling; it is not yet in DECISIONS.md:
 
 ## Operator decisions
 
-- Accept or reject each verdict.
-- Accept or reject the proposed ruling.
-- Decide whether T3 is worth a code change now.
+- Decided 2026-12-01: all four verdicts and the proposed ruling are accepted.
+- Decided 2026-12-01: T3 (issue #250) and T4 are post-release.

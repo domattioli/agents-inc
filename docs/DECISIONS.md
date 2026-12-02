@@ -343,7 +343,7 @@ Amended by D83 (2026-12-01 back-note: the `Supervisor` synonym is retired).
 - Until one of those fires: this repo's `skills/speckit-pipeline/SKILL.md` carries an explicit fork-provenance banner (source commit, PR link, this D-number) so it is never mistaken for original canon or silently treated as authoritative.
 - Source: operator ruling 2026-09-07 (chat instruction + AskUserQuestion, explicitly chose "fork into this repo's tree anyway" over the session-scope-install alternative).
 
-## D35 addendum — fork fleshed out and tested (2026-09-07)
+### D35 addendum — fork fleshed out and tested (2026-09-07)
 
 - Built the "record-only" synergy (operator ruling, see options offered and choice made: phases still execute via the `Agent` tool unchanged; the ledger becomes a passive recorder, not a new execution substrate):
   - `skills/speckit-pipeline/scripts/resolve_rung.py` — parses `docs/governance/ROUTING-RANKING.md`'s `## Rungs` table live (never a hardcoded copy), resolves a CLASS name (incl. the D34 `Supervisor` synonym) to its dispatchable Claude/Codex slugs. Fails closed (non-zero exit, no guess) on an unrecognized rung or reshaped table.
@@ -570,6 +570,11 @@ Each run writes one stderr record line with `tools: on|off` and `sandbox: read-o
 
 Amended by D93 (2026-12-01 back-note: dispatch Codex delegates read the whole disk except the secret wall).
 
+## D49.1 — luna may use tools (2026-10-04, status: accepted)
+
+`agents-inc run --model luna --tools` turns on Codex's shell tool for luna under the D49 permission profile. `--write` then works as it does for the other rungs. Without `--tools`, luna stays tool-free. `--lead` still refuses luna, and the broker's Grunt path for luna is unchanged.
+Reason: a read-only luna left no Codex Grunt for code edits once the Claude quota was spent.
+
 ## D50 — Codex becomes optional; both-optional deferred to v1.0
 
 Status: accepted, ruled by the operator on 2026-10-03.
@@ -624,11 +629,6 @@ Every broker Worker gets `worker_mcp.py`, a stdio MCP server with one tool, `ask
 ask_lead writes the question to the Worker's `ask/` channel. It waits up to 30 minutes for an answer, then returns "no answer from Lead after 30 minutes; decide or stop". The broker relays each question to the Lead after a 16 KiB limit and redaction of every environment value of 8 or more characters. `wait` (and `dispatch` or `resume` over MCP) returns status `needs-lead`, and `--wait` exits 10.
 The Lead replies with the `answer` tool or a `kind: answer` request. The broker refuses unknown ids, unknown questions, questions already answered, credential-seeking text, and oversize text. `run.json` counts `questions`. The broker runs one Worker turn at a time.
 The limit stays: the Lead cannot push a message into a running Worker. The Lead splits work into shorter turns and uses resume between them. The Worker must ask when it is blocked.
-
-## D49.1 — luna may use tools (2026-10-04, status: accepted)
-
-`agents-inc run --model luna --tools` turns on Codex's shell tool for luna under the D49 permission profile. `--write` then works as it does for the other rungs. Without `--tools`, luna stays tool-free. `--lead` still refuses luna, and the broker's Grunt path for luna is unchanged.
-Reason: a read-only luna left no Codex Grunt for code edits once the Claude quota was spent.
 
 ## D55 — Packaged skills and docs; install without a checkout (2026-10-09, status: accepted)
 
@@ -741,6 +741,7 @@ Status by piece (2026-12-01, operator ruling).
 - Sidebar, Consult (family, cap), Follow-up, In-tray, Handle, Stand-up, Floor, Chief: still proposed.
 
 Amended by D74 (2026-12-01 back-note: `@@` Codex aliases may read project files with `AT_ROUTE_CODEX_READ=1`).
+Amended by D91 (2026-12-01 back-note: the operator's Board Memo to a running Worker is accepted; see D91 for delivery).
 
 ## D64 — Dispatch fails loud: exit 69 blocked, 75 quota, a trusted snapshot copy (2026-10-18, status: accepted 2026-12-01 by operator ruling, as amended by D65 and D84; amends D58)
 
@@ -872,18 +873,20 @@ D69 Q5 ruled that the dispatch prompt contract (SKILL.md Step 11) does not bind 
 
 These are the shipped defaults. They live in one place, `agents_inc/role_defaults.py`, so a later user settings file can override them.
 
-1. **Roles by rung.** Workhorse (sonnet, terra) is the default for anything that writes: code, docs, git and PR mechanics. Orchestrator (opus, sol) takes briefs that need design or scope judgment, plus review and gates. Grunt (haiku, luna) is read-only: scouts, summaries and triage. It writes no code. [Superseded by D95 (2026-11-17): a grunt writes when the task authorizes it.]
+1. **Roles by rung.** Workhorse (sonnet, terra) is the default for anything that writes: code, docs, git and PR mechanics. Orchestrator (opus, sol) takes briefs that need design or scope judgment, plus review and gates. Grunt (haiku, luna) read-only: scouts, summaries and triage; no code. [Historical, superseded by D95 (2026-11-17): a grunt writes when the task authorizes it; `grunt_read_only: true` is an opt-in restriction.]
 2. **Executive.** The CoS talks to the operator and runs on the Executive rung (fable, astra). On that rung it keeps judgment only: operator dialogue, decisions, delegate briefs, verification and final acceptance. It delegates all writing, and any task a well-scoped, well-briefed orchestrator or workhorse delegate can do.
 3. **Dispatch gate.** A task of three or fewer tool calls that writes nothing: the session does it itself. A task of three or fewer tool calls that edits files: a native subagent on the workhorse model with a short brief (Claude Code: the Agent tool with model sonnet; Codex: its native subagent). No harness ran gates, so the supervisor runs one check itself. Everything larger: `agents-inc dispatch`. [Superseded by D89 (2026-11-17) for interactive native delegation: prefer the host's native delegate where permitted.]
 4. **Smaller managed block.** The installer block now holds a heading and five rules. Launcher, health and repair text come from the SessionStart hook. On Claude Code the PreToolUse hook already loads QUICKREF on the first Agent, Task, DelegateAgent or Bash dispatch (D53), so the Claude SessionStart text no longer says to read it, except before a direct `mcp__agents-inc__run` call, which no hook covers. Codex has no PreToolUse hook, so its SessionStart text keeps the read instruction. Gemini has no hook at all, so the block's last line tells a hookless host to run doctor and read QUICKREF.
 
 What it amends. The old gate "three or fewer tool calls: do it yourself" (QUICKREF item 1, SKILL Step 0). The SKILL Step 1 rule that code writing goes to grunt. D46.5 still holds: every edit goes through a delegate, and a small edit's delegate is now the native workhorse subagent. D61 is unchanged: in `enforce` mode the agent gate denies the native edit route of rule 3, so an enforce session sends small edits through `agents-inc dispatch`.
 
-Not amended. D49.1 lets luna use tools and write with `--tools --write`, for code edits when the Claude quota is spent. Rule 1 makes luna read-only by default; the operator ruled on grunt writes on 2026-11-11, and D80 records that ruling. D76 lets free guest agents write inside their authorized directories; rule 1 covers the Claude and Codex columns only.
+Not amended. D49.1 lets luna use tools and write with `--tools --write`, for code edits when the Claude quota is spent. [Historical: the old rule 1 made luna read-only by default; D95 superseded that default on 2026-11-17.] The operator ruled on grunt writes on 2026-11-11, and D80 records that ruling. D76 lets free guest agents write inside their authorized directories; rule 1 covers the Claude and Codex columns only.
 
 Evidence. Median cost per delegate run from local run records: haiku $0.01, sonnet $0.54, opus $1.07, fable $2.61. Published launch-page figures, not checked here, put Opus 5.5 at twice the Sonnet 5.5 price, with Sonnet ahead on Terminal-Bench 4.0 (70.6 against 66.4) and haiku 31 points behind Sonnet. Operator session retros record about 14 haiku code failures (false completion, wrong edits) and none for sonnet or opus. A dispatch carries about 5.4 KB of fixed prompt text plus a 1.7 KB slots file, which a three-call edit does not repay. The old managed block was about 1.45 KB, loaded in every session on three hosts, and three of its lines repeated the SessionStart text. The new block is about 1.15 KB.
 
 Amended by D80 (2026-12-01 back-note: operator settings override the defaults).
+Amended by D89 (2026-12-01 back-note: rule 3, dispatch by size, is superseded for interactive native delegation; the host's native delegate is preferred where permitted).
+Amended by D95 (2026-12-01 back-note: the grunt read-only default in rule 1 is historical; a grunt writes when the task authorizes it).
 
 ## D79 — Native agent types are the one user-facing route (2026-11-11, status: accepted 2026-11-17 by the operator, with D89; amends D59; spec 038 FR-016, FR-020, SC-004)
 
@@ -1082,7 +1085,7 @@ Delivery (C8 ruling 2026-12-01, no code change): native Worker gets operator Mem
 
 A governed resume is a resume through `agents-inc dispatch --resume` or the broker resume tool (D54).
 
-When it is read. The Worker reads the Memo at a checkpoint, as D63 defines it. For a native Claude Worker, D63 designs a run-scoped hook that reads memos at tool boundaries. That hook design applies to native Claude Workers only, and it was never probed. A dispatched Worker, Claude or Codex, receives the Memo on its next governed resume (spec FR-028). Delivery is queued until then.
+[Superseded by the C8 ruling under Delivery above; kept as history.] When it is read. The Worker reads the Memo at a checkpoint, as D63 defines it. For a native Claude Worker, D63 designs a run-scoped hook that reads memos at tool boundaries. That hook design applies to native Claude Workers only, and it was never probed. A dispatched Worker, Claude or Codex, receives the Memo on its next governed resume (spec FR-028). Delivery is queued until then.
 
 Receipt. Every Board Memo passes the credential screen and the 64 KiB size limit, as D54 applies them to resume messages. The Board shows the Memo as pending until receipt is observed, then clears it.
 
@@ -1101,9 +1104,11 @@ Sender, ruled 2026-11-23. Only the operator can send a Memo through the Board. T
 
 Evidence so far. D63 records one earlier observation, a Codex probe from 2026-10-18. A message queued during a running `codex exec` was not seen by that run, and a later `codex exec resume` quoted it.
 
-Untested. Memo receipt in a live Worker. Spike S2 (cross-session message provenance and Worker Memos) is not run. The research file marks delivery to native Claude Workers at a checkpoint, and delivery to dispatched Workers on the next governed resume, as unverified. How the host carries the sender's identity is also untested.
+[Superseded by the C8 ruling; kept as history.] Untested. Memo receipt in a live Worker. Spike S2 (cross-session message provenance and Worker Memos) is not run. The research file marks delivery to native Claude Workers at a checkpoint, and delivery to dispatched Workers on the next governed resume, as unverified. How the host carries the sender's identity is also untested.
 
-Status: accepted, ruled by the operator on 2026-11-23 before spike S2 ran. Phase 3 can ship only after spike S2 passes for each delivery path the Board supports. It needs the following.
+Known limit (2026-12-01). The Board sends only while one agent snapshot lists the Worker as running (`mods/agents-inc/hooks/board.tsx`). A Worker that finishes between that check and the send is still resumed by the host, because no atomic check-and-send exists. The Memo then rides that resume; it does not start extra work beyond it, and the D54 cap still applies to governed resumes.
+
+[Superseded by the C8 ruling, 2026-12-01: the spike gate below no longer blocks the Board; kept as history.] Status: accepted, ruled by the operator on 2026-11-23 before spike S2 ran. Phase 3 could ship only after spike S2 passes for each delivery path the Board supports. It needs the following.
 - Spike S2 gives one live run per supported delivery path, each showing the sender's identity and the Worker's receipt. A path with no passing run is not supported by D91 and stays out of the Board. Running the spike is not enough.
 
 The different-vendor review was done once by sol on 2026-11-23 (needs-fixes, then fixed). A second review of the final text is not required unless the text changes materially.
@@ -1114,10 +1119,10 @@ A Codex delegate inside DelegateAgent gets Grunt scout work done on the same ter
 
 A DelegateAgent delegate runs Codex read-only with no shell network (Codex MCP servers in the operator config are a separate path) and cannot start a subagent. So the request goes up instead:
 
-1. The delegate (Workhorse rung or higher, judged by the tier its model resolves to) ends its reply with one trailing block of `SCOUT REQUEST: <question>` lines, one per line, nothing after them, then stops. The MCP server parses only a final block made solely of those lines, outside code fences (an unclosed fence or any other line in the block means no requests), and returns the requests as server-owned `structuredContent.scout_requests` plus a text block. A Grunt-tier model gets no scout note and no parsing.
+1. The delegate (Workhorse rung or higher, judged by the tier its model resolves to) ends its reply with one trailing block of `SCOUT REQUEST: <question>` lines, one per line, nothing after them, then stops. A blank line must come before the first `SCOUT REQUEST:` line. The reply must also carry a valid resume id; a request without one is dropped. The MCP server parses only a final block made solely of those lines, outside code fences (an unclosed fence or any other line in the block means no requests), and returns the requests as server-owned `structuredContent.scout_requests` plus a text block. A Grunt-tier model gets no scout note and no parsing.
 2. The supervisor decides each request: grant, trim or refuse. This decision sits where the host approval sits in the native case, and it applies the same D46.3 limits (Grunt rung only, the supervisor's allowlist, depth). Each granted scout stays inside the delegate's original task authority and read scope; its results go back only as far as that authority allows. There is no fixed count cap.
 3. The supervisor runs each granted request as a Grunt read task on the model the routing table gives for that task (no new model rule), then resumes the delegate with `conversation_id` and `scout_decisions` (request, decision, note), with the results in the prompt. One shared validator (`agents_inc/scout_route.py`) requires a valid `conversation_id`, a non-empty list, and per item a non-empty `request` and `note` and a decision of granted, trimmed or refused; any bad item refuses the whole call. The server passes requests and notes as quoted data, not instructions.
-4. `host_ledger` (when wired) records `scout_requests` (count, from `structuredContent.scout_requests` only) on the DelegateAgent row that asked, and `scout_decisions` on the resuming row only when the same validator passes. The scout itself is recorded as any native Agent call. Coverage limits: the server emits `structuredContent` only to a client that negotiated MCP 2025-06-18 (older clients get the text block only, so no count is recorded), and a count is recorded only when the host hook payload carries `structuredContent`; live Claude Code carriage is unverified.
+4. `host_ledger` (when wired) records `scout_requests` (count, from `structuredContent.scout_requests` only) on the DelegateAgent row that asked, and `scout_decisions` on the resuming row only when the same validator passes. The scout itself is recorded as any native Agent call. Coverage limits: the server emits `structuredContent` only to a client that negotiated MCP 2025-06-18 (clients older than 2025-06-18 get the text block only, so no count is recorded), and a count is recorded only when the host hook payload carries `structuredContent`; live Claude Code carriage is unverified.
 
 The DelegateAgent read-only sandbox is the Codex shell flag; Codex MCP servers configured by the operator remain a separate access path and are not changed by this entry.
 
@@ -1133,6 +1138,7 @@ Secret wall. Three parts, all `none` in the Codex profile:
 - `SECRET_READ_GLOBS` (`agents_inc/install/read_denylist.py`). Each glob becomes one anchored key: `**/*.jks` becomes `/**/*.jks`; a relative glob gets `/**/` in front. The same tuple feeds the `Read(<glob>)` denies a read-only Claude delegate gets in `--settings`. This change adds `.git-credentials`, `*.jks`, `*.keystore`, `*.tfvars`, `.kube/`, `.docker/config.json`, `secrets.*`, `service-account*.json`, `.htpasswd`, `.config/gh/hosts.yml` and `.config/gcloud/`. The broad `.config/` is not on the list. The slot screens in `dispatch.py` are separate and not derived from it; the old comment that called the list their mirror was false.
 - `HARD_DENY` home folders (`.ssh`, `.config`, `.claude`, `.codex-bridge`, `.local`, `.aws`, `.gnupg`, `.netrc`).
 - `PARITY_HOME_DENY` (`agents_inc/install/runtime.py`): `~/.claude.json*`, `~/.codex` (its `skills` and `generated_images` stay readable), cloud and tool credential folders (`.azure`, `.oci`, `.terraform.d`, `.docker`, `.kube`, `.password-store`, `.vault-token`, `.git-credentials`), and macOS stores (`Library/Keychains`, `Library/Cookies`, `Library/Safari`, `Library/Mail`, `Library/Messages`, `Library/Containers`, `Library/Group Containers`, and browser, password-manager, Claude and TCC folders under `Library/Application Support`). A `CODEX_HOME` set outside `~/.codex` is denied too, and its `auth.json` is always denied, also when `CODEX_HOME` is the cwd.
+- Exact denies, applied last (review fix 2026-12-01). The exact `<CODEX_HOME>/auth.json` path, for both the default `~/.codex` and the effective `CODEX_HOME`, and the resolved D99 override paths (`AGENTS_INC_KEY_STORE`, `AGENTS_INC_PROJECTS_ENV`) are set to `none` after every read and write grant (cwd, extra read, extra write), so no later grant reopens them. The default locations stay denied by the lists above.
 
 Evidence. codex-cli 0.172.0 on macOS: an unanchored key (`**/*.jks`) is rejected at startup; with `/`=read and `/**/*.jks`=none, reading a matching file fails with "Operation not permitted", other files read, and a glob `none` also beats a `write` grant on cwd. A live run of the parity profile denied `~/.claude.json`, `~/Library/Keychains` and `~/.codex/config.toml` and read a repo file. `tests/test_codex_read_parity.py` has a live check, opt-in with `AGENTS_INC_LIVE_CODEX_SANDBOX=1` because it needs `codex sandbox` outside any other sandbox. Run it before moving the Codex pin; if it fails, set `read_parity=False` in the dispatch `run_codex` call until the wall holds.
 
@@ -1157,9 +1163,9 @@ Numbered 2026-12-01 (it was an unnumbered section under D88). `CONTEXT.md` Grunt
 
 ## D96 — Free-model coding stays small, and the operator can change the limit (2026-12-01, status: accepted 2026-12-01 by operator ruling; cross-cited from D76)
 
-Rule. Coding by a free model (a free-provider guest agent, D76, or a dispatched free model, D75) keeps a fixed scope and at most `roles.free_diff_lines` changed lines per diff. Default 50. This entry is the binding record of the `AGENTS.md` Project rules sentence; D76 condition (3) bounds where a free model may write, this bounds how much.
+Rule. Coding by a free model (a free-provider guest agent or a dispatched free model, both scoped to coding by D76; D75 permits extract, summarize and classify only) keeps a fixed scope and at most `roles.free_diff_lines` changed lines per diff. Default 50. This entry is the binding record of the `AGENTS.md` Project rules sentence; D76 condition (3) bounds where a free model may write, this bounds how much.
 
-Setting. `roles.free_diff_lines`: an integer from 1 to 1000, in the D80 `roles` object of `~/.config/agents-inc/settings.json`. Set it with `agents-inc repair --role free_diff_lines=N`; `=default` removes it. `agents-inc doctor` prints its value and source; the PreToolUse nudge and SessionStart text state it (`role_defaults.free_diff_line`). The managed block does not (size cap). Invalid values are ignored with a doctor WARNING, as for every D80 item.
+Setting. `roles.free_diff_lines`: an integer from 1 to 1000, in the D80 `roles` object of `~/.config/agents-inc/settings.json`. Set it with `agents-inc repair --role free_diff_lines=N`; `=default` removes it. `agents-inc doctor` prints its value and source; the PreToolUse nudge and SessionStart text state it (`role_defaults.free_diff_line`), now also in enforce mode and in the non-Claude SessionStart (`agents_inc/install/hook.py`). The managed block does not (size cap). Invalid values are ignored with a doctor WARNING, as for every D80 item.
 
 Enforcement. None in code. The supervisor checks the diff size when it verifies the delegate's result. Tests: `tests/test_role_settings.py`.
 
@@ -1167,13 +1173,15 @@ Enforcement. None in code. The supervisor checks the diff size when it verifies 
 
 1. The renderer's default `SUPERVISOR` is `CoS`, the dispatching party, never the next rung up (`skills/workerbee/scripts/render_dispatch.py`, `slots.md`). A Lead that dispatches a Worker names itself in the slot. The chain lint treats a model-to-CoS or model-to-supervisor link as a role link and does not compare it with rung order.
 2. Stepping to the next stronger model of the same vendor is Capability Escalation. It is a model choice, never a chain step; chain phrases stay "supervisor" and "one level up the chain" (D83 item 9).
-3. Exception to D83 item 2: `skills/speckit-pipeline/scripts/ledger_bridge.py` still parses the retired rung word `supervisor` (any case) as the orchestrator rung, so old ledger rows load. Help text, errors and docs no longer name it.
+3. Exception to D83 item 2: `skills/speckit-pipeline/scripts/ledger_bridge.py` still parses the retired rung word `supervisor` (any case) as the orchestrator rung, so old ledger rows load. Help text, errors and docs no longer name it. `skills/speckit-pipeline/scripts/resolve_rung.py` (`resolve_rung`) no longer accepts `supervisor` as a slot value; it fails closed like any unknown rung. Only ledger parsing keeps the old word. This closes the D34 synonym for slot values; D35 addendum text that names it is history.
 
 ## D98 — One sandbox exclusion pattern: `agents-inc dispatch *` (2026-12-01, status: accepted 2026-12-01 by operator ruling, amends D65, D66 and D71)
 
 The supported `sandbox.excludedCommands` pattern is the narrow `agents-inc dispatch *`, the entry `agents-inc install` and `agents-inc repair` write. The refusal text (`SANDBOX_FIX`), `agents-inc doctor` (`WB_SANDBOX_EXCLUDE_MISSING`), QUICKREF, SKILL.md, README and the demo name that exact pattern. Doctor no longer counts the broad `agents-inc *`; repair still migrates it away. Other agents-inc commands stay sandboxed. PR #246 already merged the single route: route (b) of D71 and `WB_SANDBOX_API_DOMAIN_MISSING` are retired. Tests: `tests/test_dispatch_sandbox_probe.py`, `tests/test_install_doctor.py`.
 
 Amendment 2026-12-01 (accepted 2026-12-01 by operator ruling): `sandbox.excludedCommands` gets exactly one pattern, `agents-inc dispatch *`. The 2026-11-11 entries `agents-inc run *`, `agents-inc repair *` and `agents-inc install *` are dropped. Install, repair and unwire remove them and the old broad `agents-inc *`, and leave unrelated entries alone. Consequence accepted: `agents-inc run`, `repair` and `install` from a sandboxed session exit 69 with a refusal that says the operator runs them in a terminal and prints the exact command line. Tests: `tests/test_install_host_wiring.py`, `tests/test_install_consent.py`, `tests/test_install_operator_only.py`.
+
+Review fixes 2026-12-01 (sol, 0.9.0). The operator-only refusal for `run`, `repair` and `install` ignores the sandbox override (`ALLOW_SANDBOXED_ENV`): that override still skips the dispatch sandbox check, never this refusal. Opting out of the exclusion still removes the obsolete `agents-inc *`, `run *`, `repair *` and `install *` entries; it leaves the narrow `agents-inc dispatch *` entry and unrelated entries alone.
 
 ## D99 — Home-relative defaults stay; each has one environment override (2026-12-01, status: accepted 2026-12-01 by operator ruling)
 
@@ -1183,11 +1191,11 @@ Amendment 2026-12-01 (accepted 2026-12-01 by operator ruling): `sandbox.excluded
 | shared env file `~/Projects/.env` | `AGENTS_INC_PROJECTS_ENV` | the same two modules, `skills/codex-bridge/scripts/gask.sh`, `mask.sh`, `oask.sh` |
 | statusline config `scripts/statusline.d/config.json` | `AGENTS_INC_STATUSLINE_CONFIG` (`--config` wins) | `scripts/statusline.d/collect_usage.py` |
 
-The override is a file path; `~` expands. Documented in one place: `docs/CONTRIBUTING.md`, section "Path overrides". Tests: `tests/test_path_overrides.py` (temporary files only; no real key file is read).
+The override is a file path; `~` expands, in the shell wrappers as well (review fix 2026-12-01). When an override is set, Codex dispatch delegates also get an exact read deny on the resolved path (D93). Documented in one place: `docs/CONTRIBUTING.md`, section "Path overrides". Tests: `tests/test_path_overrides.py` (temporary files only; no real key file is read).
 
 ## D100 — Worktree isolation comes from the host; ledger evidence pointers (2026-12-01, status: accepted 2026-12-01 by operator ruling, PR #236)
 
-Worktree isolation comes from the host; agents-inc builds no worktree manager. Ledger rows may carry evidence pointers; a pointer is a reference, never a verdict. All four verdicts of `docs/governance/FIRSTMATE-SCOPING.md` are accepted. The `--evidence` flag on `agents-inc ledger append` is a new issue after 0.9.0. Issue #31 closes with a comment.
+Worktree isolation comes from the host; agents-inc builds no worktree manager. Ledger rows may carry evidence pointers; a pointer is a reference, never a verdict. All four verdicts of `docs/governance/FIRSTMATE-SCOPING.md` are accepted (operator ruling 2026-12-01). T1 and T2 are docs tasks. T3 (the `--evidence` flag, issue #250) and T4 (its HOW-IT-WORKS mention) are post-release work, after 0.9.0. The `--evidence` flag on `agents-inc ledger append` is a new issue after 0.9.0. Issue #31 closes with a comment.
 
 ## D101 — Governance cleanup rulings (2026-12-01, status: accepted 2026-12-01 by operator ruling, interview on the governance audit)
 

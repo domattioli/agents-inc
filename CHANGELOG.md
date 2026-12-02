@@ -14,7 +14,7 @@ This release adds guest-agent defaults at install, scout requests for DelegateAg
 
 - Install asks once per free provider for a guest-agent default: `all`, `ask` or `none`. `--allow-provider <p> --allow-scope` sets it without a prompt and `agents-inc native default` changes it (D94, #242).
 - A DelegateAgent delegate can end its reply with `SCOUT REQUEST:` lines. The supervisor grants, trims or refuses each one and resumes the delegate with the results (D92, #243).
-- Codex delegates under `agents-inc dispatch` read the whole disk except credential files and `CODEX_HOME/auth.json` (D93, #247).
+- Codex delegates under `agents-inc dispatch` get a fixed read grant on the whole disk. Host read rules do not change it. A secret wall blocks credential files, the Codex login file and any key or env file moved with an override (D93, #247).
 - `roles.free_diff_lines` sets the largest diff a free model may write; the default is 50 (D96).
 - Environment overrides for the key store, the shared env file and the statusline config: `AGENTS_INC_KEY_STORE`, `AGENTS_INC_PROJECTS_ENV`, `AGENTS_INC_STATUSLINE_CONFIG` (D99). The list is in `docs/CONTRIBUTING.md`.
 - `scripts/clear_scratch.py` prints pre-checks and a dry-run manifest before it deletes anything under `.scratch` (#245).
@@ -32,6 +32,7 @@ This release adds guest-agent defaults at install, scout requests for DelegateAg
 - The command guard refuses only real violations (#239, D88 amendment).
 - Codex delegates stop on a missing verdict, and DelegateAgent has a token preflight and a hard deadline (#240).
 - A flaky deadline test in docker no longer fails on zombie-only process groups (#248).
+- Review fixes before the tag: the Codex login file and override paths stay blocked after every later grant, scout requests need a blank line and a resume id, the free-model limit shows in more hook modes, slot values no longer accept the old `supervisor` word, shell wrappers expand `~`, and opting out of the sandbox exclusion still removes old entries. The refusal for `run`, `repair` and `install` no longer yields to the sandbox override. Docs now mark old text as history.
 
 ### Docs
 
