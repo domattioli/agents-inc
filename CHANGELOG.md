@@ -6,7 +6,7 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.9.0] — 2026-12-01
+## [0.9.0] — 2026-12-02
 
 This release adds guest-agent defaults at install, scout requests for DelegateAgent delegates, and wider reads for Codex delegates. It also cleans up the governance rulings and narrows the sandbox exclusion.
 

@@ -69,16 +69,16 @@ Before cleaning the local `.scratch` directory, run `python3 scripts/clear_scrat
    - The live checks passed.
    - Nothing else is open.
    - `grep -c TODO-operator CITATION.cff .zenodo.json` prints 0 for both files.
-2. Check that `CHANGELOG.md` has a dated `[0.9.0]` section and that `agents_inc.__version__` is `0.9.0`. The mod's `mods/agents-inc/.claude-plugin/plugin.json` carries the same version (a test checks it); without a new version, `claude plugin update` keeps the old mod.
-3. Merge `development` into `main` by pull request.
-4. On `main`, create the tag: `git tag -a v0.9.0 -m "agents-inc 0.9.0"`.
-5. Push the tag: `git push origin v0.9.0`.
-6. Watch the `release` workflow in the Actions tab. The operator is the PyPI approver. The `publish` job waits for the operator to approve the `pypi` environment in the Actions tab.
-7. Confirm that https://pypi.org/project/agents-inc/0.9.0/ exists and that the GitHub release lists the wheel and the sdist. The release notes must open with the tagline as one italic line followed by a blank line; the workflow adds it. If you write notes by hand, paste this first:
+3. Check that `CHANGELOG.md` has a dated `[0.9.0]` section and that `agents_inc.__version__` is `0.9.0`. The mod's `mods/agents-inc/.claude-plugin/plugin.json` carries the same version (a test checks it); without a new version, `claude plugin update` keeps the old mod.
+4. Merge `development` into `main` by pull request.
+5. On `main`, create the tag: `git tag -a v0.9.0 -m "agents-inc 0.9.0"`.
+6. Push the tag: `git push origin v0.9.0`.
+7. Watch the `release` workflow in the Actions tab. The operator is the PyPI approver. The `publish` job waits for the operator to approve the `pypi` environment in the Actions tab.
+8. Confirm that https://pypi.org/project/agents-inc/0.9.0/ exists and that the GitHub release lists the wheel and the sdist. The release notes must open with the tagline as one italic line followed by a blank line; the workflow adds it. If you write notes by hand, paste this first:
 
    `*Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, a script checks every result, and a reviewer must accept it.*`
-8. Zenodo. The workflow's `zenodo-concept` job runs `tools/zenodo_deposit.py`: it publishes the built wheel and sdist as a new version of the newest record under the concept, with metadata from `.zenodo.json` at the tag, then `tools/check_zenodo_concept.py` confirms the record. It needs the repository secret `ZENODO_TOKEN` (a Zenodo personal access token with `deposit:write` and `deposit:actions`; Zenodo account settings, Applications). Without the secret the job goes red and the deposit falls back to hand: create a new version of the latest record as a draft in the Zenodo editor (or with the maintainer's Zenodo script), then review and publish the draft, then rerun the job with `gh run rerun <id> --failed`. Description edits made after the tag happen in the Zenodo editor; the next release carries them in `.zenodo.json`.
-9. Confirm that the `README.md` DOI badge still shows the concept DOI `10.5281/zenodo.22670100`. Version DOIs never go in the README.
+9. Zenodo. The workflow's `zenodo-concept` job runs `tools/zenodo_deposit.py`: it publishes the built wheel and sdist as a new version of the newest record under the concept, with metadata from `.zenodo.json` at the tag, then `tools/check_zenodo_concept.py` confirms the record. It needs the repository secret `ZENODO_TOKEN` (a Zenodo personal access token with `deposit:write` and `deposit:actions`; Zenodo account settings, Applications). Without the secret the job goes red and the deposit falls back to hand: create a new version of the latest record as a draft in the Zenodo editor (or with the maintainer's Zenodo script), then review and publish the draft, then rerun the job with `gh run rerun <id> --failed`. Description edits made after the tag happen in the Zenodo editor; the next release carries them in `.zenodo.json`.
+10. Confirm that the `README.md` DOI badge still shows the concept DOI `10.5281/zenodo.22670100`. Version DOIs never go in the README.
 
 ## Stray Zenodo record (0.3.1)
 

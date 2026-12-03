@@ -143,3 +143,17 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
                 profile = permission_profile(Path(d), False, home=Path(d) / 'h', read_parity=True)
             self.assertEqual(profile[f'"{os.path.realpath(store)}"'], 'none')
             self.assertEqual(profile[f'"{os.path.realpath(proj)}"'], 'none')
+
+    def test_symlinked_override_denied_both_ways(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / 'real' / 'keys.env'
+            target.parent.mkdir()
+            target.write_text('synthetic\n')
+            link = Path(d) / 'link.env'
+            link.symlink_to(target)
+            with mock.patch.dict(os.environ, {'AGENTS_INC_KEY_STORE': str(link)}):
+                profile = permission_profile(Path(d), False, home=Path(d) / 'h', read_parity=True)
+            # _toml_key resolves symlinks, so the link path and its target share one key.
+            self.assertEqual(profile[f'"{os.path.realpath(link)}"'], 'none')
+            self.assertEqual(profile[f'"{os.path.realpath(target)}"'], 'none')
+            self.assertEqual(os.path.realpath(link), os.path.realpath(target))
