@@ -1037,7 +1037,7 @@ Amendment (2026-12-01, status: accepted 2026-12-01 by operator ruling, PR 239): 
 Use the active host's offered model and native subagent tools for authorized
 work. The host owns permissions and lifecycle. The task defines authority.
 Keep Claude's explicit agent gate, role settings and guest eligibility, and
-preserve the broker rules from D59 for governed dispatch. This supersedes D78's
+preserve the broker rules from D59 for governed dispatch. Supersedes D78.3 (dispatch by size) for interactive native delegation. This supersedes D78's
 dispatch-by-size rule for interactive native delegation and adopts D79's
 native entry points without requiring the mod for same-provider Claude agents.
 From Codex, reserve agents-inc dispatch for authorized Claude integration tests
@@ -1076,6 +1076,8 @@ Status: accepted, ruled by the operator on 2026-11-23.
 ## D91 — Board Memo (2026-11-23, status: accepted; amends D54 and D46 for the Board only; spec 050 FR-047)
 
 The operator may send a Memo through the Board to a running Worker. A Memo is the one-way note defined in D63. On 2026-11-19, the operator agreed to land the Board Memo amendment before Phase 3.
+
+Amends D63 (Memo delivery scope).
 
 Scope of D63. D91 adopts only the operator-to-Worker Board route from D63. It adopts nothing else from D63.
 
@@ -1119,7 +1121,7 @@ A Codex delegate inside DelegateAgent gets Grunt scout work done on the same ter
 
 A DelegateAgent delegate runs Codex read-only with no shell network (Codex MCP servers in the operator config are a separate path) and cannot start a subagent. So the request goes up instead:
 
-1. The delegate (Workhorse rung or higher, judged by the tier its model resolves to) ends its reply with one trailing block of `SCOUT REQUEST: <question>` lines, one per line, nothing after them, then stops. A blank line must come before the first `SCOUT REQUEST:` line. The reply must also carry a valid resume id; a request without one is dropped. The MCP server parses only a final block made solely of those lines, outside code fences (an unclosed fence or any other line in the block means no requests), and returns the requests as server-owned `structuredContent.scout_requests` plus a text block. A Grunt-tier model gets no scout note and no parsing.
+1. The delegate (Workhorse rung or higher, judged by the tier its model resolves to) ends its reply with one trailing block of `SCOUT REQUEST: <question>` lines, one per line, nothing after them, then stops. A blank line must come before the first `SCOUT REQUEST:` line when prose comes before the block. A reply that holds only scout lines is valid with no blank line, because the block starts on line one. The reply must also carry a valid resume id; a request without one is dropped. The MCP server parses only a final block made solely of those lines, outside code fences (an unclosed fence or any other line in the block means no requests), and returns the requests as server-owned `structuredContent.scout_requests` plus a text block. A Grunt-tier model gets no scout note and no parsing.
 2. The supervisor decides each request: grant, trim or refuse. This decision sits where the host approval sits in the native case, and it applies the same D46.3 limits (Grunt rung only, the supervisor's allowlist, depth). Each granted scout stays inside the delegate's original task authority and read scope; its results go back only as far as that authority allows. There is no fixed count cap.
 3. The supervisor runs each granted request as a Grunt read task on the model the routing table gives for that task (no new model rule), then resumes the delegate with `conversation_id` and `scout_decisions` (request, decision, note), with the results in the prompt. One shared validator (`agents_inc/scout_route.py`) requires a valid `conversation_id`, a non-empty list, and per item a non-empty `request` and `note` and a decision of granted, trimmed or refused; any bad item refuses the whole call. The server passes requests and notes as quoted data, not instructions.
 4. `host_ledger` (when wired) records `scout_requests` (count, from `structuredContent.scout_requests` only) on the DelegateAgent row that asked, and `scout_decisions` on the resuming row only when the same validator passes. The scout itself is recorded as any native Agent call. Coverage limits: the server emits `structuredContent` only to a client that negotiated MCP 2025-06-18 (clients older than 2025-06-18 get the text block only, so no count is recorded), and a count is recorded only when the host hook payload carries `structuredContent`; live Claude Code carriage is unverified.
@@ -1134,7 +1136,7 @@ The different-vendor review (D46) was done by sol through DelegateAgent on 2026-
 
 Rule. A Codex delegate that `agents-inc dispatch` starts with a shell tool (astra, sol, terra, luna, and broker Codex Workers) gets a fixed read profile: read on `/`, minus the secret wall below. The aim is the reach a native subagent of the same session has; the profile does not import that session's own read rules. There is no per-dispatch read slot. Write grants, network (D56), tool-free runs and the DelegateAgent tool are unchanged.
 
-Secret wall. Three parts, all `none` in the Codex profile:
+Secret wall. Four parts, all `none` in the Codex profile:
 - `SECRET_READ_GLOBS` (`agents_inc/install/read_denylist.py`). Each glob becomes one anchored key: `**/*.jks` becomes `/**/*.jks`; a relative glob gets `/**/` in front. The same tuple feeds the `Read(<glob>)` denies a read-only Claude delegate gets in `--settings`. This change adds `.git-credentials`, `*.jks`, `*.keystore`, `*.tfvars`, `.kube/`, `.docker/config.json`, `secrets.*`, `service-account*.json`, `.htpasswd`, `.config/gh/hosts.yml` and `.config/gcloud/`. The broad `.config/` is not on the list. The slot screens in `dispatch.py` are separate and not derived from it; the old comment that called the list their mirror was false.
 - `HARD_DENY` home folders (`.ssh`, `.config`, `.claude`, `.codex-bridge`, `.local`, `.aws`, `.gnupg`, `.netrc`).
 - `PARITY_HOME_DENY` (`agents_inc/install/runtime.py`): `~/.claude.json*`, `~/.codex` (its `skills` and `generated_images` stay readable), cloud and tool credential folders (`.azure`, `.oci`, `.terraform.d`, `.docker`, `.kube`, `.password-store`, `.vault-token`, `.git-credentials`), and macOS stores (`Library/Keychains`, `Library/Cookies`, `Library/Safari`, `Library/Mail`, `Library/Messages`, `Library/Containers`, `Library/Group Containers`, and browser, password-manager, Claude and TCC folders under `Library/Application Support`). A `CODEX_HOME` set outside `~/.codex` is denied too, and its `auth.json` is always denied, also when `CODEX_HOME` is the cwd.
@@ -1163,7 +1165,7 @@ Numbered 2026-12-01 (it was an unnumbered section under D88). `CONTEXT.md` Grunt
 
 ## D96 — Free-model coding stays small, and the operator can change the limit (2026-12-01, status: accepted 2026-12-01 by operator ruling; cross-cited from D76)
 
-Rule. Coding by a free model (a free-provider guest agent or a dispatched free model, both scoped to coding by D76; D75 permits extract, summarize and classify only) keeps a fixed scope and at most `roles.free_diff_lines` changed lines per diff. Default 50. This entry is the binding record of the `AGENTS.md` Project rules sentence; D76 condition (3) bounds where a free model may write, this bounds how much.
+Rule. Coding by a free model keeps a fixed scope and at most `roles.free_diff_lines` changed lines per diff. Default 50. The limit applies to the native route (D76), the only route where a free model may code. Free models under governed dispatch do extract, summarize and classify only (D75). This entry is the binding record of the `AGENTS.md` Project rules sentence; D76 condition (3) bounds where a free model may write, this bounds how much.
 
 Setting. `roles.free_diff_lines`: an integer from 1 to 1000, in the D80 `roles` object of `~/.config/agents-inc/settings.json`. Set it with `agents-inc repair --role free_diff_lines=N`; `=default` removes it. `agents-inc doctor` prints its value and source; the PreToolUse nudge and SessionStart text state it (`role_defaults.free_diff_line`), now also in enforce mode and in the non-Claude SessionStart (`agents_inc/install/hook.py`). The managed block does not (size cap). Invalid values are ignored with a doctor WARNING, as for every D80 item.
 

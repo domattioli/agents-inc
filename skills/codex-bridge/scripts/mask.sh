@@ -12,7 +12,8 @@ fi
 command -v python3 >/dev/null || { echo "error: python3 required" >&2; exit 1; }
 
 PROJECTS_ENV_FILE="${AGENTS_INC_PROJECTS_ENV:-$HOME/Projects/.env}"
-PROJECTS_ENV_FILE="${PROJECTS_ENV_FILE/#\~/$HOME}"  # expand a leading ~ (CONTRIBUTING.md path overrides)
+# Same resolution as keys.py: strip whitespace, expand ~ and ~user. The value goes in as argv, never into code.
+PROJECTS_ENV_FILE="$(python3 -c 'import os,sys;print(os.path.expanduser(sys.argv[1].strip()))' "$PROJECTS_ENV_FILE")"
 KEY_FILE="$HOME/.config/devstral/api_key"
 AGENT_ID_FILE="$HOME/.config/devstral/agent_id"
 USAGE_LOG="$HOME/.codex-bridge/usage.jsonl"

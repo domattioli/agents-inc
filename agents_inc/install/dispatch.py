@@ -3466,7 +3466,8 @@ def _in_worker_scope(run_dir: Path, rid: str, out, fn, spec: dict | None = None)
             if spec and spec.get("parent_run_id"):
                 _GRANT_CEILING = (list(spec.get("parent_allowed_tools") or []), list(spec.get("parent_disallowed_tools") or []))
             codex_home = os.environ.get("CODEX_HOME")  # read, never logged
-            _BROKER_DENY = (Path(run_dir).resolve(),) + ((Path(codex_home).resolve(),) if codex_home else ())
+            carried = tuple(Path(x) for x in (os.environ.get("AGENTS_INC_DENY_PATHS") or "").split(os.pathsep) if x)
+            _BROKER_DENY = (Path(run_dir).resolve(),) + ((Path(codex_home).resolve(),) if codex_home else ()) + carried
             return fn(), None
         except Exception as exc:  # one bad request never stops the broker
             return REQ_RED, f"dispatch-exception:{type(exc).__name__}"

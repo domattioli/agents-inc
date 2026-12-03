@@ -57,7 +57,7 @@ D55 in `docs/DECISIONS.md` records this.
 
 ## CoS steps (cutting the release)
 
-Order for 0.9.0: merge the feature pull requests into `development`, finish the governance cleanup and this docs update, run the full suite and the live checks from merged `development`, then open the release pull request from `development` to `main`. A failed live check blocks the tag. The version number changes only in the release commit.
+Order for 0.9.0: merge the feature pull requests into `development`, finish the governance cleanup and this docs update, run the full suite and the live checks from merged `development`, then open the release pull request from `development` to `main`. A failed live check blocks the tag. The version number changes only in the release-preparation commit `chore: prepare release 0.9.0` on `development`, before the release pull request to `main`.
 
 Before cleaning the local `.scratch` directory, run `python3 scripts/clear_scratch.py` to print the pre-checks and a dry-run manifest. Review the manifest and add any paths to keep to a keep-list file passed with `--keep-file`, then rerun with `--delete`. Entries with a file newer than seven days and git repositories with unsaved work are never deleted.
 
@@ -68,6 +68,7 @@ Before cleaning the local `.scratch` directory, run `python3 scripts/clear_scrat
    - `python3 -m unittest discover -s tests -p 'test_*.py'` ends with `OK`.
    - The live checks passed.
    - Nothing else is open.
+   - The date in `CHANGELOG.md` and `CITATION.cff` equals the tag day. If not, fix both before tagging.
    - `grep -c TODO-operator CITATION.cff .zenodo.json` prints 0 for both files.
 3. Check that `CHANGELOG.md` has a dated `[0.9.0]` section and that `agents_inc.__version__` is `0.9.0`. The mod's `mods/agents-inc/.claude-plugin/plugin.json` carries the same version (a test checks it); without a new version, `claude plugin update` keeps the old mod.
 4. Merge `development` into `main` by pull request.

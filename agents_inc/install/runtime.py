@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 from .live_events import _stream_run
-from .read_denylist import SECRET_READ_GLOBS
+from .read_denylist import DENY_PATHS_ENV, SECRET_READ_GLOBS, override_deny_paths
 
 import json
 import sys
@@ -203,12 +203,8 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
         auth_homes = [Path(os.path.realpath(home)) / ".codex"] + ([Path(os.path.realpath(custom_home))] if custom_home else [])
         for codex_home in auth_homes:
             grants[_toml_key(codex_home / "auth.json")] = "none"
-        for env_name in ("AGENTS_INC_KEY_STORE", "AGENTS_INC_PROJECTS_ENV"):
-            raw = os.environ.get(env_name, "").strip()
-            if raw:
-                override = Path(raw).expanduser()
-                for p in (override, Path(os.path.realpath(override))):
-                    grants[_toml_key(p)] = "none"
+        for path in override_deny_paths():  # D99 overrides, plus paths a scrubbed broker env carries
+            grants[_toml_key(path)] = "none"
     return grants
 
 
@@ -235,7 +231,7 @@ def _toml_str(text: str) -> str:
 
 
 def lead_args(model: str, lead_dir: Path, broker: Path | None = None, codex_home: Path | None = None,
-              home_repo: str | None = None) -> list[str]:
+              home_repo: str | None = None, deny_paths: list | None = None) -> list[str]:
     """D51 MCP transport: -c overrides that start mcp_broker.py as the Lead's `agents_inc` MCP server.
     Only astra, sol, terra; a raw slug or luna raises. JSON strings and arrays are valid TOML here."""
     if model not in TOOL_RUNGS:
@@ -246,7 +242,11 @@ def lead_args(model: str, lead_dir: Path, broker: Path | None = None, codex_home
     prefix = "mcp_servers.agents_inc"
     server_args = [script, "--run-dir", str(Path(lead_dir).resolve())] + (["--home-repo", str(home_repo)] if home_repo else [])
     # Codex starts stdio MCP servers with a cleared env, so CODEX_HOME (the Worker deny) goes through the env table.
-    env_table = ["-c", f"{prefix}.env={{CODEX_HOME={_toml_str(os.path.realpath(codex_home))}}}"] if codex_home else []
+    # The resolved D99 override paths ride along too (the broker env is scrubbed) so broker Workers deny them.
+    deny = override_deny_paths() if deny_paths is None else list(deny_paths)
+    pairs = ([f"CODEX_HOME={_toml_str(os.path.realpath(codex_home))}"] if codex_home else []) \
+        + ([f"{DENY_PATHS_ENV}={_toml_str(os.pathsep.join(deny))}"] if deny else [])
+    env_table = ["-c", f"{prefix}.env={{{', '.join(pairs)}}}"] if pairs else []
     return _mcp_server_args(server_args) + env_table + _denied_skill_args()
 
 
@@ -363,6 +363,9 @@ def lead_env(executable: Path, codex_home: Path, base: dict | None = None) -> di
     from .dispatch import worker_env
     env = worker_env(str(executable), os.environ if base is None else base)
     env["CODEX_HOME"] = str(codex_home)
+    deny = override_deny_paths(os.environ if base is None else base)
+    if deny:
+        env[DENY_PATHS_ENV] = os.pathsep.join(deny)
     return env
 
 

@@ -14,7 +14,8 @@ command -v jq >/dev/null || { echo "error: jq required" >&2; exit 1; }
 
 KEY_DIR="$HOME/.codex-bridge"
 PROJECTS_ENV_FILE="${AGENTS_INC_PROJECTS_ENV:-$HOME/Projects/.env}"
-PROJECTS_ENV_FILE="${PROJECTS_ENV_FILE/#\~/$HOME}"  # expand a leading ~ (CONTRIBUTING.md path overrides)
+# Same resolution as keys.py: strip whitespace, expand ~ and ~user. The value goes in as argv, never into code.
+PROJECTS_ENV_FILE="$(python3 -c 'import os,sys;print(os.path.expanduser(sys.argv[1].strip()))' "$PROJECTS_ENV_FILE")"
 KEY_FILE="$KEY_DIR/gemini-key"
 USAGE_LOG="$KEY_DIR/usage.jsonl"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

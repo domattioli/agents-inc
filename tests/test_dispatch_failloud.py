@@ -371,12 +371,19 @@ class CancelCleanupTest(DispatchBase):
         self._check(lambda: runtime._run_with_deadline(["fake"], "p", None, 1, {}), RuntimeError("boom"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class OperatorOnlyIgnoresOverrideTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ("AGENTS_INC_KEY_STORE", "AGENTS_INC_PROJECTS_ENV", "AGENTS_INC_DENY_PATHS", "CODEX_HOME"):
+            os.environ.pop(name, None)
+
     def test_override_does_not_skip_operator_check(self):
         env = {"SANDBOX_RUNTIME": "1", dispatch.ALLOW_SANDBOXED_ENV: "1"}
         self.assertIsNone(dispatch.caller_sandbox(env))
         self.assertIn("SANDBOX_RUNTIME", dispatch.caller_sandbox(env, honor_override=False))
+
+
+if __name__ == "__main__":
+    unittest.main()

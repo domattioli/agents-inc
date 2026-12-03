@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agents_inc.install import hook
 from agents_inc.install.host_wiring import BEGIN, END, install_host_wiring, remove_host_wiring, remove_block, upsert_block, wiring_problems
@@ -245,14 +246,14 @@ class HostWiringTest(unittest.TestCase):
         self.assertEqual(hook.run(self.paths, "session-start", "codex", io.StringIO("")), 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-from unittest import mock
-
-
 class OptOutMigratesTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ("AGENTS_INC_KEY_STORE", "AGENTS_INC_PROJECTS_ENV", "AGENTS_INC_DENY_PATHS", "CODEX_HOME"):
+            os.environ.pop(name, None)
+
     def test_opt_out_removes_obsolete_entries_only(self):
         from agents_inc.install.host_wiring import HOSTS, add_hooks
         claude = next(h for h in HOSTS if h.name == "claude")
@@ -267,3 +268,7 @@ class OptOutMigratesTest(unittest.TestCase):
     def test_enforce_nudge_states_free_diff_limit(self):
         from agents_inc.install import hook
         self.assertIn("changed lines per diff", hook.nudge_text(None, enforce=True))
+
+
+if __name__ == "__main__":
+    unittest.main()
