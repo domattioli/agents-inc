@@ -1,4 +1,5 @@
 """Secret-file read denies shared by dispatch profiles."""
+import json
 import os
 from pathlib import Path
 
@@ -14,6 +15,20 @@ def expand_override(raw) -> Path | None:
     return Path(os.path.expanduser(text)) if text else None
 
 
+def carried_deny_paths(environ=None) -> list[str]:
+    """Paths carried in DENY_PATHS_ENV (a JSON list of strings, so ':' in a path is safe); malformed value gives []."""
+    environ = os.environ if environ is None else environ
+    try:
+        data = json.loads(environ.get(DENY_PATHS_ENV) or "[]")
+    except ValueError:
+        return []
+    return [x for x in data if isinstance(x, str) and x] if isinstance(data, list) else []
+
+
+def encode_deny_paths(paths) -> str:
+    return json.dumps([str(p) for p in paths])
+
+
 def override_deny_paths(environ=None) -> list[str]:
     """Resolved (and realpath) override paths to deny, plus those carried in DENY_PATHS_ENV; sorted, unique."""
     environ = os.environ if environ is None else environ
@@ -22,7 +37,7 @@ def override_deny_paths(environ=None) -> list[str]:
         p = expand_override(environ.get(name))
         if p is not None:
             out.update((str(p), os.path.realpath(p)))
-    out.update(x for x in (environ.get(DENY_PATHS_ENV) or "").split(os.pathsep) if x)
+    out.update(carried_deny_paths(environ))
     return sorted(out)
 
 

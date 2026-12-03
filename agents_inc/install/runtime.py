@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 from .live_events import _stream_run
-from .read_denylist import DENY_PATHS_ENV, SECRET_READ_GLOBS, override_deny_paths
+from .read_denylist import DENY_PATHS_ENV, SECRET_READ_GLOBS, encode_deny_paths, override_deny_paths
 
 import json
 import sys
@@ -245,7 +245,7 @@ def lead_args(model: str, lead_dir: Path, broker: Path | None = None, codex_home
     # The resolved D99 override paths ride along too (the broker env is scrubbed) so broker Workers deny them.
     deny = override_deny_paths() if deny_paths is None else list(deny_paths)
     pairs = ([f"CODEX_HOME={_toml_str(os.path.realpath(codex_home))}"] if codex_home else []) \
-        + ([f"{DENY_PATHS_ENV}={_toml_str(os.pathsep.join(deny))}"] if deny else [])
+        + ([f"{DENY_PATHS_ENV}={json.dumps(encode_deny_paths(deny))}"] if deny else [])
     env_table = ["-c", f"{prefix}.env={{{', '.join(pairs)}}}"] if pairs else []
     return _mcp_server_args(server_args) + env_table + _denied_skill_args()
 
@@ -365,7 +365,7 @@ def lead_env(executable: Path, codex_home: Path, base: dict | None = None) -> di
     env["CODEX_HOME"] = str(codex_home)
     deny = override_deny_paths(os.environ if base is None else base)
     if deny:
-        env[DENY_PATHS_ENV] = os.pathsep.join(deny)
+        env[DENY_PATHS_ENV] = encode_deny_paths(deny)
     return env
 
 

@@ -167,7 +167,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
         # A scrubbed broker env has no override variable; the resolved paths ride in AGENTS_INC_DENY_PATHS.
         with tempfile.TemporaryDirectory() as d:
             store = Path(d) / 'ks' / 'keys.env'
-            with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': str(store)}):
+            with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': json.dumps([str(store)])}):
                 profile = permission_profile(Path(d), False, home=Path(d) / 'h', read_parity=True)
             self.assertEqual(profile[f'"{os.path.realpath(store)}"'], 'none')
 
@@ -176,7 +176,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             store = Path(d) / 'ks' / 'keys.env'
             seen = {}
-            with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': str(store)}):
+            with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': json.dumps([str(store)])}):
                 dispatch._in_worker_scope(Path(d) / 'run', 'r1', open(os.devnull, 'w'),
                                           lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
             self.assertIn(store, seen['deny'])
@@ -187,11 +187,34 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
         from agents_inc.install.runtime import lead_args
         with tempfile.TemporaryDirectory() as d:
             store = Path(d) / 'keys.env'
-            with mock.patch.dict(os.environ, {'AGENTS_INC_KEY_STORE': str(store)}):
+            home = Path(d) / 'fakehome'
+            home.mkdir()
+            with mock.patch.dict(os.environ, {'AGENTS_INC_KEY_STORE': str(store), 'HOME': str(home)}):
                 args = lead_args('terra', Path(d))
             joined = ' '.join(args)
             self.assertIn('AGENTS_INC_DENY_PATHS=', joined)
             self.assertIn(os.path.realpath(store), joined)
+
+    def test_colon_path_round_trips_lead_env_to_broker_worker(self):
+        from agents_inc.install import dispatch
+        from agents_inc.install.runtime import lead_env
+        with tempfile.TemporaryDirectory() as d:
+            weird = Path(d) / 'a:b' / 'keys.env'
+            base = {'PATH': '/usr/bin', 'HOME': d, 'AGENTS_INC_KEY_STORE': str(weird)}
+            env = lead_env(Path('/usr/bin/codex'), Path(d) / 'ch', base)
+            self.assertIn(str(weird), json.loads(env['AGENTS_INC_DENY_PATHS']))
+            seen = {}
+            with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': env['AGENTS_INC_DENY_PATHS']}):
+                dispatch._in_worker_scope(Path(d) / 'run', 'r1', open(os.devnull, 'w'),
+                                          lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
+            self.assertIn(weird, seen['deny'])
+            self.assertNotIn(Path(d) / 'a', seen['deny'])
+
+    def test_malformed_deny_env_ignored(self):
+        from agents_inc.install.read_denylist import carried_deny_paths
+        self.assertEqual(carried_deny_paths({'AGENTS_INC_DENY_PATHS': '/x:/y'}), [])
+        self.assertEqual(carried_deny_paths({'AGENTS_INC_DENY_PATHS': '{"a": 1}'}), [])
+        self.assertEqual(carried_deny_paths({'AGENTS_INC_DENY_PATHS': '["/x", 3, ""]'}), ['/x'])
 
     def test_symlinked_override_denied_both_ways(self):
         with tempfile.TemporaryDirectory() as d:
