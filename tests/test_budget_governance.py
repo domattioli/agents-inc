@@ -73,7 +73,7 @@ class RunBudgetTest(unittest.TestCase):
     def test_observed_seconds_exhaust_run_budget(self):
         gateway = Gateway(self.root / "seconds", registry=self.registry, mode="enforce")
         def slow_runner(*args, **kwargs):
-            time.sleep(0.01)
+            time.sleep(0.05)  # above the ~16 ms Windows clock tick, so elapsed time is never measured as 0
             return WorkerResult("returned", "{}", "", 0)
         first = gateway.dispatch(
             envelope("seconds-1", {"max_seconds": 0.001}),

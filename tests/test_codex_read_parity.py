@@ -125,6 +125,7 @@ class ParityHomeWallTest(unittest.TestCase):
         self.assertNotIn('"/h/Library/Keychains"', profile)
 
 
+@unittest.skipIf(os.name == "nt", "Codex permission profiles use POSIX paths (/opt/homebrew, /tmp); Windows realpath adds a drive and backslashes")
 class ExactDenyAfterGrantsTest(unittest.TestCase):
     """sol 0.9.0 #1, #2: exact credential denies survive every later grant; D99 override paths are denied."""
 
