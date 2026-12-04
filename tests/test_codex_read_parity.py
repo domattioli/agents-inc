@@ -177,8 +177,9 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             store = Path(d) / 'ks' / 'keys.env'
             seen = {}
             with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': json.dumps([str(store)])}):
-                dispatch._in_worker_scope(Path(d) / 'run', 'r1', open(os.devnull, 'w'),
-                                          lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
+                with open(os.devnull, 'w') as devnull:
+                    dispatch._in_worker_scope(Path(d) / 'run', 'r1', devnull,
+                                              lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
             self.assertIn(store, seen['deny'])
             profile = permission_profile(Path(d), False, home=Path(d) / 'h', extra_deny=seen['deny'], read_parity=True)
             self.assertEqual(profile[f'"{os.path.realpath(store)}"'], 'none')
@@ -205,8 +206,9 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             self.assertIn(str(weird), json.loads(env['AGENTS_INC_DENY_PATHS']))
             seen = {}
             with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': env['AGENTS_INC_DENY_PATHS']}):
-                dispatch._in_worker_scope(Path(d) / 'run', 'r1', open(os.devnull, 'w'),
-                                          lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
+                with open(os.devnull, 'w') as devnull:
+                    dispatch._in_worker_scope(Path(d) / 'run', 'r1', devnull,
+                                              lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
             self.assertIn(weird, seen['deny'])
             self.assertNotIn(Path(d) / 'a', seen['deny'])
 
