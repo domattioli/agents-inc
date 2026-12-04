@@ -81,8 +81,8 @@ class _FakeHome(unittest.TestCase):
         self.state = self.home / ".codex-bridge" / "backend-health.json"
         self.shim = Path(self.tmp.name) / "shim"
         self.shim.mkdir()
-        (self.shim / "sitecustomize.py").write_text(SITECUSTOMIZE)
-        (self.shim / "curl").write_text(CURL)
+        (self.shim / "sitecustomize.py").write_text(SITECUSTOMIZE, encoding="utf-8")
+        (self.shim / "curl").write_text(CURL, encoding="utf-8")
         (self.shim / "curl").chmod(0o755)
         self.env = {
             "HOME": str(self.home),
@@ -100,16 +100,16 @@ class _FakeHome(unittest.TestCase):
         self.tmp.cleanup()
 
     def seed(self, data):
-        self.state.write_text(json.dumps(data, indent=2))
+        self.state.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def read(self):
-        return json.loads(self.state.read_text())
+        return json.loads(self.state.read_text(encoding="utf-8"))
 
     def run_script(self, *argv, extra=None):
         env = dict(self.env)
         env.update(extra or {})
         proc = subprocess.run(["bash", *map(str, argv)], env=env, cwd=str(self.home),
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, encoding="utf-8")
         self.assertNotIn(FAKE_KEY, proc.stdout + proc.stderr)  # SC-004
         return proc
 
@@ -119,6 +119,7 @@ class _FakeHome(unittest.TestCase):
         self.assertLess(abs(age.total_seconds()), 120)
 
 
+@unittest.skipIf(os.name == "nt", "requires bash wrappers")
 class RouteReportTest(_FakeHome):
     # FR-001, SC-001
     def test_ok_report_clears_old_error_and_sets_last_checked(self):
@@ -147,6 +148,7 @@ class RouteReportTest(_FakeHome):
         self.assertFresh(self.read()["openrouter"]["last_checked"])
 
 
+@unittest.skipIf(os.name == "nt", "requires bash wrappers")
 class RouteStatusTest(_FakeHome):
     def _rows(self):
         proc = self.run_script(ROUTE, "status")
@@ -179,6 +181,7 @@ class RouteStatusTest(_FakeHome):
         self.assertEqual(proc.stdout.strip(), "gemini-flash")
 
 
+@unittest.skipIf(os.name == "nt", "requires bash wrappers")
 class WrapperRefreshTest(_FakeHome):
     """FR-003a: a standalone wrapper call refreshes the backend entry."""
 

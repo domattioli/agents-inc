@@ -39,10 +39,10 @@ class ModelsChainTest(unittest.TestCase):
 
     def test_set_writes_chain_and_keeps_other_keys(self):
         self.settings.parent.mkdir(parents=True)
-        self.settings.write_text(json.dumps({"model_updates": "auto"}))
+        self.settings.write_text(json.dumps({"model_updates": "auto"}), encoding="utf-8")
         rc, _, _ = self._cli("chain", "supervisor=opus", "executive=fable")
         self.assertEqual(rc, 0)
-        data = json.loads(self.settings.read_text())
+        data = json.loads(self.settings.read_text(encoding="utf-8"))
         self.assertEqual(data, {"model_updates": "auto", "chain": {"supervisor": "opus", "executive": "fable"}})
         rc, out, _ = self._cli("chain")
         self.assertIn("supervisor opus setting", out)
@@ -52,16 +52,16 @@ class ModelsChainTest(unittest.TestCase):
         self._cli("chain", "supervisor=opus")
         rc, _, _ = self._cli("chain", "--clear")
         self.assertEqual(rc, 0)
-        self.assertNotIn("chain", json.loads(self.settings.read_text()))
+        self.assertNotIn("chain", json.loads(self.settings.read_text(encoding="utf-8")))
 
     def test_unknown_alias_rejected_file_untouched(self):
         self.settings.parent.mkdir(parents=True)
-        self.settings.write_text('{"a": 1}')
-        before = self.settings.read_text()
+        self.settings.write_text('{"a": 1}', encoding="utf-8")
+        before = self.settings.read_text(encoding="utf-8")
         rc, _, err = self._cli("chain", "supervisor=gpt9")
         self.assertEqual(rc, 2)
         self.assertIn("unknown chain value", err)
-        self.assertEqual(self.settings.read_text(), before)
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), before)
 
     def test_bad_key_rejected(self):
         rc, _, _ = self._cli("chain", "delegate=opus")
@@ -69,7 +69,7 @@ class ModelsChainTest(unittest.TestCase):
 
     def test_role_words_accepted(self):
         self.assertEqual(models_cmd.chain(["supervisor=CoS"], settings=self.settings), 0)
-        self.assertEqual(json.loads(self.settings.read_text())["chain"], {"supervisor": "CoS"})
+        self.assertEqual(json.loads(self.settings.read_text(encoding="utf-8"))["chain"], {"supervisor": "CoS"})
 
     def test_bump_still_routes(self):
         with mock.patch.object(models_cmd, "bump", return_value=0) as bump:

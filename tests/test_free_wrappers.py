@@ -1,4 +1,5 @@
 """Tests for wrapper script integration (spec 012, T006, T009)."""
+import unittest
 import os
 import subprocess
 from pathlib import Path
@@ -96,7 +97,7 @@ fi
 if [[ -n "$write_format" ]] && [[ "$write_format" == *"http_code"* ]]; then
     echo "$status"
 fi
-""")
+""", encoding="utf-8")
     curl_shim.chmod(0o755)
 
     # Set up environment
@@ -121,9 +122,9 @@ fi
     codex_dir.mkdir(exist_ok=True)
 
     # Create key files for each provider (scripts look for files, not env vars)
-    (codex_dir / "openrouter-key").write_text("sk-" + "x" * 30)
-    (codex_dir / "gemini-key").write_text("ai-" + "x" * 30)
-    (codex_dir / "mistral-key").write_text("mi-" + "x" * 30)
+    (codex_dir / "openrouter-key").write_text("sk-" + "x" * 30, encoding="utf-8")
+    (codex_dir / "gemini-key").write_text("ai-" + "x" * 30, encoding="utf-8")
+    (codex_dir / "mistral-key").write_text("mi-" + "x" * 30, encoding="utf-8")
 
     return tmp_path, shimdir
 
@@ -139,6 +140,7 @@ def repo_root():
 class TestWrapperPickDefaultIntegration:
     """Test wrapper scripts use pick_default when MODEL not set."""
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_no_model_uses_pick_default(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh with no MODEL env asks pick_default for a model and sends it."""
         import json
@@ -165,7 +167,7 @@ class TestWrapperPickDefaultIntegration:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         assert result.returncode != 3, f"oask.sh refused: {result.stderr}"
@@ -173,9 +175,10 @@ class TestWrapperPickDefaultIntegration:
         # curl shim recorded the outgoing request payload -> assert model matches
         payload_file = tmp_path / ".codex-bridge" / "last_curl_payload.json"
         assert payload_file.exists(), "curl shim did not record a request payload"
-        payload = json.loads(payload_file.read_text())
+        payload = json.loads(payload_file.read_text(encoding="utf-8"))
         assert payload["model"] == expected_model
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_paid_model_refused_exit_3(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh with paid MODEL exits 3 and stderr contains REFUSED."""
         tmp_path, shimdir = wrapper_env
@@ -190,7 +193,7 @@ class TestWrapperPickDefaultIntegration:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Must exit 3
@@ -209,6 +212,7 @@ class TestWrapperPickDefaultIntegration:
 class TestWrapperHealthReporting:
     """Test wrapper scripts report health status via free_health report on exit."""
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_429_with_retry_delay_reports_cooldown(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh receives 429 with 'retry in 53.02s' -> exit trap reports rate_limited with cooldown."""
         from agents_inc import free_health
@@ -217,7 +221,7 @@ class TestWrapperHealthReporting:
 
         # Create 429 response body
         body_file = tmp_path / "body_429.json"
-        body_file.write_text('{"error":{"message":"Rate limit exceeded. Please retry in 53.02s"}}')
+        body_file.write_text('{"error":{"message":"Rate limit exceeded. Please retry in 53.02s"}}', encoding="utf-8")
 
         monkeypatch.setenv("SHIM_STATUS", "429")
         monkeypatch.setenv("SHIM_BODY_FILE", str(body_file))
@@ -230,7 +234,7 @@ class TestWrapperHealthReporting:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should error
@@ -242,6 +246,7 @@ class TestWrapperHealthReporting:
         assert health["openrouter"]["status"] == "degraded"
         assert health["openrouter"]["cooldown_until"] is not None
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_gask_429_records_gemini_backend_key(self, wrapper_env, repo_root, monkeypatch):
         """gask.sh receives 429 -> exit trap records under gemini backend key with failure_streak."""
         from agents_inc import free_health
@@ -250,7 +255,7 @@ class TestWrapperHealthReporting:
 
         # Create 429 response
         body_file = tmp_path / "body_429.json"
-        body_file.write_text('{"error":{"message":"Rate limit exceeded"}}')
+        body_file.write_text('{"error":{"message":"Rate limit exceeded"}}', encoding="utf-8")
 
         monkeypatch.setenv("SHIM_STATUS", "429")
         monkeypatch.setenv("SHIM_BODY_FILE", str(body_file))
@@ -262,7 +267,7 @@ class TestWrapperHealthReporting:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should error
@@ -274,6 +279,7 @@ class TestWrapperHealthReporting:
         assert expected_key in health
         assert health[expected_key]["failure_streak"] == 1
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_mask_429_records_mistral_backend_key(self, wrapper_env, repo_root, monkeypatch):
         """mask.sh with https_proxy loopback -> fails, exit trap reports error under mistral."""
         from agents_inc import free_health
@@ -291,7 +297,7 @@ class TestWrapperHealthReporting:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should fail due to proxy
@@ -302,6 +308,7 @@ class TestWrapperHealthReporting:
         assert "mistral" in health
         assert health["mistral"]["last_error"]
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_200_success_resets_streak(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh receives 200 success -> exit trap reports ok, streak resets to 0."""
         from agents_inc import free_health
@@ -323,7 +330,7 @@ class TestWrapperHealthReporting:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         assert result.returncode == 0, f"oask failed: {result.stderr}"
@@ -339,6 +346,7 @@ class TestWrapperHealthReporting:
 class TestWrapperExecution:
     """Test wrapper script execution with real subprocess calls."""
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_oask_with_shim_executes_and_logs(self, wrapper_env, repo_root, monkeypatch):
         """oask.sh executes via subprocess, curl shim is called, logs recorded."""
         tmp_path, shimdir = wrapper_env
@@ -352,7 +360,7 @@ class TestWrapperExecution:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should succeed
@@ -362,6 +370,7 @@ class TestWrapperExecution:
         curl_log = tmp_path / ".codex-bridge" / "curl_calls.log"
         assert curl_log.exists(), "curl shim was not called"
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_gask_with_shim_executes(self, wrapper_env, repo_root, monkeypatch):
         """gask.sh executes via subprocess with curl shim."""
         import json
@@ -389,7 +398,7 @@ class TestWrapperExecution:
             }
         }
         body_file = tmp_path / "gemini_response.json"
-        body_file.write_text(json.dumps(gemini_response))
+        body_file.write_text(json.dumps(gemini_response), encoding="utf-8")
         monkeypatch.setenv("SHIM_BODY_FILE", str(body_file))
 
         gask_script = repo_root / "skills" / "codex-bridge" / "scripts" / "gask.sh"
@@ -399,12 +408,13 @@ class TestWrapperExecution:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should succeed
         assert result.returncode == 0, f"gask failed: {result.stderr}"
 
+    @unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
     def test_mask_with_proxy_fails_gracefully(self, wrapper_env, repo_root, monkeypatch):
         """mask.sh with https_proxy fails gracefully (no external network)."""
         tmp_path, shimdir = wrapper_env
@@ -419,7 +429,7 @@ class TestWrapperExecution:
             cwd=str(repo_root),
             timeout=30,
             capture_output=True,
-            text=True
+            text=True, encoding="utf-8"
         )
 
         # Should fail due to connection failure (proxy)

@@ -141,7 +141,7 @@ class Session:
             job["process"].terminate()
             return {"job_id": job_id, "status": "cancelling"}
         proc = subprocess.run([sys.executable, "-m", "agents_inc.install.cli", "dispatch", "--cancel", str(run_dir)],
-                              cwd=str(self.cwd), capture_output=True, text=True, timeout=10, check=False)
+                              cwd=str(self.cwd), capture_output=True, text=True, timeout=10, check=False, encoding="utf-8")
         state = "cancel_requested" if proc.returncode == 0 and "cancelled group" in proc.stdout else "not_cancelled"
         return {"job_id": job_id, "status": state, "exit_code": proc.returncode, "detail": proc.stdout[-2000:]}
 

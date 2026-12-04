@@ -77,13 +77,13 @@ class McpBrokerTest(unittest.TestCase):
         spec = {"schema_version": 1, "run_id": "lead-1", "model": "terra", "effort": "high", "cwd": str(self.repo),
                 "chain": ["CoS", "terra"], "worker_models": ["haiku"], "permission_mode": "default",
                 "fan_out": {"width": 1, "total": total, "depth": 1}, "workers_spawned": spawned}
-        (self.run_dir / "run.json").write_text(json.dumps(spec))
+        (self.run_dir / "run.json").write_text(json.dumps(spec), encoding="utf-8")
         client = PipeClient(self.run_dir, **kw)
         self.addCleanup(client.close)
         return client
 
     def _slots(self, **over):
-        slots = json.loads(EXAMPLE.read_text())
+        slots = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         slots.update(over)
         return slots
 
@@ -96,7 +96,7 @@ class McpBrokerTest(unittest.TestCase):
         self.assertEqual(names, ["dispatch", "status", "wait", "resume", "answer"])
 
     def test_initialize_and_tools_list_need_no_run_json(self):
-        (self.run_dir / "run.json").write_text("{broken")
+        (self.run_dir / "run.json").write_text("{broken", encoding="utf-8")
         c = PipeClient(self.run_dir)
         self.addCleanup(c.close)
         self.assertIn("result", c.call("initialize", {}))
@@ -176,9 +176,9 @@ class McpBrokerTest(unittest.TestCase):
     def test_wait_refuses_unknown_id_and_ignores_foreign_report_path(self):
         c = self._client(total=2)
         foreign = self.root / "foreign.txt"
-        foreign.write_text("FOREIGN SECRET")
+        foreign.write_text("FOREIGN SECRET", encoding="utf-8")
         (self.run_dir / "other1.result.json").write_text(json.dumps(
-            {"status": "green", "report_path": str(foreign)}))
+            {"status": "green", "report_path": str(foreign)}), encoding="utf-8")
         data, is_error = c.tool("wait", {"request_id": "other1", "timeout": 0})
         self.assertTrue(is_error)
         self.assertEqual(data["reason"], "unknown-request")
@@ -188,9 +188,9 @@ class McpBrokerTest(unittest.TestCase):
             made, _ = c.tool("dispatch", {"model": "haiku", "effort": "low", "slots": self._slots()})
         rid = made["request_id"]
         result_path = self.run_dir / f"{rid}.result.json"
-        stored = json.loads(result_path.read_text())
+        stored = json.loads(result_path.read_text(encoding="utf-8"))
         stored["report_path"] = str(foreign)  # tamper after issue
-        result_path.write_text(json.dumps(stored))
+        result_path.write_text(json.dumps(stored), encoding="utf-8")
         got, _ = c.tool("wait", {"request_id": rid, "timeout": 1})
         self.assertEqual(got["report"], "OWN REPORT\n")
         self.assertEqual(got["report_path"], str(self.run_dir / f"{rid}.report.md"))
@@ -243,7 +243,7 @@ class McpBrokerTest(unittest.TestCase):
         self.assertEqual(status["request_counts"]["refused"], 1)
         self.assertEqual(status["remaining_total"], 3)
         self.assertEqual(status["fan_out"], {"width": 1, "total": 3, "depth": 1})
-        spec = json.loads((self.run_dir / "run.json").read_text())
+        spec = json.loads((self.run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(spec["broker"]["transport"], "mcp")
         self.assertEqual(spec["request_counts"]["refused"], 1)
 
@@ -263,17 +263,18 @@ class McpBrokerTest(unittest.TestCase):
         c.call("tools/list")
         c.tool("status")
         c.tool("dispatch", {"model": "nope", "effort": "low", "slots": self._slots()})
-        lines = (self.run_dir / "mcp.log").read_text().splitlines()
+        lines = (self.run_dir / "mcp.log").read_text(encoding="utf-8").splitlines()
         self.assertTrue(any("env-keys:" in ln for ln in lines))
         self.assertEqual(sum(1 for ln in lines if "tool=" in ln), 2)
         self.assertNotIn("=", "".join(ln.split(" ", 1)[1].replace("tool=", "") for ln in lines))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_log_never_follows_a_link(self):
         victim = self.root / "victim.txt"
-        victim.write_text("keep")
+        victim.write_text("keep", encoding="utf-8")
         os.symlink(victim, self.run_dir / "mcp.log")
         mcp_broker.log_line(self.run_dir, "tool=x ok")
-        self.assertEqual(victim.read_text(), "keep")
+        self.assertEqual(victim.read_text(encoding="utf-8"), "keep")
 
     def test_shared_validation_path(self):
         spec = dispatch._load_run_manifest(self._write_manifest())
@@ -293,7 +294,7 @@ class McpBrokerTest(unittest.TestCase):
     def test_subprocess_stdio_roundtrip(self):
         self._write_manifest()
         proc = subprocess.Popen([sys.executable, str(REPO / "agents_inc/install/mcp_broker.py"), "--run-dir", str(self.run_dir)],
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
         try:
             out, err = proc.communicate(
                 '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\nGARBAGE\n'
@@ -309,7 +310,7 @@ class McpBrokerTest(unittest.TestCase):
 
     def test_bad_run_dir_exits_usage(self):
         res = subprocess.run([sys.executable, str(REPO / "agents_inc/install/mcp_broker.py"), "--run-dir",
-                              str(self.root / "missing")], capture_output=True, text=True)
+                              str(self.root / "missing")], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, dispatch.BROKER_USAGE)
 
 
@@ -321,12 +322,13 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.root = Path(self.tmp.name).resolve()
         self.fake_home = self.root / "home"
         (self.fake_home / ".codex").mkdir(parents=True)
-        (self.fake_home / ".codex" / "auth.json").write_text("SECRET-NOT-READ")
+        (self.fake_home / ".codex" / "auth.json").write_text("SECRET-NOT-READ", encoding="utf-8")
         patch = mock.patch.object(Path, "home", return_value=self.fake_home)
         patch.start()
         self.addCleanup(patch.stop)
         self.addCleanup(self.tmp.cleanup)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_helper_creates_symlinks_and_config(self):
         home = runtime.lead_codex_home("gpt-5.6-terra")
         self.addCleanup(shutil.rmtree, home, True)
@@ -335,7 +337,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertEqual(os.readlink(home / "auth.json"), str(self.fake_home / ".codex" / "auth.json"))
         self.assertEqual(os.readlink(home / "sessions"), str(self.fake_home / ".codex" / "sessions"))
         self.assertTrue((self.fake_home / ".codex" / "sessions").is_dir())
-        self.assertEqual((home / "config.toml").read_text(), 'model = "gpt-5.6-terra"\n')
+        self.assertEqual((home / "config.toml").read_text(encoding="utf-8"), 'model = "gpt-5.6-terra"\n')
         self.assertEqual(os.stat(home).st_mode & 0o777, 0o700)
         self.assertTrue((home / "auth.json").is_symlink())
 
@@ -344,6 +346,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         with self.assertRaisesRegex(FileNotFoundError, "WB_CODEX_AUTH_MISSING"):
             runtime.lead_codex_home("gpt-5.6-terra")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_run_codex_env_deny_and_cleanup(self):
         done = SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
         eff = {"gpt-5.6-terra": ["medium"]}
@@ -379,7 +382,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         deny = f'"{os.path.realpath(seen["home"])}"="none"'
         self.assertIn(deny, " ".join(seen["argv"]))
         self.assertFalse(seen["home"].exists())  # removed on exit
-        self.assertEqual((self.fake_home / ".codex" / "auth.json").read_text(), "SECRET-NOT-READ")
+        self.assertEqual((self.fake_home / ".codex" / "auth.json").read_text(encoding="utf-8"), "SECRET-NOT-READ")
         self.assertTrue((self.fake_home / ".codex" / "sessions").is_dir())
 
 
@@ -402,6 +405,7 @@ class LeadCodexHomeTest(unittest.TestCase):
             seen["err"] = err.getvalue()
         return seen
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_lead_dir_denied_even_under_cwd(self):
         cwd = self.root / "repo"
         run_dir = cwd / "lead-run"
@@ -409,6 +413,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         seen = self._run(run_dir, cwd)
         self.assertIn(f'"{os.path.realpath(run_dir)}"="none"', " ".join(seen["argv"]))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_lead_env_is_minimal_when_env_is_none(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -420,6 +425,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertLessEqual(set(seen["env"]), {"PATH", "HOME", "USER", "TERM", "LANG", "TMPDIR", "CODEX_HOME",
                                                       "AGENTS_INC_WORKER"})
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_cleanup_failure_is_reported_and_fails_the_run(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -429,6 +435,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertIn("agents-inc run: isolated CODEX_HOME not removed", seen["err"])
         shutil.rmtree(Path(seen["env"]["CODEX_HOME"]), ignore_errors=True)
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_cleanup_ok_keeps_exit_zero(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -452,6 +459,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertEqual(len(homes), 1)
         self.assertFalse(homes[0].exists())
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_lead_home_reaches_mcp_server_through_env_table(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -468,6 +476,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             runtime.lead_args("terra", self.root, None, Path('/bad"home'))
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_broker_codex_worker_gets_isolated_home_and_deny(self):
         run_dir = self.root / "worker-run"
         run_dir.mkdir()
@@ -496,6 +505,7 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertNotIn('"transport"', err.getvalue())
         self.assertFalse(Path(seen["env"]["CODEX_HOME"]).exists())
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_auth_replaced_by_regular_file_keeps_home_and_fails(self):
         run_dir = self.root / "lead-run"
         run_dir.mkdir()
@@ -505,7 +515,7 @@ class LeadCodexHomeTest(unittest.TestCase):
             home = Path(kw["env"]["CODEX_HOME"])
             homes.append(home)
             (home / "auth.json").unlink()
-            (home / "auth.json").write_text("rewritten by codex")  # atomic-rename style replacement
+            (home / "auth.json").write_text("rewritten by codex", encoding="utf-8")  # atomic-rename style replacement
             return SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
         with mock.patch.object(runtime.subprocess, "run", side_effect=fake_run):
             seen = self._run(run_dir, self.root)
@@ -513,8 +523,9 @@ class LeadCodexHomeTest(unittest.TestCase):
         self.assertEqual(seen["rc"], 1)
         self.assertIn("agents-inc run: isolated CODEX_HOME kept: auth.json is no longer a symlink", seen["err"])
         self.assertTrue(homes[0].exists())
-        self.assertEqual((self.fake_home / ".codex" / "auth.json").read_text(), "SECRET-NOT-READ")
+        self.assertEqual((self.fake_home / ".codex" / "auth.json").read_text(encoding="utf-8"), "SECRET-NOT-READ")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles or symlink safety require POSIX")
     def test_permission_profile_extra_deny(self):
         grants = runtime.permission_profile(Path("/w"), False, home=self.fake_home, extra_deny=(self.root / "h",))
         self.assertEqual(grants[f'"{os.path.realpath(self.root / "h")}"'], "none")
@@ -583,7 +594,7 @@ class BrokerProtocolHygieneTest(unittest.TestCase):
                 self.assertIsInstance(data[key], self.JSON_TYPES[prop["type"]], (name, key))
 
     def test_structured_content_only_when_it_conforms(self):
-        (self.run_dir / "run.json").write_text("{broken")  # status then fails: its error body lacks the five keys
+        (self.run_dir / "run.json").write_text("{broken", encoding="utf-8")  # status then fails: its error body lacks the five keys
         c = PipeClient(self.run_dir)
         self.addCleanup(c.close)
         self._init(c, "2025-06-18")
@@ -619,14 +630,14 @@ class BrokerProtocolHygieneTest(unittest.TestCase):
         self.assertEqual(data["reason"], "unknown-question")  # known id; it simply asked nothing
         data, _, _ = broker.tool_resume({"request_id": rids[0], "message": "go on"})
         self.assertEqual(data["reason"], "not-resumable")  # known id; a refused turn cannot resume
-        spec = json.loads((self.run_dir / "run.json").read_text())
+        spec = json.loads((self.run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(spec["workers_spawned"], 0)
 
     def test_unrecorded_id_still_refused(self):
         self._client().close()
         planted = ["plant1", "plant2", "plant3", "plant4", "plant5"]
         for rid in planted:
-            (self.run_dir / f"{rid}.result.json").write_text(json.dumps({"status": "green"}))
+            (self.run_dir / f"{rid}.result.json").write_text(json.dumps({"status": "green"}), encoding="utf-8")
         broker = mcp_broker.Broker(self.run_dir)
         for rid in planted:
             data, _, _ = broker.tool_wait({"request_id": rid, "timeout": 0})
@@ -635,14 +646,14 @@ class BrokerProtocolHygieneTest(unittest.TestCase):
         issued = self.run_dir / "issued"
         issued.mkdir(exist_ok=True)
         target = self.root / "elsewhere"
-        target.write_text("")
+        target.write_text("", encoding="utf-8")
         os.symlink(target, issued / "plant1")
         self.assertEqual(mcp_broker.Broker(self.run_dir).tool_wait(
             {"request_id": "plant1", "timeout": 0})[0]["reason"], "unknown-request")
         shutil.rmtree(issued)
         other = self.root / "other-issued"
         other.mkdir()
-        (other / "plant2").write_text("")
+        (other / "plant2").write_text("", encoding="utf-8")
         os.symlink(other, issued)
         self.assertEqual(mcp_broker.Broker(self.run_dir).tool_wait(
             {"request_id": "plant2", "timeout": 0})[0]["reason"], "unknown-request")

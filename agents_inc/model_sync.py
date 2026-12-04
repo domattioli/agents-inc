@@ -314,7 +314,7 @@ def _regen_tables():
     script = os.path.join(_REPO_ROOT, "skills", "workerbee", "scripts", "gen_tier_tables.py")
     proc = subprocess.run(
         [sys.executable, script, "--write"],
-        cwd=_REPO_ROOT, capture_output=True, text=True,
+        cwd=_REPO_ROOT, capture_output=True, text=True, encoding="utf-8",
     )
     if proc.returncode != 0:
         detail = "\n".join(part for part in (proc.stdout.strip(), proc.stderr.strip()) if part)

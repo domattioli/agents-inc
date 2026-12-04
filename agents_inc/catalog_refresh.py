@@ -18,7 +18,7 @@ def _overlay_path():
 
 def _load_overlay(path):
     try:
-        with open(path, "r") as f:
+        with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {}
@@ -29,7 +29,7 @@ def _atomic_write_json(path, data, indent):
     os.makedirs(directory, exist_ok=True)
     fd, tmp_path = _mkstemp(directory)
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=indent)
             f.write("\n")
         os.replace(tmp_path, path)
@@ -49,7 +49,7 @@ def _mkstemp(directory):
 def _fetch_models(from_file=None):
     """Return the raw fetch payload's `data` list, or raise on failure."""
     if from_file is not None:
-        with open(from_file, "r") as f:
+        with open(from_file, "r", encoding="utf-8") as f:
             payload = json.load(f)
     else:
         req = urllib.request.Request(OPENROUTER_MODELS_URL, method="GET")
@@ -89,7 +89,7 @@ def refresh(apply=False, from_file=None, models_path=None):
     fetched_ids = {entry.get("id") for entry in fetch_data if entry.get("id")}
     free_entries_by_id = {entry.get("id"): entry for entry in fetch_data if _is_free(entry)}
 
-    with open(models_path, "r") as f:
+    with open(models_path, "r", encoding="utf-8") as f:
         text = f.read()
     catalog = json.loads(text)
     models = catalog.setdefault("models", {})

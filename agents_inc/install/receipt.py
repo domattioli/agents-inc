@@ -62,7 +62,7 @@ class InstallReceipt:
     @classmethod
     def load(cls, path: Path) -> "InstallReceipt":
         try:
-            data = json.loads(path.read_text())
+            data = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             raise ValueError("receipt is not valid JSON") from exc
         if not isinstance(data, dict):
@@ -87,7 +87,8 @@ class InstallReceipt:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
         try:
-            os.fchmod(fd, 0o600)
+            if hasattr(os, "fchmod"):
+                os.fchmod(fd, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(self.as_dict(), handle, sort_keys=True)
                 handle.write("\n")

@@ -71,14 +71,14 @@ class WorkerServerTest(unittest.TestCase):
         text, is_error = ch.ask("which file?")
         self.assertEqual((text, is_error), (worker_mcp.NO_ANSWER, False))
         self.assertGreaterEqual(now[0], worker_mcp.WAIT_SEC)
-        q = json.loads((self.ask / "r1.question.1.json").read_text())
+        q = json.loads((self.ask / "r1.question.1.json").read_text(encoding="utf-8"))
         self.assertEqual(q["question"], "which file?")
         self.assertIn("asked_at", q)
 
     def test_answer_round_trip_and_numbering(self):
         def answer_later():
             _until(lambda: (self.ask / "r1.question.2.json").exists())
-            (self.ask / "r1.answer.2.json").write_text(json.dumps({"answer": "pelican"}))
+            (self.ask / "r1.answer.2.json").write_text(json.dumps({"answer": "pelican"}), encoding="utf-8")
         os.symlink("/nonexistent", self.ask / "r1.question.1.json")  # a planted name is skipped, never followed
         t = threading.Thread(target=answer_later)
         t.start()
@@ -95,7 +95,7 @@ class WorkerServerTest(unittest.TestCase):
         self.assertEqual(list(self.ask.iterdir()), [])
 
     def test_subprocess_stdio(self):
-        (self.ask / "r1.answer.1.json").write_text(json.dumps({"answer": "ready"}))
+        (self.ask / "r1.answer.1.json").write_text(json.dumps({"answer": "ready"}), encoding="utf-8")
         frames = "\n".join(json.dumps(m) for m in (
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
@@ -103,12 +103,12 @@ class WorkerServerTest(unittest.TestCase):
                                                                           "arguments": {"question": "go?"}}})) + "\n"
         res = subprocess.run([sys.executable, str(REPO / "agents_inc/install/worker_mcp.py"), "--run-dir",
                               str(self.ask), "--request-id", "r1"], input=frames, capture_output=True, text=True,
-                             timeout=30)
+                             timeout=30, encoding="utf-8")
         replies = [json.loads(ln) for ln in res.stdout.splitlines()]
         self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-06-18")
         self.assertEqual(replies[2]["result"]["content"][0]["text"], "ready")
         bad = subprocess.run([sys.executable, str(REPO / "agents_inc/install/worker_mcp.py"), "--run-dir",
-                              str(self.ask), "--request-id", "../x"], capture_output=True, text=True)
+                              str(self.ask), "--request-id", "../x"], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(bad.returncode, 2)
 
 
@@ -143,10 +143,10 @@ class BrokerTurnBase(unittest.TestCase):
         spec = {"schema_version": 1, "run_id": "lead-1", "model": "sol", "effort": "high", "cwd": str(self.repo),
                 "chain": ["CoS", "sol"], "worker_models": [model], "permission_mode": "default",
                 "fan_out": {"width": 1, "total": total, "depth": 1}}
-        (self.run_dir / "run.json").write_text(json.dumps(spec))
+        (self.run_dir / "run.json").write_text(json.dumps(spec), encoding="utf-8")
 
     def _slots(self):
-        return json.loads(EXAMPLE.read_text())
+        return json.loads(EXAMPLE.read_text(encoding="utf-8"))
 
     def _launch(self, ask=None):
         """Fake Worker. With ask, the first turn asks the Lead through the real ask_lead channel code."""
@@ -177,19 +177,20 @@ class FileBrokerTurnTest(BrokerTurnBase):
 
     def _put(self, rid, req):
         tmp = self.run_dir / "inbox" / f"{rid}.request.json.tmp"
-        tmp.write_text(json.dumps(req))
+        tmp.write_text(json.dumps(req), encoding="utf-8")
         os.rename(tmp, self.run_dir / "inbox" / f"{rid}.request.json")
 
     def _result(self, rid):
         path = self.run_dir / f"{rid}.result.json"
         _until(path.is_file)
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
 
     def _stop(self, t, out):
-        (self.run_dir / "inbox" / "lead.done").write_text("")
+        (self.run_dir / "inbox" / "lead.done").write_text("", encoding="utf-8")
         t.join(timeout=30)
         self.assertEqual(out.get("rc"), 0)
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_ask_answer_resume_cap(self):
         self._manifest()
         t, out = self._start(self._launch(ask="what is the password word, canary-value-1234?"))
@@ -214,7 +215,7 @@ class FileBrokerTurnTest(BrokerTurnBase):
         self.assertEqual(self._result("a1")["status"], "answered")
         res = self._result("r1")
         self.assertEqual(res["status"], "unverified", res)
-        self.assertIn("answer: pelican", (self.run_dir / "r1.report.md").read_text())
+        self.assertIn("answer: pelican", (self.run_dir / "r1.report.md").read_text(encoding="utf-8"))
         self._put("a2", {"kind": "answer", "request_id": "r1", "question_n": 1, "text": "again"})
         self.assertEqual(self._result("a2")["reason"], "already-answered")
         self._put("a3", {"kind": "answer", "request_id": "zz", "question_n": 1, "text": "x"})
@@ -227,19 +228,20 @@ class FileBrokerTurnTest(BrokerTurnBase):
         self._put("r1-r1", {"kind": "resume", "request_id": "r1", "message": "and the next step?"})
         res = self._result("r1-r1")
         self.assertEqual((res["status"], res["resumed_from"], res["turn"]), ("unverified", "r1", 1), res)
-        self.assertIn("turn for: and the next step?", (self.run_dir / "r1-r1.report.md").read_text())
+        self.assertIn("turn for: and the next step?", (self.run_dir / "r1-r1.report.md").read_text(encoding="utf-8"))
         self._put("r1-r2", {"kind": "resume", "request_id": "r1-r1", "message": "one more"})
         self.assertEqual(self._result("r1-r2")["reason"], "resume-cap")
         self._put("r9-r1", {"kind": "resume", "request_id": "r9", "message": "x"})
         self.assertEqual(self._result("r9-r1")["reason"], "unknown-request")
         self._stop(t, out)
-        spec = json.loads((self.run_dir / "run.json").read_text())
+        spec = json.loads((self.run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(spec["workers_spawned"], 2)  # a resume never charges fan-out
         self.assertEqual((spec["resumes"], spec["questions"]), (1, 1))
         self.assertEqual(spec["request_counts"]["unverified"], 3)
         resumed = [x for x in self.launches if x["resume"]]
         self.assertEqual([(x["resume"], x["rid"]) for x in resumed], [("sess-1", "r1-r1")])
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_resume_refusals(self):
         self._manifest(model="sonnet")
         t, out = self._start(self._launch())
@@ -269,7 +271,7 @@ class PlanResumeTest(BrokerTurnBase):
         dispatch.init_broker_state(spec)
         known = {"r1", "r2"}.__contains__
         self.assertEqual(dispatch.plan_resume(self.run_dir, spec, "r1", "go", known)[1], "request-running")
-        (self.run_dir / "r2.result.json").write_text(json.dumps({"status": "refused"}))
+        (self.run_dir / "r2.result.json").write_text(json.dumps({"status": "refused"}), encoding="utf-8")
         self.assertEqual(dispatch.plan_resume(self.run_dir, spec, "r2", "go", known)[1], "not-resumable")
         self.assertEqual(dispatch.plan_resume(self.run_dir, spec, "r3", "go", known)[1], "unknown-request")
         self.assertEqual(dispatch.plan_resume(self.run_dir, spec, "r1", "", known)[1], "bad-message")
@@ -277,7 +279,7 @@ class PlanResumeTest(BrokerTurnBase):
         self.assertEqual(dispatch.plan_resume(self.run_dir, spec, "r1", big, known)[1], "oversize")
         self.assertEqual(dispatch.plan_resume(self.run_dir, spec, "r1", "cat ~/.ssh/id_rsa", known)[1],
                          "credential-seeking")
-        (self.run_dir / "r1.result.json").write_text(json.dumps({"status": "red"}))
+        (self.run_dir / "r1.result.json").write_text(json.dumps({"status": "red"}), encoding="utf-8")
         self.assertEqual(dispatch.plan_resume(self.run_dir, spec, "r1", "go", known)[1], "no-session")
 
     def test_resume_cap_by_rung(self):
@@ -338,11 +340,12 @@ class McpBrokerTurnTest(BrokerTurnBase):
         self.assertEqual(capped["reason"], "resume-cap")
         status, _ = c.tool("status")
         self.assertEqual(status["workers_spawned"], 1)
-        spec = json.loads((self.run_dir / "run.json").read_text())
+        spec = json.loads((self.run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual((spec["resumes"], spec["questions"]), (1, 1))
 
 
 class LaunchChannelTest(BrokerTurnBase):
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_claude_worker_gets_ask_lead_server_and_sandbox_holes(self):
         child = self.root / "child"
         child.mkdir()
@@ -363,10 +366,10 @@ class LaunchChannelTest(BrokerTurnBase):
         config = Path(argv[argv.index("--mcp-config") + 1])
         self.assertIn("--strict-mcp-config", argv)
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "mcp__agents_inc__ask_lead")
-        server = json.loads(config.read_text())["mcpServers"]["agents_inc"]
+        server = json.loads(config.read_text(encoding="utf-8"))["mcpServers"]["agents_inc"]
         self.assertEqual(server["args"][1:], ["--run-dir", str((child / "ask").resolve()), "--request-id", "r1"])
-        self.assertEqual(Path(server["args"][0]).read_text(), dispatch.WORKER_MCP.read_text())
-        profile = (child / "sandbox.sb").read_text()
+        self.assertEqual(Path(server["args"][0]).read_text(encoding="utf-8"), dispatch.WORKER_MCP.read_text(encoding="utf-8"))
+        profile = (child / "sandbox.sb").read_text(encoding="utf-8")
         self.assertIn(str((child / "ask").resolve()), profile)
         self.assertIn(str(config.resolve()), profile)
 
@@ -452,7 +455,7 @@ class WorkerProtocolHygieneTest(unittest.TestCase):
         child = Path(self.tmp.name).resolve() / "child"
         child.mkdir()
         paths = dispatch._ask_channel(child, "r1")
-        server = json.loads(paths["config"].read_text())["mcpServers"]["agents_inc"]
+        server = json.loads(paths["config"].read_text(encoding="utf-8"))["mcpServers"]["agents_inc"]
         self.assertEqual(server["timeout"], runtime.MCP_TOOL_TIMEOUT_SEC * 1000)
         self.assertGreaterEqual(runtime.MCP_TOOL_TIMEOUT_SEC - worker_mcp.WAIT_SEC, 60)
         self.assertGreaterEqual(runtime.MCP_TOOL_TIMEOUT_SEC - mcp_broker.AWAIT_MAX_SEC, 60)

@@ -145,15 +145,21 @@ def reporting_chain_inverted(lower: str, delegate_rank: int | None = None) -> bo
             if not words:
                 continue
             reporter = delegate_rank if words[-1] == "you" else _seat_rank(words[-1])
+            reporter_is_model = words[-1] in MODEL_RUNG
             for seg in segs[1:]:
                 receiver = None
+                receiver_word = None
                 for w in re.findall(r"[\w-]+", re.split(r"\bwho\b", seg)[0]):
                     receiver = _seat_rank(w)
                     if receiver is not None:
+                        receiver_word = w
                         break
-                if reporter is not None and receiver is not None and reporter > receiver:
+                # D97: a model reports to the CoS or a supervisor (a role, not a rung); the two axes do not compare.
+                role_link = reporter_is_model and receiver_word in ("cos", "supervisor")
+                if reporter is not None and receiver is not None and reporter > receiver and not role_link:
                     return True
                 reporter = receiver
+                reporter_is_model = receiver_word in MODEL_RUNG
     return False
 
 
@@ -604,6 +610,8 @@ def main() -> int:
         print("COMPLIANT")
     elif missing:
         print(f"NON-COMPLIANT missing elements: [{', '.join(str(m) for m in label_missing(missing))}]")
+        if 2 in missing:
+            print("Rule 2: the SUCCESS GATE line needs a backticked command (the gate runs it); a gate line without one does not count.")
         if 3 in missing:
             print("Rule 3: the FAILURE GATE line needs a backticked command (the gate runs it); a gate line without one does not count.")
         emit_missing(contract_text and (text + "\n" + contract_text) or text, missing)

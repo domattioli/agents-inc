@@ -23,6 +23,7 @@ def _rmtree(path):
     shutil.rmtree(path, onerror=onerror)
 
 
+@unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
 class TestInstallReceiptRegressions(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp()).resolve()
@@ -37,18 +38,18 @@ class TestInstallReceiptRegressions(unittest.TestCase):
     def _cli(self, *argv):
         env = dict(os.environ, HOME=str(self.home), PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
         return subprocess.run([sys.executable, "-m", "agents_inc.install.cli", *argv],
-                              cwd=self.home, env=env, capture_output=True, text=True)
+                              cwd=self.home, env=env, capture_output=True, text=True, encoding="utf-8")
 
     def _install(self, command="install"):
         return self._cli(command, "--source", str(self.src), "--without-codex", "--no-host-wiring")
 
     def _touch_source(self, tag):
-        with open(self.src / "agents_inc" / "__init__.py", "a") as fh:
+        with open(self.src / "agents_inc" / "__init__.py", "a", encoding="utf-8") as fh:
             fh.write(f"# {tag}\n")
 
     def test_failed_repair_keeps_receipt(self):
         self.assertEqual(self._install().returncode, 0)
-        before = json.loads(self.receipt.read_text())
+        before = json.loads(self.receipt.read_text(encoding="utf-8"))
         marker = self.home / ".local/state/agents-inc/source-checkout"
         marker.unlink()
         marker.mkdir()  # makes the source-checkout write fail inside repair
@@ -56,17 +57,17 @@ class TestInstallReceiptRegressions(unittest.TestCase):
         r = self._install("repair")
         self.assertNotEqual(r.returncode, 0)
         self.assertTrue(self.receipt.is_file(), r.stderr)
-        self.assertEqual(json.loads(self.receipt.read_text())["release_hash"], before["release_hash"])
+        self.assertEqual(json.loads(self.receipt.read_text(encoding="utf-8"))["release_hash"], before["release_hash"])
 
     def test_rollback_updates_release_hash(self):
         self.assertEqual(self._install().returncode, 0)
-        first = json.loads(self.receipt.read_text())["release_hash"]
+        first = json.loads(self.receipt.read_text(encoding="utf-8"))["release_hash"]
         self._touch_source("change")
         self.assertEqual(self._install("repair").returncode, 0)
-        self.assertNotEqual(json.loads(self.receipt.read_text())["release_hash"], first)
+        self.assertNotEqual(json.loads(self.receipt.read_text(encoding="utf-8"))["release_hash"], first)
         r = self._cli("rollback")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(json.loads(self.receipt.read_text())["release_hash"], first)
+        self.assertEqual(json.loads(self.receipt.read_text(encoding="utf-8"))["release_hash"], first)
         doctor = self._cli("doctor")
         self.assertNotIn("WB_RELEASE_UNTRUSTED", doctor.stdout)
 
@@ -85,17 +86,17 @@ class TestInstallReceiptRegressions(unittest.TestCase):
         self.assertIn("WB_NOT_INSTALLED", doctor.stdout + doctor.stderr)
         self.assertNotIn("WB_RELEASE_UNTRUSTED", doctor.stdout + doctor.stderr)
         self.assertEqual(self._install().returncode, 0)
-        self.assertIsNone(json.loads(self.receipt.read_text())["prior_release"])
+        self.assertIsNone(json.loads(self.receipt.read_text(encoding="utf-8"))["prior_release"])
 
     def test_rollback_refuses_when_predecessor_is_the_current_release(self):
         self.assertEqual(self._install().returncode, 0)
         self.assertEqual(self._install("repair").returncode, 0)  # same source, same hash
-        receipt = json.loads(self.receipt.read_text())
+        receipt = json.loads(self.receipt.read_text(encoding="utf-8"))
         self.assertEqual(Path(receipt["prior_release"]).name, receipt["release_hash"])
         r = self._cli("rollback")
         self.assertEqual(r.returncode, 1)
         self.assertIn("nothing to roll back", r.stderr)
-        self.assertEqual(json.loads(self.receipt.read_text())["release_hash"], receipt["release_hash"])
+        self.assertEqual(json.loads(self.receipt.read_text(encoding="utf-8"))["release_hash"], receipt["release_hash"])
 
     def test_rollback_restores_prior_receipt_verbatim(self):
         self.assertEqual(self._install().returncode, 0)
@@ -103,8 +104,8 @@ class TestInstallReceiptRegressions(unittest.TestCase):
         self._touch_source("change")
         self.assertEqual(self._install("repair").returncode, 0)
         # Change python_path in the live receipt: synthesis would carry this over.
-        live = json.loads(self.receipt.read_text()); live["python_path"] = "/usr/bin/other-python"
-        self.receipt.write_text(json.dumps(live))
+        live = json.loads(self.receipt.read_text(encoding="utf-8")); live["python_path"] = "/usr/bin/other-python"
+        self.receipt.write_text(json.dumps(live), encoding="utf-8")
         r = self._cli("rollback")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.receipt.read_bytes(), first)
@@ -119,7 +120,7 @@ class TestInstallReceiptRegressions(unittest.TestCase):
                 "c.verify_installed = bad\n"
                 "sys.exit(c.main(['install','--source',sys.argv[1],'--without-codex','--no-host-wiring']))")
         env = dict(os.environ, HOME=str(self.home), PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
-        r = subprocess.run([sys.executable, "-c", code, str(self.src)], cwd=self.home, env=env, capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-c", code, str(self.src)], cwd=self.home, env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(self.receipt.read_bytes(), before)
         self.assertEqual(os.readlink(self.home / ".local/share/agents-inc/current"), current)

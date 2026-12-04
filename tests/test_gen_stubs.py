@@ -10,9 +10,9 @@ class StubTest(unittest.TestCase):
         out = generate(CANON, root)
         self.assertEqual({p.relative_to(root).as_posix() for p in out},
                          {".claude/skills/doc-analysis/SKILL.md", ".agents/skills/doc-analysis/SKILL.md"})
-        bodies = [p.read_text().split("---", 2)[2] for p in out]
+        bodies = [p.read_text(encoding="utf-8").split("---", 2)[2] for p in out]
         self.assertEqual(bodies[0], bodies[1])
 
     def test_canonical_under_180_tokens_approx(self):
-        words = len(CANON.read_text().split())
+        words = len(CANON.read_text(encoding="utf-8").split())
         self.assertLessEqual(words, 140, "entry skill must stay ≤180 tokens (~140 words)")

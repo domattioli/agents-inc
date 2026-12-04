@@ -89,7 +89,7 @@ class Retry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = InstallPaths.for_home(Path(tmp))
             store = nh.key_store(Path(tmp)); store.parent.mkdir(parents=True)
-            store.write_text(f"GEMINI_API_KEY={KEY}\n"); store.chmod(0o600)
+            store.write_text(f"GEMINI_API_KEY={KEY}\n", encoding="utf-8"); store.chmod(0o600)
             with FakeProvider([Reply(429, RATE)] * 5) as srv:
                 env = {"AGENTS_INC_NATIVE_GEMINI_URL": srv.url, nh.RETRY_WAITS_ENV: "0,0,0"}
                 rec = native_probe.probe_one(paths, "gemini-flash", env=env)
@@ -143,7 +143,7 @@ class Headers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = InstallPaths.for_home(Path(tmp))
             store = nh.key_store(Path(tmp)); store.parent.mkdir(parents=True)
-            store.write_text(f"GEMINI_API_KEY={KEY}\n"); store.chmod(0o600)
+            store.write_text(f"GEMINI_API_KEY={KEY}\n", encoding="utf-8"); store.chmod(0o600)
             native.allow(paths, "gemini", tmp)
             with FakeProvider([Reply(429, RATE, {"x-ratelimit-remaining-tokens": "0"}), Reply(200, OK)]) as srv:
                 env = {"AGENTS_INC_NATIVE_GEMINI_URL": srv.url, nh.RETRY_WAITS_ENV: "0,0,0"}
@@ -159,7 +159,7 @@ class DebugPrompt(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         paths = InstallPaths.for_home(Path(tmp))
         store = nh.key_store(Path(tmp)); store.parent.mkdir(parents=True)
-        store.write_text(f"GEMINI_API_KEY={KEY}\n"); store.chmod(0o600)
+        store.write_text(f"GEMINI_API_KEY={KEY}\n", encoding="utf-8"); store.chmod(0o600)
         native.allow(paths, "gemini", tmp)
         with FakeProvider([Reply(200, OK)] * 2) as srv:
             env = {"AGENTS_INC_NATIVE_GEMINI_URL": srv.url, **env_extra}
@@ -167,12 +167,13 @@ class DebugPrompt(unittest.TestCase):
             native.step(paths, "gemini-flash", tmp, "SECOND PROMPT", 5, io.StringIO(), io.StringIO(), env, session="s1", agent="a1")
         return paths
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_flag_dumps_only_step_zero_with_mode_0600_and_no_key(self):
         paths = self.run_step({native.DEBUG_PROMPT_ENV: "1"})
         f = paths.state / "native-runs" / "gemini-flash" / "s1" / "a1" / "step0-prompt.txt"
-        self.assertEqual(f.read_text(), "FIRST PROMPT")
+        self.assertEqual(f.read_text(encoding="utf-8"), "FIRST PROMPT")
         self.assertEqual(f.stat().st_mode & 0o777, 0o600)
-        self.assertNotIn(KEY, f.read_text())
+        self.assertNotIn(KEY, f.read_text(encoding="utf-8"))
 
     def test_no_flag_no_file(self):
         paths = self.run_step({})
@@ -180,6 +181,7 @@ class DebugPrompt(unittest.TestCase):
 
 
 class Pace(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_second_request_waits_for_the_gap_and_providers_are_independent(self):
         with tempfile.TemporaryDirectory() as tmp:
             slept, now = [], [100.0]
@@ -197,6 +199,7 @@ class Pace(unittest.TestCase):
         self.assertEqual(nh.pace_gap("unknown", {}), nh.PACE_DEFAULT_S)
         self.assertEqual(nh.pace_gap("mistral", {nh.PACE_ENV: "0"}), 0.0)
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_ask_paces_before_each_attempt(self):
         with tempfile.TemporaryDirectory() as tmp:
             slept = []

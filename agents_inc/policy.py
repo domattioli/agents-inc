@@ -16,7 +16,7 @@ def is_authorized(workspace: Path) -> bool:
     if not f.exists():
         return False
     try:
-        return bool(json.loads(f.read_text()).get("optional_providers"))
+        return bool(json.loads(f.read_text(encoding="utf-8")).get("optional_providers"))
     except (json.JSONDecodeError, OSError):
         return False
 
@@ -25,7 +25,7 @@ def is_local_authorized(workspace: Path) -> bool:
     if not f.exists():
         return False
     try:
-        return bool(json.loads(f.read_text()).get("local_only"))
+        return bool(json.loads(f.read_text(encoding="utf-8")).get("local_only"))
     except (json.JSONDecodeError, OSError):
         return False
 

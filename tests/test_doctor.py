@@ -28,7 +28,7 @@ class DoctorTest(unittest.TestCase):
             calls["n"] += 1
             return WorkerResult("returned", "PONG" if cmd[0] == "claude" else "Not logged in", "", 0)
         doctor.run(self.ws, runner=r, codex_executable=str(self.codex))
-        cache = json.loads((self.ws / ".workerbees" / "doctor.json").read_text())
+        cache = json.loads((self.ws / ".workerbees" / "doctor.json").read_text(encoding="utf-8"))
         self.assertEqual(cache["results"]["codex"]["status"], "WB_AUTH_REQUIRED")
         self.assertEqual(doctor.available(self.ws, env_path=self.ws / "no.env", extra_env_paths=[]), {"claude"})
     def test_quota_paused_listed(self):
@@ -48,7 +48,7 @@ class DoctorTest(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 1, "", "oask error 429: quota")
             return subprocess.CompletedProcess(cmd, 0, "PONG\nPOSITIVE\n", "")
         out = doctor.probe_openrouter_models(self.ws, runner=runner)
-        cache = json.loads((self.ws / ".workerbees/model_probes.json").read_text())
+        cache = json.loads((self.ws / ".workerbees/model_probes.json").read_text(encoding="utf-8"))
         self.assertEqual(cache, out)
         self.assertEqual(out["results"]["openrouter/auto:free"]["status"], "quota")
         self.assertTrue(any(v["status"] == "probed_ok" for v in out["results"].values()))

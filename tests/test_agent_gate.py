@@ -55,7 +55,7 @@ class _Gate(unittest.TestCase):
 
     def write_settings(self, text):
         self.paths.settings.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.settings.write_text(text)
+        self.paths.settings.write_text(text, encoding="utf-8")
 
     def wired_claude(self, extra=None):
         """A settings.json with agents-inc hooks plus foreign hooks; returns the target path."""
@@ -66,7 +66,7 @@ class _Gate(unittest.TestCase):
         config["hooks"]["SessionStart"].append({"hooks": [{"type": "command", "command": "foreign-start.sh"}]})
         next(g for g in config["hooks"]["PreToolUse"] if g.get("matcher") == "Bash")["hooks"].append({"type": "command", "command": "foreign-shared.sh"})  # shared group
         target = self.home / ".claude/settings.json"
-        target.write_text(json.dumps(config, indent=2))
+        target.write_text(json.dumps(config, indent=2), encoding="utf-8")
         return target
 
 
@@ -213,21 +213,22 @@ class GateModeTest(_Gate):
         self.set_env("  ENFORCE ")
         self.assertEqual(hook.agent_gate_mode(self.paths)[0], "enforce")
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_write_agent_gate_keeps_other_keys_and_rejects_bad_mode(self):
         self.write_settings(json.dumps({"other": 1}))
         hook.write_agent_gate(self.paths, "enforce")
-        self.assertEqual(json.loads(self.paths.settings.read_text()), {"other": 1, "agent_gate": "enforce"})
+        self.assertEqual(json.loads(self.paths.settings.read_text(encoding="utf-8")), {"other": 1, "agent_gate": "enforce"})
         self.assertEqual(self.paths.settings.stat().st_mode & 0o777, 0o600)
         with self.assertRaises(ValueError): hook.write_agent_gate(self.paths, "maybe")
-        self.assertEqual(json.loads(self.paths.settings.read_text())["agent_gate"], "enforce")
+        self.assertEqual(json.loads(self.paths.settings.read_text(encoding="utf-8"))["agent_gate"], "enforce")
 
     def test_write_agent_gate_creates_missing_file_and_refuses_malformed(self):
         hook.write_agent_gate(self.paths, "off")
-        self.assertEqual(json.loads(self.paths.settings.read_text()), {"agent_gate": "off"})
+        self.assertEqual(json.loads(self.paths.settings.read_text(encoding="utf-8")), {"agent_gate": "off"})
         self.write_settings("{broken")
         with self.assertRaises(RuntimeError) as ctx: hook.write_agent_gate(self.paths, "enforce")
         self.assertIn(str(self.paths.settings), str(ctx.exception))
-        self.assertEqual(self.paths.settings.read_text(), "{broken")
+        self.assertEqual(self.paths.settings.read_text(encoding="utf-8"), "{broken")
 
 
 class GateCliTest(_Gate):
@@ -251,6 +252,14 @@ class GateCliTest(_Gate):
         for needle in ("agents-inc unwire", "AGENTS_INC_AGENT_GATE=off", "settings.json", "agents-inc repair --agent-gate advisory|off|enforce"):
             with self.subTest(needle=needle): self.assertIn(needle, text)
 
+    def test_notice_claims_at_route_only_when_legacy_routes_on(self):
+        # Fault 2: the summary named at_route unconditionally, but add_hooks writes it only with --legacy-routes.
+        self.assertNotIn("at_route", hook.gate_notice(self.paths))
+        self.assertIn('"agents-inc dispatch *"', hook.gate_notice(self.paths))
+        self.assertNotIn("dispatch|run", hook.gate_notice(self.paths))
+        hook.write_legacy_routes(self.paths, True)
+        self.assertIn("UserPromptSubmit at_route", hook.gate_notice(self.paths))
+
     def test_install_notice_omits_advisory_warning_under_enforce(self):
         self.set_env("enforce")
         self.assertNotIn("Advisory:", hook.gate_notice(self.paths))
@@ -269,7 +278,7 @@ class UnwireTest(_Gate):
         self.assertTrue(removed)
         self.assertTrue(any(line.startswith("PreToolUse Agent|Task: ") for line in removed))
         self.assertTrue(any(line.startswith("SessionStart *: ") for line in removed))
-        config = json.loads(target.read_text())
+        config = json.loads(target.read_text(encoding="utf-8"))
         self.assertEqual(config["model"], "x")
         commands = [h["command"] for groups in config["hooks"].values() for g in groups for h in g["hooks"]]
         self.assertEqual(sorted(commands), ["foreign-pre.sh", "foreign-shared.sh", "foreign-start.sh"])
@@ -293,6 +302,7 @@ class UnwireTest(_Gate):
         host_wiring.unwire_hooks(self.paths, "claude")
         self.assertTrue(list((self.paths.state / "backups").glob("settings.json.*")))
 
+    @unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
     def test_cli_unwire_end_to_end_prints_removed_then_nothing_to_remove(self):
         target = self.wired_claude()
         rc, first = self.cli_run(["unwire"])

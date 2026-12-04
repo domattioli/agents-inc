@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 import sqlite3
 import tempfile
@@ -32,7 +33,7 @@ class AstraGroup3Tests(unittest.TestCase):
         decision = Decision(True, "d1", "ALLOWED", "ok", "p1", ["r1", "r2"])
         self.assertTrue(control.record_decision(
             decision, "run1", "node1", "hash1", "sender1", "recipient1", "request"))
-        with self.db() as conn:
+        with closing(self.db()) as conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM request WHERE request_id='node1'").fetchone()[0], 1)
             self.assertEqual(conn.execute("SELECT count(*) FROM decision WHERE decision_id='d1'").fetchone()[0], 1)
             self.assertEqual(conn.execute("SELECT count(*) FROM decision_rule WHERE decision_id='d1'").fetchone()[0], 2)
@@ -47,7 +48,7 @@ class AstraGroup3Tests(unittest.TestCase):
         self.assertTrue(control.acquire_lease("run1"))
         self.assertTrue(control.release_lease("run1"))
         self.assertTrue(ledger.record_dispatch(self.workspace, node_id="executive", run_id="run1", model="m", tier="executive", task="review", provider="p", parent_id=None, edge_type=None, gate_reason="quality gate"))
-        with self.db() as conn:
+        with closing(self.db()) as conn:
             self.assertEqual(conn.execute("SELECT released FROM reservation WHERE request_id='node1'").fetchone()[0], 1)
             self.assertEqual(conn.execute("SELECT approver,decision FROM approval WHERE approval_id=?", (approval,)).fetchone(), ("bob", "approved"))
             self.assertEqual(conn.execute("SELECT count(*) FROM approval_rule WHERE approval_id=?", (approval,)).fetchone()[0], 1)
@@ -73,7 +74,7 @@ class AstraGroup3Tests(unittest.TestCase):
         os.environ["WORKERBEES_STORE"] = "sqlite"
         ledger.record_dispatch(self.workspace, node_id="worker", run_id="r", model="m1", tier="grunt", task="extract", provider="p1", parent_id=None, edge_type=None)
         ledger.record_dispatch(self.workspace, node_id="review", run_id="r", model="m2", tier="workhorse", task="review", provider="p2", parent_id="worker", edge_type="reviews", artifact_hash="a" * 64, artifact_size=12)
-        with self.db() as conn:
+        with closing(self.db()) as conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM lineage WHERE child_id='review'").fetchone()[0], 0)
             self.assertEqual(conn.execute("SELECT edge_type FROM graph_edge WHERE source_id='review'").fetchone()[0], "reviews")
             self.assertEqual(conn.execute("SELECT sha256,role FROM edge_artifact WHERE source_id='review'").fetchone(), ("a" * 64, "candidate"))

@@ -34,6 +34,10 @@ class ConsentTest(unittest.TestCase):
         self.assertNotIn("sandbox.excludedCommands: agents-inc *\n", out)
         self.assertIn("does not start with @<alias> is not sent anywhere", out)
 
+    def test_plan_lists_only_dispatch_exclusion(self):
+        _, out = self._ask(io.StringIO(), yes=True)
+        self.assertEqual([l.strip() for l in out.splitlines() if l.strip().startswith("sandbox.excludedCommands")], ["sandbox.excludedCommands: agents-inc dispatch *"])
+
     def test_default_plan_has_no_prompt_hook_and_no_prompt_note(self):
         _, out = self._ask(io.StringIO(), yes=True)
         self.assertNotIn("hooks.UserPromptSubmit", out)
@@ -63,7 +67,7 @@ class ConsentTest(unittest.TestCase):
     def test_nothing_pending_asks_nothing(self):
         from agents_inc.install.host_wiring import settings_plan
         target, text, _ = settings_plan(self.paths)
-        target.write_text(text)
+        target.write_text(text, encoding="utf-8")
         ok, out = self._ask(io.StringIO())
         self.assertTrue(ok); self.assertEqual(out, "")
 

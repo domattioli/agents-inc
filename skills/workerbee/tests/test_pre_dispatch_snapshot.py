@@ -176,6 +176,7 @@ class RepoFlagTests(unittest.TestCase):
 
 
 class UnreadableTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "chmod 0 does not make a file unreadable on Windows")
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads chmod 000 files")
     def test_unreadable_file_recorded_and_verified(self):
         with tempfile.TemporaryDirectory() as d:

@@ -86,16 +86,16 @@ def calls_today(provider: str, now: datetime | None = None, db_path: str | None 
     # Try to read from usage DB
     db_count = 0
     try:
-        conn = sqlite3.connect(db_path)
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT COUNT(*) FROM usage WHERE backend = ? AND day = ?",
-            (provider, today)
-        )
-        result = cursor.fetchone()
-        if result:
-            db_count = result[0]
-        conn.close()
+        from contextlib import closing
+        with closing(sqlite3.connect(db_path)) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COUNT(*) FROM usage WHERE backend = ? AND day = ?",
+                (provider, today)
+            )
+            result = cursor.fetchone()
+            if result:
+                db_count = result[0]
     except (sqlite3.Error, FileNotFoundError, OSError):
         # DB missing or unreadable, use default 0
         pass
@@ -136,7 +136,7 @@ def cap_for(provider: str) -> int | None:
     caps_path = Path(os.path.expanduser("~")) / ".codex-bridge" / "free-caps.json"
     if caps_path.exists():
         try:
-            with open(caps_path) as f:
+            with open(caps_path, encoding="utf-8") as f:
                 caps_data = json.load(f)
             if provider in caps_data and "cap" in caps_data[provider]:
                 return caps_data[provider]["cap"]
@@ -155,7 +155,7 @@ def cap_for(provider: str) -> int | None:
     routing_path = Path(__file__).parent / "routing.json"
     if routing_path.exists():
         try:
-            with open(routing_path) as f:
+            with open(routing_path, encoding="utf-8") as f:
                 routing_data = json.load(f)
             daily_caps = routing_data.get("daily_caps", {})
             if provider in daily_caps:
@@ -210,7 +210,7 @@ def probe_openrouter(from_file: str | None = None) -> dict:
         fixture_path = Path(from_file)
         if not fixture_path.exists():
             raise RuntimeError(f"Fixture file not found: {from_file}")
-        with open(fixture_path) as f:
+        with open(fixture_path, encoding="utf-8") as f:
             fixture = json.load(f)
         data = fixture.get("data", {})
     else:
@@ -264,7 +264,7 @@ def probe_openrouter(from_file: str | None = None) -> dict:
         }
     }
 
-    with open(caps_path, "w") as f:
+    with open(caps_path, "w", encoding="utf-8") as f:
         json.dump(caps_data, f, indent=2)
 
     return {"openrouter": caps_data["openrouter"]}
@@ -279,7 +279,7 @@ def _read_openrouter_key() -> str | None:
     key_path = Path(os.path.expanduser("~")) / ".codex-bridge" / "openrouter-key"
     if key_path.exists():
         try:
-            with open(key_path) as f:
+            with open(key_path, encoding="utf-8") as f:
                 return f.read().strip()
         except OSError:
             pass

@@ -53,6 +53,7 @@ class ArtifactsTest(unittest.TestCase):
         self.assertFalse(blob_path.exists())
         self.assertTrue(blob_path.with_suffix(".tampered").exists())
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_file_and_dir_permissions(self):
         data = b"permission check"
         cap = artifacts.capture(self.workspace, data)
@@ -116,6 +117,7 @@ class RecordOutputTest(unittest.TestCase):
         self.assertTrue(ok2)
         conn = sqlite3.connect(self.workspace / ".workerbees" / "workerbees.db")
         row = conn.execute("SELECT node_id, sha256, role FROM node_artifact WHERE node_id=?", (node_id,)).fetchone()
+        conn.close()
         self.assertEqual(row, (node_id, cap.sha256, "output"))
 
     def test_record_output_idempotent(self):

@@ -9,6 +9,7 @@ from agents_inc.install.receipt import InstallReceipt, OwnedPath
 
 
 class InstallReceiptTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "requires POSIX paths and file modes")
     def test_round_trip_is_versioned_and_has_no_sensitive_fields(self):
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "config" / "install.json"
@@ -26,7 +27,7 @@ class InstallReceiptTest(unittest.TestCase):
             self.assertEqual(loaded.codex_path, receipt.codex_path)
             self.assertEqual(loaded.owned_paths, receipt.owned_paths)
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-            names = set(json.loads(path.read_text()))
+            names = set(json.loads(path.read_text(encoding="utf-8")))
             self.assertFalse(names & {"token", "secret", "auth", "prompt"})
 
     def test_relative_owned_path_and_unsupported_schema_are_rejected(self):
@@ -34,13 +35,13 @@ class InstallReceiptTest(unittest.TestCase):
             OwnedPath(Path("relative"), "file")
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "receipt.json"
-            path.write_text(json.dumps({"schema_version": 2}))
+            path.write_text(json.dumps({"schema_version": 2}), encoding="utf-8")
             with self.assertRaises(ValueError):
                 InstallReceipt.load(path)
 
     def test_non_object_json_is_rejected(self):
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "receipt.json"
-            path.write_text("[]")
+            path.write_text("[]", encoding="utf-8")
             with self.assertRaises(ValueError):
                 InstallReceipt.load(path)

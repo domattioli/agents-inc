@@ -33,7 +33,7 @@ SHARED_ENV_FILE = "Projects/.env"  # existence only; never read
 
 ASCIINEMA_NOTE = "NOTE: asciinema not installed -> running without recording (brew install asciinema agg)"
 AGG_NOTE = "NOTE: agg not installed -> cast kept, no GIF"
-SANDBOX_ASK = 'add "agents-inc *" to sandbox.excludedCommands'
+SANDBOX_ASK = 'add "agents-inc dispatch *" to sandbox.excludedCommands'
 
 
 class SetupError(Exception):

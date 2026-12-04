@@ -30,7 +30,7 @@ class _Home(unittest.TestCase):
 
     def settings(self, data):
         self.paths.settings.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.settings.write_text(data if isinstance(data, str) else json.dumps(data))
+        self.paths.settings.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
 
     def roles(self, **items): self.settings({"agent_gate": "advisory", "roles": items})
 
@@ -104,6 +104,20 @@ class OverrideTest(_Home):
         for text in (self.session(), self.nudge()):
             self.assertIn("5 or fewer tool calls on a native orchestrator subagent (model opus)", text)
 
+    def test_free_diff_lines_default_and_setting(self):
+        """D96: the free-model small-diff limit is 50 lines by default and an operator setting changes it."""
+        self.assertEqual(role_defaults.load(None)["free_diff_lines"], 50)
+        self.assertIn("at most 50 changed lines per diff", self.nudge())
+        self.roles(free_diff_lines=120)
+        self.assertEqual(role_defaults.load(self.paths.settings)["free_diff_lines"], 120)
+        self.assertIn("at most 120 changed lines per diff", hook._nudge_text(self.paths, {"session_id": "s2"}))
+        self.assertIn("role free_diff_lines=120 (settings)", "\n".join(role_defaults.show_lines(role_defaults.load(self.paths.settings))))
+        for bad in (0, 1001, "50", True):
+            self.roles(free_diff_lines=bad)
+            r = role_defaults.load(self.paths.settings)
+            self.assertEqual(r["free_diff_lines"], 50)
+            self.assertTrue(any("free_diff_lines" in w for w in r.warnings))
+
     def test_haiku_edit_model_needs_grunt_writes(self):
         self.roles(native_edit_model="haiku", grunt_read_only=False)
         self.assertIn("native grunt subagent (model haiku)", self.nudge())
@@ -117,8 +131,8 @@ class OverrideTest(_Home):
     def test_install_renders_the_block_from_settings(self):
         (self.home / ".claude").mkdir()
         self.roles(small_task_calls=2)
-        install_host_wiring(self.paths, InstallReceipt("a" * 64, Path("/usr/bin/python3"), None), claude_settings=False)
-        self.assertIn("Keep routine reads of 2 or fewer tool calls", (self.home / ".claude/AGENTS.md").read_text())
+        install_host_wiring(self.paths, InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None), claude_settings=False)
+        self.assertIn("Keep routine reads of 2 or fewer tool calls", (self.home / ".claude/AGENTS.md").read_text(encoding="utf-8"))
 
 
 class InvalidTest(_Home):
@@ -182,18 +196,19 @@ class SetSurfaceTest(_Home):
     def setUp(self):
         super().setUp()
         self.paths.receipt.parent.mkdir(parents=True, exist_ok=True)  # repair runs only on an installed home
-        InstallReceipt("a" * 64, Path("/usr/bin/python3"), None).save_atomic(self.paths.receipt)
+        InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None).save_atomic(self.paths.receipt)
 
+    @unittest.skipIf(os.name == "nt", 'POSIX file modes are not enforced on Windows')
     def test_write_role_keeps_other_keys_and_reset_removes(self):
         self.settings({"agent_gate": "enforce", "legacy_routes": "off"})
         self.assertIn("role small_task_calls=5", hook.write_role(self.paths, "small_task_calls=5"))
         hook.write_role(self.paths, "grunt_read_only=false")
-        data = json.loads(self.paths.settings.read_text())
+        data = json.loads(self.paths.settings.read_text(encoding="utf-8"))
         self.assertEqual(data["roles"], {"small_task_calls": 5, "grunt_read_only": False})
         self.assertEqual((data["agent_gate"], data["legacy_routes"]), ("enforce", "off"))
         self.assertEqual(oct(self.paths.settings.stat().st_mode & 0o777), "0o600")
         hook.write_role(self.paths, "small_task_calls=default")
-        self.assertEqual(json.loads(self.paths.settings.read_text())["roles"], {"grunt_read_only": False})
+        self.assertEqual(json.loads(self.paths.settings.read_text(encoding="utf-8"))["roles"], {"grunt_read_only": False})
 
     def test_write_role_rejects_bad_input_and_writes_nothing(self):
         for bad in ("small_task_calls=11", "write_rung=grunt", "nope=1", "small_task_calls"):
@@ -204,7 +219,7 @@ class SetSurfaceTest(_Home):
     def test_write_role_refuses_a_malformed_file(self):
         self.settings("{not json")
         with self.assertRaises(RuntimeError): hook.write_role(self.paths, "small_task_calls=2")
-        self.assertEqual(self.paths.settings.read_text(), "{not json")
+        self.assertEqual(self.paths.settings.read_text(encoding="utf-8"), "{not json")
 
     def test_repair_role_stores_before_rendering(self):
         seen = {}
@@ -236,7 +251,7 @@ class BlockSizeTest(unittest.TestCase):
         for combo in itertools.product(*grid):
             roles = role_defaults.resolve({"roles": dict(zip(keys, combo))})
             with mock.patch.object(role_defaults, "load", return_value=roles):
-                lines = block_text(InstallPaths.for_home(Path("/home/u"))).splitlines()
+                lines = block_text(InstallPaths.for_home(Path("/home/u").absolute())).splitlines()
             body = lines[lines.index(BEGIN) + 1:lines.index(END)]
             self.assertTrue(body[0].startswith("## agents-inc delegation"))
             self.assertLessEqual(len(body[1:]), 5, combo)

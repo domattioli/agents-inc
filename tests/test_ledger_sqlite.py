@@ -43,7 +43,7 @@ class SQLiteLintTest(unittest.TestCase):
             os.environ.pop("WORKERBEES_STORE", None)
         subprocess.run(
             [sys.executable, "tools/migrate_to_3nf.py", str(self.workspace)],
-            cwd=Path(__file__).parent.parent, check=True, capture_output=True, text=True,
+            cwd=Path(__file__).parent.parent, check=True, capture_output=True, text=True, encoding="utf-8",
         )
 
     @staticmethod

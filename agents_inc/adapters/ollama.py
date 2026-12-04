@@ -1,13 +1,13 @@
 """Local ollama adapter. HTTP behind subprocess, stdlib only, percent-based memory guards."""
 from __future__ import annotations
-import sys, os, json, time, fcntl, threading, subprocess, math, re, http.client
+import sys, os, json, time, threading, subprocess, math, re, http.client
 from pathlib import Path
 from dataclasses import dataclass
 
 # Read config from routing.json
 def _load_config() -> dict:
     try:
-        routing = json.loads((Path(__file__).parent.parent / "routing.json").read_text())
+        routing = json.loads((Path(__file__).parent.parent / "routing.json").read_text(encoding="utf-8"))
         return routing.get("local", {})
     except Exception:
         return {}
@@ -30,7 +30,7 @@ def _load_allowlist() -> list[str]:
 
 def mem_snapshot() -> dict | None:
     """Return {total_bytes, free_pct, free_bytes, swap_used_bytes} or None on error."""
-    uname = os.uname().sysname
+    uname = os.uname().sysname if hasattr(os, "uname") else "Windows"
     try:
         if uname == "Darwin":
             # macOS: sysctl calls
@@ -45,7 +45,7 @@ def mem_snapshot() -> dict | None:
             return {"total_bytes": total_b, "free_pct": free_pct, "free_bytes": free_b, "swap_used_bytes": swap_used_b}
         elif uname == "Linux":
             # Linux: /proc/meminfo (kB)
-            meminfo = Path("/proc/meminfo").read_text()
+            meminfo = Path("/proc/meminfo").read_text(encoding="utf-8")
             values = {}
             for line in meminfo.split("\n"):
                 if not line.strip():
@@ -170,12 +170,22 @@ def _estimate_tokens(prompt: str) -> int:
 def _acquire_lock(lock_path: Path) -> bool:
     """Acquire exclusive lock LOCK_EX|LOCK_NB. Return file handle if locked, None if busy."""
     global _LOCK_HANDLE
+    f = None
     try:
-        f = open(lock_path, "w")
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.name == "nt":
+            import msvcrt
+            f = open(lock_path, "a+b")
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            f = open(lock_path, "w", encoding="utf-8")
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         _LOCK_HANDLE = f
         return f
     except (BlockingIOError, OSError):
+        if f is not None:
+            f.close()
         return None
 
 def _get_breaker_reason(state_dir: Path) -> str | None:
@@ -183,7 +193,7 @@ def _get_breaker_reason(state_dir: Path) -> str | None:
     breaker_path = state_dir / "ollama.disabled"
     if breaker_path.exists():
         try:
-            data = json.loads(breaker_path.read_text())
+            data = json.loads(breaker_path.read_text(encoding="utf-8"))
             return data.get("reason")
         except Exception:
             return "WB_LOCAL_DISABLED"
@@ -194,7 +204,7 @@ def _write_breaker(state_dir: Path, reason: str) -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     breaker_path = state_dir / "ollama.disabled"
     data = {"reason": reason, "ts": time.time()}
-    breaker_path.write_text(json.dumps(data))
+    breaker_path.write_text(json.dumps(data), encoding="utf-8")
 
 def _reset_breaker(state_dir: Path) -> None:
     """Clear breaker file."""

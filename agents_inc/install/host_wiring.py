@@ -107,24 +107,32 @@ def strip_hooks(config: dict, paths: InstallPaths, legacy: bool = False) -> dict
     return config
 
 BASH_NUDGE_PATTERNS = ("agents-inc", "gask.sh", "mask.sh", "oask.sh", "agent.sh", "codex exec")
-# #100: a sandboxed Bash cannot start a dispatch (#94); Claude Code skips its sandbox for these matches. 2026-11-11: only
-# the subcommands that must leave it: dispatch and run start delegates (provider API, their own sandbox-exec, which cannot
-# nest); install and repair write ~/.claude/settings.json and ~/.local, which the sandbox denies (#155). Every other
-# subcommand (doctor, events, ledger, models, luna, hook, unwire, report) works inside the sandbox or is run by the host.
-SANDBOX_EXCLUDES = ("agents-inc dispatch *", "agents-inc run *", "agents-inc repair *", "agents-inc install *")
-LEGACY_SANDBOX_EXCLUDE = "agents-inc *"  # pre-2026-11-11 broad entry; repair migrates it, unwire removes it
+# #100, D98 amendment 2026-12-01: ONE pattern. Only dispatch must leave the Bash sandbox (provider API, each delegate's own
+# sandbox-exec, which cannot nest). run, repair and install are run by the operator in a terminal; from a sandboxed session
+# they refuse with the exact command line (cli.py). Every other subcommand works inside the sandbox.
+SANDBOX_EXCLUDES = ("agents-inc dispatch *",)
+LEGACY_SANDBOX_EXCLUDE = "agents-inc *"  # pre-2026-11-11 broad entry; install/repair migrate it, unwire removes it
+DROPPED_SANDBOX_EXCLUDES = ("agents-inc run *", "agents-inc repair *", "agents-inc install *")  # 2026-11-11 to 2026-12-01 entries
 SANDBOX_EXCLUDE = SANDBOX_EXCLUDES[0]  # the entry a dispatch needs (doctor, hints)
-OWNED_EXCLUDES = SANDBOX_EXCLUDES + (LEGACY_SANDBOX_EXCLUDE,)
+OWNED_EXCLUDES = SANDBOX_EXCLUDES + DROPPED_SANDBOX_EXCLUDES + (LEGACY_SANDBOX_EXCLUDE,)
 
 def add_sandbox_exclusion(config: dict) -> dict:
-    """Claude host only: list SANDBOX_EXCLUDES under sandbox.excludedCommands, replacing the legacy `agents-inc *`.
+    """Claude host only: list SANDBOX_EXCLUDES under sandbox.excludedCommands, removing the legacy `agents-inc *` and the
+    dropped run, repair and install entries.
     Other entries are left as they are."""
     sandbox = config.setdefault("sandbox", {})
     if not isinstance(sandbox, dict): return config
     excluded = sandbox.setdefault("excludedCommands", [])
     if not isinstance(excluded, list): return config
-    excluded[:] = [e for e in excluded if e != LEGACY_SANDBOX_EXCLUDE]
+    excluded[:] = [e for e in excluded if e not in OWNED_EXCLUDES[len(SANDBOX_EXCLUDES):]]
     excluded.extend(e for e in SANDBOX_EXCLUDES if e not in excluded)
+    return config
+
+def _drop_obsolete_excludes(config: dict) -> dict:
+    """Remove only the retired `agents-inc *`, run, repair and install entries; keep the narrow dispatch entry and others."""
+    sandbox = config.get("sandbox")
+    if not isinstance(sandbox, dict) or not isinstance(sandbox.get("excludedCommands"), list): return config
+    sandbox["excludedCommands"] = [e for e in sandbox["excludedCommands"] if e not in OWNED_EXCLUDES[len(SANDBOX_EXCLUDES):]]
     return config
 
 def strip_sandbox_exclusion(config: dict) -> dict:
@@ -161,6 +169,7 @@ def add_hooks(config: dict, paths: InstallPaths, host: Host, sandbox_exclude: bo
     if host.prompt_hook and _legacy_routes(paths):  # @alias route: --legacy-routes only (FR-016); timeout above the hook's own 120 s alarm
         hooks.setdefault("UserPromptSubmit", []).append({"hooks": [{"type": "command", "command": at_route_command(paths), "timeout": 130}]})
     if host.name == "claude" and sandbox_exclude: add_sandbox_exclusion(config)
+    elif host.name == "claude": _drop_obsolete_excludes(config)  # opt-out still migrates the retired entries (sol 0.9.0 #12)
     return config
 
 AT_ROUTE_NOTE = ("The UserPromptSubmit hook reads each prompt on this machine. A prompt that does not start with @<alias> "
@@ -171,7 +180,7 @@ def settings_plan(paths: InstallPaths, sandbox_exclude: bool = True) -> tuple[Pa
     """(Claude settings path, new text or None when nothing changes, one line per entry agents-inc owns there)."""
     host = next(h for h in HOSTS if h.name == "claude")
     target = paths.home / host.hooks_file
-    current = target.read_text() if target.exists() else ""
+    current = target.read_text(encoding="utf-8") if target.exists() else ""
     config = add_hooks(_load_json(target), paths, host, sandbox_exclude)
     lines = []
     for event, groups in config.get("hooks", {}).items():
@@ -194,7 +203,7 @@ def gemini_reads_agents_md(config: dict) -> dict:
 
 def _load_json(path: Path) -> dict:
     if not path.exists(): return {}
-    data = json.loads(path.read_text() or "{}")
+    data = json.loads(path.read_text(encoding="utf-8") or "{}")
     if not isinstance(data, dict): raise RuntimeError(f"WB_CONFIG_CONFLICT: {path} is not a JSON object")
     return data
 
@@ -233,7 +242,7 @@ def install_host_wiring(paths: InstallPaths, receipt: InstallReceipt, journal=No
     for host in detected(paths.home):
         block = block_text(paths, host.name)
         target = paths.home / host.instructions
-        current = target.read_text() if target.exists() else ""
+        current = target.read_text(encoding="utf-8") if target.exists() else ""
         updated = upsert_block(current, block)
         if updated != current: write_file(target, updated, paths, journal)
         owned.append(OwnedPath(target, "block", None, _sha(block.encode())))
@@ -243,7 +252,7 @@ def install_host_wiring(paths: InstallPaths, receipt: InstallReceipt, journal=No
         elif host.hooks_file:
             target = paths.home / host.hooks_file
             config = add_hooks(_load_json(target), paths, host, sandbox_exclude)
-            if _dump_json(config) != (target.read_text() if target.exists() else ""): write_file(target, _dump_json(config), paths, journal)
+            if _dump_json(config) != (target.read_text(encoding="utf-8") if target.exists() else ""): write_file(target, _dump_json(config), paths, journal)
             owned.append(OwnedPath(target, "hooks"))
         if host.name == "gemini":
             target = paths.home / GEMINI_SETTINGS
@@ -259,7 +268,7 @@ def remove_host_wiring(paths: InstallPaths, receipt: InstallReceipt, journal=Non
     for item in receipt.owned_paths:
         if not item.path.exists(): continue
         if item.kind == "block":
-            text = item.path.read_text(); stripped = remove_block(text)
+            text = item.path.read_text(encoding="utf-8"); stripped = remove_block(text)
             if stripped == text: continue
             if stripped.strip(): write_file(item.path, stripped, paths, journal)
             else: delete_file(item.path, paths, journal)
@@ -289,7 +298,7 @@ def wiring_problems(paths: InstallPaths) -> list[str]:
     problems = []
     for host in detected(paths.home):
         target = paths.home / host.instructions
-        if not target.exists() or BEGIN not in target.read_text(): problems.append(f"{host.name}:instructions")
+        if not target.exists() or BEGIN not in target.read_text(encoding="utf-8"): problems.append(f"{host.name}:instructions")
         if host.hooks_file:
             try: config = _load_json(paths.home / host.hooks_file)
             except (OSError, ValueError, RuntimeError): problems.append(f"{host.name}:hooks"); continue
@@ -319,6 +328,6 @@ def install_alias_links(paths: InstallPaths, receipt: InstallReceipt, journal=No
         else: create()
         owned.append(OwnedPath(link, "symlink", None, desired))
     if legacy.is_file() and not legacy.is_symlink():
-        if LEGACY_MARKER in legacy.read_text(errors="replace"): delete_file(legacy, paths, journal)
+        if LEGACY_MARKER in legacy.read_text(errors="replace", encoding="utf-8"): delete_file(legacy, paths, journal)
         else: notices.append(f"NOTE: {legacy} is not the agents-inc at_route hook; left in place.")
     return InstallReceipt(receipt.release_hash, receipt.python_path, receipt.codex_path, tuple(owned), receipt.prior_release), notices

@@ -57,11 +57,11 @@ class NestedBase(GrantsBase):
                 self.addCleanup(shutil.rmtree, str(lead), True)
                 cfg = Path(lead) / "lead_mcp.json"
                 if cfg.is_file():
-                    call["mcp"] = json.loads(cfg.read_text())["mcpServers"]["agents_inc"]
+                    call["mcp"] = json.loads(cfg.read_text(encoding="utf-8"))["mcpServers"]["agents_inc"]
                     call["token"] = call["mcp"]["env"]["AGENTS_INC_PARENT_TOKEN"]
                     call["mcp_mode"] = cfg.stat().st_mode & 0o777
                 if (Path(run_dir) / "run.json").is_file():
-                    call["parent_at_launch"] = json.loads((Path(run_dir) / "run.json").read_text())
+                    call["parent_at_launch"] = json.loads((Path(run_dir) / "run.json").read_text(encoding="utf-8"))
             self.calls.append(call)
             if self.hook:
                 self.hook(call)
@@ -80,12 +80,12 @@ class NestedBase(GrantsBase):
         call = self.calls[0]
         lead = Path(call["lead_dir"])
         return {"call": call, "lead": lead, "run_dir": self._run_dir(), "token": call["token"],
-                "spec": json.loads((lead / "run.json").read_text()),
+                "spec": json.loads((lead / "run.json").read_text(encoding="utf-8")),
                 "env": {"AGENTS_INC_PARENT_RUN": call["mcp"]["env"]["AGENTS_INC_PARENT_RUN"],
                         "AGENTS_INC_PARENT_TOKEN": call["token"]}}
 
     def _check(self, p, env=None):
-        spec = json.loads((p["lead"] / "run.json").read_text())
+        spec = json.loads((p["lead"] / "run.json").read_text(encoding="utf-8"))
         return dispatch.check_parent(spec, p["env"] if env is None else env, p["lead"])
 
 
@@ -143,6 +143,7 @@ class LeadSetupTest(NestedBase):
         self.assertFalse(any(r.startswith("mcp__") for r in spec["allowed_tools"]))
         self.assertNotIn("lead_dir", self.calls[0])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_lead_argv_has_mcp_config_and_strict_flag(self):
         p = self._parts()
         lead, mcp = p["lead"], p["call"]["mcp"]
@@ -175,7 +176,7 @@ class LeadSetupTest(NestedBase):
         self.assertEqual(at["lead_token_sha256"], _sha(token))
         self.assertEqual(at["lead_dir"], str(p["lead"]))
         for name in ("run.json", "prompt.md", "stdout.md", "stderr.txt"):
-            self.assertNotIn(token, (p["run_dir"] / name).read_text(), name)
+            self.assertNotIn(token, (p["run_dir"] / name).read_text(encoding="utf-8"), name)
         self.assertNotIn(token, json.dumps(at))
 
     def test_lead_spec_binds_parent(self):
@@ -194,7 +195,7 @@ class LeadSetupTest(NestedBase):
 
     def test_claude_lead_note_in_prompt(self):
         p = self._parts()
-        for text in (p["call"]["prompt"], (p["run_dir"] / "prompt.md").read_text()):
+        for text in (p["call"]["prompt"], (p["run_dir"] / "prompt.md").read_text(encoding="utf-8")):
             self.assertIn("WORKERS (D60)", text)
             self.assertIn("mcp__agents_inc__dispatch", text)
             self.assertNotIn("WORKERS (D57)", text)
@@ -204,12 +205,12 @@ class LeadSetupTest(NestedBase):
 class CheckParentTest(NestedBase):
     @contextlib.contextmanager
     def _mutate(self, path: Path, text: str):
-        original = path.read_text()
-        path.write_text(text)
+        original = path.read_text(encoding="utf-8")
+        path.write_text(text, encoding="utf-8")
         try:
             yield
         finally:
-            path.write_text(original)
+            path.write_text(original, encoding="utf-8")
 
     def test_check_parent_ok(self):
         self.assertIsNone(self._check(self._parts()))
@@ -270,14 +271,14 @@ class CheckParentTest(NestedBase):
             self.addCleanup(c.close)
             self.assertIn("result", c.call("initialize", {}))
             self.assertEqual(len(c.call("tools/list")["result"]["tools"]), 5)
-            slots = json.loads(EXAMPLE.read_text())
+            slots = json.loads(EXAMPLE.read_text(encoding="utf-8"))
             for name, args in (("dispatch", {"model": "haiku", "effort": "low", "slots": slots}), ("status", {}),
                                ("wait", {"request_id": "r1", "timeout": 0})):
                 with self.subTest(tool=name):
                     data, is_error = c.tool(name, args)
                     self.assertTrue(is_error)
                     self.assertEqual((data["status"], data["reason"]), ("refused", "parent-env-missing"))
-        self.assertIn("parent refused:parent-env-missing", (p["lead"] / "mcp.log").read_text())
+        self.assertIn("parent refused:parent-env-missing", (p["lead"] / "mcp.log").read_text(encoding="utf-8"))
         good = dict(env, **p["env"])  # control: the right env gets through the same server
         with mock.patch.dict(os.environ, good, clear=True):
             c2 = PipeClient(p["lead"])
@@ -291,7 +292,7 @@ class CheckParentTest(NestedBase):
         rc, out, _ = self._dispatch("terra", ALLOWLIST="haiku", FAN_OUT=FAN)
         self.assertEqual(rc, 4, out)
         call, lead = self.calls[0], Path(self.calls[0]["lead_dir"])
-        run = json.loads((lead / "run.json").read_text())
+        run = json.loads((lead / "run.json").read_text(encoding="utf-8"))
         self.assertNotIn("parent_run_id", run)
         self.assertFalse((lead / "lead_mcp.json").exists())
         self.assertIsNone(self._spec()["allowed_tools"])
@@ -321,31 +322,32 @@ class WorkerRulesTest(NestedBase):
         self.calls.clear()
 
     def _request(self, rid, model="haiku", tier="grunt", drop=(), **slots):
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         data.update(slots)
         for key in drop:
             data.pop(key)
         req = {"schema_version": 1, "request_id": rid, "model": model, "effort": "low", "tier": tier, "slots": data}
         final = self.inbox / f"{rid}.request.json"
         tmp = final.with_name(final.name + ".tmp")
-        tmp.write_text(json.dumps(req))
+        tmp.write_text(json.dumps(req), encoding="utf-8")
         os.rename(tmp, final)
 
     def _serve(self, **kw):
-        (self.inbox / "lead.done").write_text("")
+        (self.inbox / "lead.done").write_text("", encoding="utf-8")
         with mock.patch.object(dispatch, "launch", side_effect=self._fake(**kw)), contextlib.redirect_stderr(io.StringIO()):
             return dispatch.serve(self.lead, poll_interval=0.01, idle_timeout=5)
 
     def _result(self, rid):
-        return json.loads((self.lead / f"{rid}.result.json").read_text())
+        return json.loads((self.lead / f"{rid}.result.json").read_text(encoding="utf-8"))
 
     def _lead_spec(self):
-        return json.loads((self.lead / "run.json").read_text())
+        return json.loads((self.lead / "run.json").read_text(encoding="utf-8"))
 
     def _child(self, rid) -> dict:
         res = self._result(rid)
-        return json.loads((self.lead / "workers" / rid / "runs" / res["child_run_id"] / "run.json").read_text())
+        return json.loads((self.lead / "workers" / rid / "runs" / res["child_run_id"] / "run.json").read_text(encoding="utf-8"))
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_worker_fan_out_nonzero_refused(self):
         for i, fan in enumerate(("width 1, total 1, depth 1", "width 0, total 0, depth 1", "lots")):
             self._request(f"f{i}", FAN_OUT=fan)
@@ -356,6 +358,7 @@ class WorkerRulesTest(NestedBase):
         self.assertEqual(self.calls, [])
         self.assertEqual(self._lead_spec()["workers_spawned"], 0)  # no reservation consumed
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_worker_fan_out_absent_filled_zero(self):
         self._request("a1", drop=("FAN_OUT",))
         self._serve()
@@ -363,6 +366,7 @@ class WorkerRulesTest(NestedBase):
         self.assertEqual(self._child("a1")["fan_out"], ZERO)
         self.assertIn("FAN_OUT: width 0, total 0, depth 0", self.calls[0]["prompt"])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_child_grants_subset_of_parent(self):
         gate = [sys.executable, "-c", "print(1)"]
         self._request("g1", FILES_IN_SCOPE="agents_inc/x.py\ntests/", GATES=json.dumps([{"argv": gate}]))
@@ -378,6 +382,7 @@ class WorkerRulesTest(NestedBase):
         self.assertTrue(set(lead["parent_disallowed_tools"]) <= set(child["disallowed_tools"]))
         self.assertFalse(any(r in dispatch.LEAD_TOOLS for r in allowed))
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_render_refusal_reaches_lead_result(self):
         with mock.patch.object(dispatch, "render", return_value=(2, "", "slot CONSTRAINTS missing\n")):
             self._request("rr1")
@@ -387,6 +392,7 @@ class WorkerRulesTest(NestedBase):
         self.assertIn("slot CONSTRAINTS missing", res["status_line"])
         self.assertIn("slot CONSTRAINTS missing", res["reason_detail"])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_worker_pre_existing_changes_is_broker_owned(self):
         lead_cmd = (f"snapshot {self.lead}/snapshot.json; verify with `python3 {self.lead}/pre_dispatch_snapshot.py "
                     f"verify {self.lead}/snapshot.json`")
@@ -403,11 +409,12 @@ class WorkerRulesTest(NestedBase):
         self.assertNotIn(f"{self.lead}/pre_dispatch_snapshot.py", lines[0])
         self.assertIn("/workers/pe1/runs/", lines[0])
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_child_grant_exceeding_parent_refused(self):
         run = self.lead / "run.json"
-        spec = json.loads(run.read_text())
+        spec = json.loads(run.read_text(encoding="utf-8"))
         spec["parent_allowed_tools"].remove("Read")
-        run.write_text(json.dumps(spec))
+        run.write_text(json.dumps(spec), encoding="utf-8")
         self._request("x1")
         self.assertEqual(self._serve(), 0)
         res = self._result("x1")
@@ -416,8 +423,9 @@ class WorkerRulesTest(NestedBase):
         after = self._lead_spec()
         self.assertEqual((after["workers_spawned"], after["request_counts"]["refused"]), (0, 1))  # reservation released
         lint = next((self.lead / "workers" / "x1" / "runs").iterdir()) / "lint.txt"
-        self.assertIn("grant-exceeds-parent: Read is not granted to the parent run", lint.read_text())
+        self.assertIn("grant-exceeds-parent: Read is not granted to the parent run", lint.read_text(encoding="utf-8"))
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_child_permission_mode_is_parent_mode(self):
         self._new_lead(PERMISSION_MODE="default")
         self._request("m1")
@@ -428,12 +436,14 @@ class WorkerRulesTest(NestedBase):
         self.assertEqual(self.calls[0]["permission_mode"], "default")
         self.assertEqual(self._result("m2")["reason"], "broker-owned-slot")
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_child_cwd_is_parent_cwd(self):
         self._request("c1")
         self._serve()
         self.assertEqual(self._child("c1")["cwd"], str(self.repo))
         self.assertEqual(self.calls[0]["cwd"], self.repo)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_total_cap_counts_against_parent(self):
         for rid in ("t1", "t2", "t3"):
             self._request(rid)
@@ -443,6 +453,7 @@ class WorkerRulesTest(NestedBase):
         self.assertEqual((self._result("t3")["status"], self._result("t3")["reason"]), ("refused", "fan-out-total-exhausted"))
         self.assertEqual(self._lead_spec()["workers_spawned"], 2)
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking and sandbox support")
     def test_broker_worker_never_gets_dispatch_tools(self):
         self._request("d1")
         self._serve()
@@ -464,14 +475,14 @@ class RecordingTest(NestedBase):
         """Launch hook: the broker did its work during the Lead turn."""
         def hook(call):
             lead = Path(call["lead_dir"])
-            run = json.loads((lead / "run.json").read_text())
+            run = json.loads((lead / "run.json").read_text(encoding="utf-8"))
             run["workers_spawned"] = spawned
-            (lead / "run.json").write_text(json.dumps(run))
+            (lead / "run.json").write_text(json.dumps(run), encoding="utf-8")
             child = lead / "workers" / "r1" / "runs" / "c1"
             child.mkdir(parents=True)
-            (child / "run.json").write_text(json.dumps({"run_id": "c1", "model": "haiku"}))
+            (child / "run.json").write_text(json.dumps({"run_id": "c1", "model": "haiku"}), encoding="utf-8")
             (lead / "r1.result.json").write_text(json.dumps(
-                {"request_id": "r1", "child_run_id": "c1", "status": "unverified", "outcome": "unverified"}))
+                {"request_id": "r1", "child_run_id": "c1", "status": "unverified", "outcome": "unverified"}), encoding="utf-8")
         self.hook = hook
 
     def test_parent_links_children(self):
@@ -486,7 +497,7 @@ class RecordingTest(NestedBase):
         spec = self._spec()
         self.assertEqual((spec["children"], spec["broker_workers_spawned"]), (want, 1))
         mirrored = next(home.glob("specs/consumers/*/runs/*/run.json"))
-        self.assertEqual(json.loads(mirrored.read_text())["children"], want)
+        self.assertEqual(json.loads(mirrored.read_text(encoding="utf-8"))["children"], want)
 
     def test_underreported_workers_spawned_is_red(self):
         self._broker_wrote()

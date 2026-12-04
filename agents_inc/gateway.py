@@ -47,7 +47,7 @@ class Gateway:
         self.control = control or Control(self.workspace)
         base_dir = Path(__file__).resolve().parent
         self.protocols = {"v1": {}, "agents_inc": {}, "workerbees": {}}
-        self.catalog = json.loads((base_dir / "models.json").read_text()).get("models", {})
+        self.catalog = json.loads((base_dir / "models.json").read_text(encoding="utf-8")).get("models", {})
 
         if self.mode == "enforce" and not self.registry:
             raise GatewayError("enforce mode requires registry")

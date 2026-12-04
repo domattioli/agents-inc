@@ -9,12 +9,12 @@ def _split(text: str) -> tuple[str, str]:
     return fm.strip(), body
 
 def generate(canonical: Path, root: Path) -> list[Path]:
-    fm, body = _split(canonical.read_text())
+    fm, body = _split(canonical.read_text(encoding="utf-8"))
     out = []
     for host, rel in HOST_DIRS.items():
         dest = root / rel / canonical.parent.name / "SKILL.md"
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(f"---\n{fm}\n---{body}")
+        dest.write_text(f"---\n{fm}\n---{body}", encoding="utf-8")
         out.append(dest)
     return out
 

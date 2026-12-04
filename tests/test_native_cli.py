@@ -32,12 +32,12 @@ class NativeCli(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"; self.home.mkdir()
         self.ws = Path(self.tmp.name) / "ws"; self.ws.mkdir()
         self.paths = InstallPaths.for_home(self.home)
-        env = mock.patch.dict(os.environ, {"HOME": str(self.home)}); env.start(); self.addCleanup(env.stop)
+        env = mock.patch.dict(os.environ, {"HOME": str(self.home), **({"USERPROFILE": str(self.home)} if os.name == "nt" else {})}); env.start(); self.addCleanup(env.stop)
         os.environ.pop("AGENTS_INC_MODEL_MAP", None)
 
     def key(self):
         store = native_http.key_store(self.home); store.parent.mkdir(parents=True, exist_ok=True)
-        store.write_text(f"GEMINI_API_KEY={FAKE_KEY}\n"); store.chmod(0o600)
+        store.write_text(f"GEMINI_API_KEY={FAKE_KEY}\n", encoding="utf-8"); store.chmod(0o600)
 
     def probe(self, result="pass", age=0.0):
         native._write_json(self.paths.state / native.PROBE_FILE,
@@ -98,6 +98,7 @@ class NativeCli(unittest.TestCase):
         run(["native", "on", "gemini-flash"])
         self.assertTrue(self.status()["offered"])
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_first_start_asks_second_does_not(self):
         self.key(); self.probe()
         scratch = Path(self.tmp.name) / "scratchpad"
@@ -114,7 +115,7 @@ class NativeCli(unittest.TestCase):
         # #177: the refusal leaves one failed run record for the pane (red, with the reason and the allow command)
         recs = list(scratch.glob("agents-inc-runs/*-gemini-flash-*/run.json"))
         self.assertEqual(len(recs), 1)
-        rec = json.loads(recs[0].read_text())
+        rec = json.loads(recs[0].read_text(encoding="utf-8"))
         self.assertEqual((rec["outcome"], rec["model"]), ("red", "gemini-flash"))
         self.assertIn("needs-authorization", rec["reason"]); self.assertIn("native allow gemini", rec["reason"])
         code, out, _ = run(["native", "allow", "gemini", "--workspace", str(self.ws)])
@@ -133,7 +134,7 @@ class NativeCli(unittest.TestCase):
         self.assertIn("needs workspace allow", before["reason"]); self.assertIn(cmd, before["reason"])
         run(["native", "allow", "gemini", "--workspace", str(self.ws)])
         after = self.status()
-        self.assertFalse(after["needs_allow"]); self.assertEqual(after["reason"], "ready")
+        self.assertFalse(after["needs_allow"]); self.assertIn("workspace record", after["reason"])
 
     def test_status_and_begin_carry_write_dirs(self):
         self.key(); self.probe()

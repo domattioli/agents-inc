@@ -53,10 +53,10 @@ class AccessDispatchTest(DispatchBase):
         self.assertEqual(calls[0][0][6], "default")
         spec_path = self.run_dir() / "run.json"
         import json
-        spec = json.loads(spec_path.read_text())
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
         spec["permission_mode"] = "acceptEdits"
         spec["codex_write"] = True
-        spec_path.write_text(json.dumps(spec))
+        spec_path.write_text(json.dumps(spec), encoding="utf-8")
         with mock.patch.object(dispatch, "launch", side_effect=launch):
             rc, out, _ = self.main("--resume", self.run_dir().name, "--message", "continue", "--run-dir", str(self.runs))
         self.assertEqual(rc, 0, out)

@@ -16,7 +16,7 @@ from .transaction import LifecycleLock, TransactionJournal
 
 def _paths(): return InstallPaths.for_home(Path.home())
 def _efforts(release):
-    models = json.loads((release / "agents_inc/models.json").read_text()).get("models", {})
+    models = json.loads((release / "agents_inc/models.json").read_text(encoding="utf-8")).get("models", {})
     return {name: value["supported_efforts"] for name, value in models.items() if "supported_efforts" in value}
 def _is_own_console_script(path: Path) -> bool:
     """True when `path` is the console script pip or pipx generated for this package (it imports our cli)."""
@@ -103,12 +103,12 @@ def _claude(home: Path, *argv, timeout=60):
     claude = shutil.which("claude")
     if not claude: return None
     env = dict(os.environ, HOME=str(home))
-    try: return subprocess.run([claude, *argv], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
+    try: return subprocess.run([claude, *argv], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env, encoding="utf-8")
     except (OSError, subprocess.SubprocessError): return None
 
 def _marketplace_path(home: Path, market: str) -> str | None:
     """The directory Claude Code registered for marketplace `market`, from its own known_marketplaces.json; None when unknown."""
-    try: entry = json.loads((home / ".claude/plugins/known_marketplaces.json").read_text()).get(market)
+    try: entry = json.loads((home / ".claude/plugins/known_marketplaces.json").read_text(encoding="utf-8")).get(market)
     except (OSError, ValueError, AttributeError): return None
     source = entry.get("source") if isinstance(entry, dict) else None
     path = source.get("path") if isinstance(source, dict) else None
@@ -163,7 +163,7 @@ def install_pane_mods(paths: InstallPaths, notices: list) -> None:
 
 def _retire_pane_mods(paths: InstallPaths, notices: list, listed) -> None:
     """Uninstall retired plugins only when listed; remove retired marketplaces only when registered. A failure is a notice."""
-    try: known = json.loads((paths.home / ".claude/plugins/known_marketplaces.json").read_text())
+    try: known = json.loads((paths.home / ".claude/plugins/known_marketplaces.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): known = {}
     known = known if isinstance(known, dict) else {}
     if listed is None:
@@ -239,6 +239,22 @@ def install(args):
         except OSError: pass
     return code
 
+def _install_defaults(paths, args):
+    from . import native
+    providers = args.allow_provider or []
+    scopes = args.allow_scope or []
+    for provider, scope in zip(providers, scopes):
+        native.write_default(paths, provider, scope)
+    if not (sys.stdin.isatty() and sys.stdout.isatty()): return
+    stored = native._read_json(paths.state / native.DEFAULTS_FILE)
+    for provider in native.FREE_PROVIDERS:
+        if provider in stored or provider in providers: continue
+        print(f"{_article(provider).capitalize()} {provider} guest agent sends {native.SENDS}. It writes only in <workspace>/.scratch. Choose none or ask for workspaces with confidential data (D94).")
+        print(f"Authorize {provider} guest agents in every workspace on this machine? all / ask / none [ask]: ", end="", flush=True)
+        scope = sys.stdin.readline().strip().lower()
+        native.write_default(paths, provider, scope if scope in native.DEFAULT_SCOPES else "ask")
+
+
 def _settings_consent(args, paths: InstallPaths, command: str, stdin=None) -> bool:
     """H (2026-11-11): print what install/repair adds to ~/.claude/settings.json; write only on --yes or a TTY yes.
     No change pending: True without asking. No TTY and no --yes: False, and print the command that applies it."""
@@ -272,7 +288,7 @@ def _report_install_failure(paths: InstallPaths, command: str, exc: Exception) -
         paths.state.mkdir(parents=True, exist_ok=True)
         marker = paths.state.joinpath(REPAIR_MARKER)
         stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-        marker.write_text(json.dumps({"command": command, "at": stamp, "error": detail}) + "\n")
+        marker.write_text(json.dumps({"command": command, "at": stamp, "error": detail}) + "\n", encoding="utf-8")
         marker.chmod(0o600)
     except OSError as err:
         print(f"FAIL: could not record the failure for doctor: {err}", file=sys.stderr)
@@ -306,10 +322,10 @@ def _install(args, source: Path):
                 if (paths.home / ".claude").is_dir() and host_hook.legacy_routes(paths):
                     receipt, link_notices = install_alias_links(paths, receipt, journal); notices.extend(link_notices)
             paths.roster.parent.mkdir(parents=True, exist_ok=True)
-            if not paths.roster.exists(): paths.roster.write_text("{}\n")  # empty, user-editable; never overwritten
+            if not paths.roster.exists(): paths.roster.write_text("{}\n", encoding="utf-8")  # empty, user-editable; never overwritten
             # Unowned cache for doctor's hook-drift check; not journaled, kept by uninstall.
             paths.state.mkdir(parents=True, exist_ok=True)
-            (paths.state / "source-checkout").write_text((str(Path(args.source).resolve()) if getattr(args, "source", None) else PACKAGED_SOURCE) + "\n")
+            (paths.state / "source-checkout").write_text((str(Path(args.source).resolve()) if getattr(args, "source", None) else PACKAGED_SOURCE) + "\n", encoding="utf-8")
             source_git.save_record(paths.state, git_state, staged.digest)  # #174: release, HEAD, bundle cleanliness
             # Receipt last: journal recovery of a "receipt" op unlinks the file, so any
             # failure before this point must leave the previous receipt in place.
@@ -440,10 +456,20 @@ def _handles(args) -> int:
     for h in rows:
         print(f"{h.get('id')}  {h.get('provider')}/{h.get('nickname')}  {h.get('state')}  chars {h.get('charsSent')}/{h.get('ceiling')}  restarts {h.get('restarts')} ({h.get('lastRestartReason') or 'none'})  thread {h.get('thread')}")
     return 0
+OPERATOR_ONLY = ("run", "repair", "install")  # D98 amendment 2026-12-01: only dispatch is excluded from the Bash sandbox
+
+def operator_only_refusal(command: str, argv: list[str]) -> str:
+    import shlex
+    return (f"agents-inc {command}: refused inside the sandbox. agents-inc run, repair and install are run by the operator in a "
+            f"terminal, not by a sandboxed session. Do not retry. Ask the operator to run: agents-inc {' '.join(shlex.quote(a) for a in argv)}")
+
+def _article(word: str) -> str: return "an" if word[:1].lower() in "aeiou" else "a"
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="agents-inc")
     subs = parser.add_subparsers(dest="command", required=True)
     p = subs.add_parser("install"); p.add_argument("--source"); p.add_argument("--yes", action="store_true", help="write ~/.claude/settings.json without asking"); p.add_argument("--no-sandbox-exclude", action="store_true", help="add no sandbox.excludedCommands entries"); p.add_argument("--adopt-existing-workerbee", action="store_true"); p.add_argument("--without-codex", action="store_true"); p.add_argument("--no-host-wiring", action="store_true"); p.add_argument("--no-mod", action="store_true"); p.add_argument("--agent-gate", choices=host_hook.AGENT_GATE_MODES); p.add_argument("--role", action="append", metavar="KEY=VALUE", help="store one roles item in the agents-inc settings file (VALUE default removes it); `agents-inc doctor` shows the effective values (D80)");p.add_argument("--legacy-routes", action=argparse.BooleanOptionalAction, default=None, help="keep the relay agent, mcp__agents-inc__run and @alias routes (off by default; the choice persists across repair)")
+    p.add_argument("--allow-provider", action="append", choices=("gemini", "mistral", "openrouter")); p.add_argument("--allow-scope", action="append", choices=("all", "ask", "none"))
     p = subs.add_parser("run"); p.add_argument("--model", required=True); p.add_argument("--effort", default="medium"); p.add_argument("--cwd", required=True); p.add_argument("--tools", action="store_true"); p.add_argument("--no-tools", action="store_true"); p.add_argument("--host-tools", action="store_true", help="tools off; the caller's host runs the tools the model names (the agents-inc:luna type)"); p.add_argument("--write", action="store_true"); p.add_argument("--network", action="store_true"); p.add_argument("--run-dir"); p.add_argument("--lead", metavar="RUN_DIR"); p.add_argument("--home-repo"); p.add_argument("--thread", metavar="FILE", help="keep one Codex thread in FILE: start it when missing or empty, resume it otherwise"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="kill Codex after SECONDS and exit 124 (the agents-inc:luna step limit)")
     p = subs.add_parser("mcp", help="workspace-bound MCP server"); p.add_argument("--cwd", required=True); p.add_argument("--allow-writes", action="store_true", help="permit write tasks and host gate commands")
     p = subs.add_parser("dispatch"); p.add_argument("--rules", action="store_true", help="list every refusal rule id and statement"); p.add_argument("--print-template", action="store_true", help="print a worked slots file"); p.add_argument("--slots"); p.add_argument("--model"); p.add_argument("--effort"); p.add_argument("--cwd"); p.add_argument("--tier", choices=("grunt",)); p.add_argument("--run-dir"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--resume"); p.add_argument("--message"); p.add_argument("--home-repo"); p.add_argument("--serve", metavar="RUN_DIR"); p.add_argument("--poll-interval", type=float, default=1.0); p.add_argument("--idle-timeout", type=float, default=600.0); p.add_argument("--cancel", metavar="RUN_DIR"); p.add_argument("--wait", nargs=2, metavar=("RUN_DIR", "REQUEST_ID")); p.add_argument("--timeout", type=float, default=600.0)
@@ -456,17 +482,25 @@ def main(argv=None):
     p = subs.add_parser("models"); p.add_argument("verb", nargs="?", choices=("bump", "chain", "probe")); p.add_argument("alias", nargs="?"); p.add_argument("slug", nargs="?"); p.add_argument("extra", nargs="*"); p.add_argument("--unpin", action="store_true"); p.add_argument("--clear", action="store_true")
     p = subs.add_parser("report", help="draft a bug report or feature request for agents-inc; --submit files it"); p.add_argument("kind", choices=("bug", "feature")); p.add_argument("--title", required=True); p.add_argument("--body", required=True, help="text, or - to read stdin"); p.add_argument("--submit", action="store_true")
     p = subs.add_parser("luna", help="the native agents-inc:luna subagent type (spec 028)"); p.add_argument("verb", choices=("status", "on", "off", "begin", "end")); p.add_argument("--json", action="store_true"); p.add_argument("--session"); p.add_argument("--agent"); p.add_argument("--cwd", default="."); p.add_argument("--outcome", choices=("done", "failed", "quota-paused", "aborted")); p.add_argument("--usage", help="JSON object of step usage sums (end)"); p.add_argument("--task", help="the Agent description (begin)"); p.add_argument("--all", action="store_true", help="status of every native type (the mod reads this once at session start)")
-    p = subs.add_parser("native", help="guest agent types: native subagent types answered by a non-Claude model (spec 038)"); p.add_argument("verb", choices=("status", "on", "off", "allow", "begin", "end", "step")); p.add_argument("target", nargs="?", help="nickname or all (on|off); provider (allow)"); p.add_argument("--model"); p.add_argument("--provider"); p.add_argument("--workspace"); p.add_argument("--write-dir", action="append", help="a directory the free model may write (allow; repeatable; default .scratch)"); p.add_argument("--json", action="store_true"); p.add_argument("--session"); p.add_argument("--agent"); p.add_argument("--cwd", default="."); p.add_argument("--outcome", choices=("done", "failed", "quota-paused", "aborted")); p.add_argument("--usage"); p.add_argument("--task"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="step: give up on the provider after SECONDS (exit 124)"); p.add_argument("--thread", metavar="FILE", help="step: accepted and ignored; stateless models resend the whole conversation")
+    p = subs.add_parser("native", help="guest agent types: native subagent types answered by a non-Claude model (spec 038)"); p.add_argument("verb", choices=("status", "on", "off", "allow", "default", "deny", "begin", "end", "step")); p.add_argument("target", nargs="?", help="nickname or all (on|off); provider (allow)"); p.add_argument("scope", nargs="?"); p.add_argument("--model"); p.add_argument("--provider"); p.add_argument("--workspace"); p.add_argument("--write-dir", action="append", help="a directory the free model may write (allow; repeatable; default .scratch)"); p.add_argument("--json", action="store_true"); p.add_argument("--session"); p.add_argument("--agent"); p.add_argument("--cwd", default="."); p.add_argument("--outcome", choices=("done", "failed", "quota-paused", "aborted")); p.add_argument("--usage"); p.add_argument("--task"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="step: give up on the provider after SECONDS (exit 124)"); p.add_argument("--thread", metavar="FILE", help="step: accepted and ignored; stateless models resend the whole conversation")
     p = subs.add_parser("handles", help="list or retire persisted delegate handles (spec 048)"); p.add_argument("verb", choices=("list", "retire")); p.add_argument("id", nargs="?"); p.add_argument("--agent"); p.add_argument("--session"); p.add_argument("--cwd", default="."); p.add_argument("--json", action="store_true")
     p = subs.add_parser("narrate", help="speak a short digest of each new Claude Code assistant message (prototype)"); p.add_argument("verb", choices=("on", "off", "status", "run")); p.add_argument("--summarizer", choices=("luna", "local"), default="luna"); p.add_argument("--voice", default="Samantha"); p.add_argument("--transcript"); p.add_argument("--decide-only", action="store_true"); p.add_argument("--once", action="store_true"); p.add_argument("--dry-run", action="store_true")
     subs.add_parser("rollback"); p = subs.add_parser("uninstall"); p.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv); paths = _paths()
+    if args.command in OPERATOR_ONLY:
+        from .dispatch import caller_sandbox  # lazy: dispatch imports from cli
+        if caller_sandbox(honor_override=False):
+            print(operator_only_refusal(args.command, sys.argv[1:] if argv is None else list(argv)), file=sys.stderr); return 69
     try:
         if args.command == "handles": return _handles(args)
         if args.command == "mcp":
             from . import public_mcp
             return public_mcp.serve(Path(args.cwd), args.allow_writes, sys.stdin, sys.stdout)
-        if args.command == "install": return install(args)
+        if args.command == "install":
+            if len(args.allow_provider or []) != len(args.allow_scope or []): parser.error("--allow-provider and --allow-scope must be paired")
+            code = install(args)
+            if code == 0: _install_defaults(paths, args)
+            return code
         if args.command == "luna":
             from . import luna_native  # works before the receipt check: the mod asks at every session start
             if args.verb in ("begin", "end"):
@@ -532,7 +566,7 @@ def main(argv=None):
                 elif report.untested: print("NOT READY: not tested now: " + ", ".join(report.untested))  # FR-018: never READY on an untested path
                 else: print("READY")
                 if "WB_REPAIR_FAILED" in report.codes:
-                    try: info = json.loads(paths.state.joinpath(REPAIR_MARKER).read_text())
+                    try: info = json.loads(paths.state.joinpath(REPAIR_MARKER).read_text(encoding="utf-8"))
                     except (OSError, ValueError): info = {}
                     print(f"WB_REPAIR_FAILED: last {info.get('command', 'repair')} failed at {info.get('at', '?')}: {info.get('error', '?')}; run agents-inc repair from a normal terminal")
                 print("agent gate: {} ({})".format(*host_hook.agent_gate_mode(paths)))

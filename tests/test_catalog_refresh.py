@@ -26,7 +26,7 @@ class TestCatalogRefreshDryRun:
         # Copy models.json to tmp
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
         original_bytes = models_path.read_bytes()
 
         # Call refresh with fixture
@@ -48,7 +48,7 @@ class TestCatalogRefreshDryRun:
         """Dry-run lists exactly 3 'would mark unavailable' lines."""
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
 
         from agents_inc import catalog_refresh
         fixture_path = Path(__file__).parent / "fixtures" / "012" / "openrouter_models.json"
@@ -65,14 +65,14 @@ class TestCatalogRefreshApply:
         """Apply mode adds new free text model with tasks_good: []."""
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
 
         from agents_inc import catalog_refresh
         fixture_path = Path(__file__).parent / "fixtures" / "012" / "openrouter_models.json"
         lines = catalog_refresh.refresh(apply=True, from_file=str(fixture_path), models_path=str(models_path))
 
         # Read the updated models.json
-        with open(models_path) as f:
+        with open(models_path, encoding="utf-8") as f:
             data = json.load(f)
 
         # Check: new free text model is added
@@ -87,14 +87,14 @@ class TestCatalogRefreshApply:
         """Apply mode marks non-text (audio) models unavailable."""
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
 
         from agents_inc import catalog_refresh
         fixture_path = Path(__file__).parent / "fixtures" / "012" / "openrouter_models.json"
         lines = catalog_refresh.refresh(apply=True, from_file=str(fixture_path), models_path=str(models_path))
 
         # Read the updated models.json
-        with open(models_path) as f:
+        with open(models_path, encoding="utf-8") as f:
             data = json.load(f)
 
         # Check: audio model is marked unavailable
@@ -113,18 +113,18 @@ class TestCatalogRefreshApply:
             STALE_IDS[1]: {"status": "unavailable", "reason": "zdr"},
             "some-other-model": {"status": "unavailable", "reason": "withdrawn"},
         }
-        overlay_path.write_text(json.dumps(overlay))
+        overlay_path.write_text(json.dumps(overlay), encoding="utf-8")
 
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
 
         from agents_inc import catalog_refresh
         fixture_path = Path(__file__).parent / "fixtures" / "012" / "openrouter_models.json"
         lines = catalog_refresh.refresh(apply=True, from_file=str(fixture_path), models_path=str(models_path))
 
         # Check: overlay is cleared for refreshed stale IDs but preserves unrelated entries
-        with open(overlay_path) as f:
+        with open(overlay_path, encoding="utf-8") as f:
             updated_overlay = json.load(f)
 
         for stale_id in STALE_IDS:
@@ -140,7 +140,7 @@ class TestCatalogRefreshErrors:
         """Fetch error (missing file, urlopen fail) exits 2 and doesn't modify file."""
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
         original_bytes = models_path.read_bytes()
 
         from agents_inc import catalog_refresh
@@ -158,7 +158,7 @@ class TestCatalogRefreshErrors:
         """Dry-run with hermetic fixture raises if urlopen is called (no network)."""
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
 
         # Hermetic fixture blocks urlopen, so if we don't use from_file, it should raise
         from agents_inc import catalog_refresh
@@ -175,7 +175,7 @@ class TestCatalogRefreshCLI:
         """CLI default behavior is dry-run."""
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
         original_bytes = models_path.read_bytes()
 
         from agents_inc import catalog_refresh
@@ -189,7 +189,7 @@ class TestCatalogRefreshCLI:
         """CLI --apply flag enables apply mode."""
         models_path = tmp_path / "models.json"
         original = Path(__file__).parent.parent / "agents_inc" / "models.json"
-        models_path.write_text(original.read_text())
+        models_path.write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
 
         from agents_inc import catalog_refresh
         fixture_path = Path(__file__).parent / "fixtures" / "012" / "openrouter_models.json"
@@ -198,7 +198,7 @@ class TestCatalogRefreshCLI:
         assert exit_code == 0, f"Expected exit 0, got {exit_code}"
 
         # File should be modified
-        with open(models_path) as f:
+        with open(models_path, encoding="utf-8") as f:
             data = json.load(f)
         assert NEW_FREE_TEXT in data["models"], "New model should be added in apply mode"
 

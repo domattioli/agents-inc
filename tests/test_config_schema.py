@@ -19,25 +19,25 @@ class TestConfigSchema(unittest.TestCase):
         self.assertEqual(set(results.keys()), {"governance", "models", "protocols", "routing"})
 
     def test_malformed_governance_raises(self):
-        data = json.loads((ROOT / "agents_inc" / "governance.json").read_text())
+        data = json.loads((ROOT / "agents_inc" / "governance.json").read_text(encoding="utf-8"))
         del data["agents"]
         with self.assertRaises(ValueError):
             cs.GovernanceSchema.validate(data)
 
     def test_malformed_models_raises(self):
-        data = json.loads((ROOT / "agents_inc" / "models.json").read_text())
+        data = json.loads((ROOT / "agents_inc" / "models.json").read_text(encoding="utf-8"))
         data["models"]["haiku"]["vendor"] = 123  # wrong type
         with self.assertRaises(ValueError):
             cs.ModelsSchema.validate(data)
 
     def test_malformed_protocols_raises(self):
-        data = json.loads((ROOT / "agents_inc" / "protocols.json").read_text())
+        data = json.loads((ROOT / "agents_inc" / "protocols.json").read_text(encoding="utf-8"))
         data["required"].append("does_not_exist_in_properties")
         with self.assertRaises(ValueError):
             cs.ProtocolsSchema.validate(data)
 
     def test_malformed_routing_raises(self):
-        data = json.loads((ROOT / "agents_inc" / "routing.json").read_text())
+        data = json.loads((ROOT / "agents_inc" / "routing.json").read_text(encoding="utf-8"))
         del data["tiers"]["grunt"]["codex"]
         with self.assertRaises(ValueError):
             cs.RoutingSchema.validate(data)
@@ -47,11 +47,11 @@ class TestConfigSchema(unittest.TestCase):
             tdp = Path(td)
             for name in ("governance", "models", "protocols", "routing"):
                 (tdp / f"{name}.json").write_text(
-                    (ROOT / "agents_inc" / f"{name}.json").read_text()
+                    (ROOT / "agents_inc" / f"{name}.json").read_text(encoding="utf-8"), encoding="utf-8"
                 )
-            bad = json.loads((tdp / "routing.json").read_text())
+            bad = json.loads((tdp / "routing.json").read_text(encoding="utf-8"))
             del bad["required"]
-            (tdp / "routing.json").write_text(json.dumps(bad))
+            (tdp / "routing.json").write_text(json.dumps(bad), encoding="utf-8")
             with self.assertRaises(ValueError):
                 cs.validate_all(tdp)
 
@@ -60,13 +60,13 @@ class TestConfigSchema(unittest.TestCase):
             [sys.executable, "-c", "import agents_inc.config_schema"],
             cwd=str(ROOT),
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
         # Parse config_schema.py and check all imports are stdlib or agents_inc
         config_schema_path = ROOT / "agents_inc" / "config_schema.py"
-        tree = ast.parse(config_schema_path.read_text())
+        tree = ast.parse(config_schema_path.read_text(encoding="utf-8"))
         offenders = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):

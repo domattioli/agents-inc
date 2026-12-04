@@ -31,7 +31,7 @@ class TestRouterGoldenIdeal:
     def golden_data(self):
         """Load golden chains from fixture."""
         golden_path = Path(__file__).parent / "fixtures" / "012" / "router_golden.json"
-        with open(golden_path) as f:
+        with open(golden_path, encoding="utf-8") as f:
             return json.load(f)
 
     def _normalize_chain_for_gemini(self, chain):
@@ -66,7 +66,7 @@ class TestRouterGoldenIdeal:
 
     def _pin_codex(self, chain):
         """Golden predates the codex pin bumps; expect today's routing.json codex pin for each row's tier."""
-        tiers = json.loads((Path(__file__).resolve().parents[1] / "agents_inc" / "routing.json").read_text())["tiers"]
+        tiers = json.loads((Path(__file__).resolve().parents[1] / "agents_inc" / "routing.json").read_text(encoding="utf-8"))["tiers"]
         return [[p, tiers[t]["codex"] if p == "codex" else m, t, c] for p, m, t, c in chain]
 
     def _is_new_task(self, task):
@@ -276,7 +276,7 @@ class TestRouterCooldowns:
                 "cooldown_until": future_time,
             }
         }
-        (codex_dir / "backend-health.json").write_text(json.dumps(health_data))
+        (codex_dir / "backend-health.json").write_text(json.dumps(health_data), encoding="utf-8")
 
         chain_after = list(router.pick_model_chain(
             task="extract",
@@ -318,7 +318,7 @@ class TestRouterCooldowns:
                 "cooldown_until": future_time,
             }
         }
-        (codex_dir / "backend-health.json").write_text(json.dumps(health_data))
+        (codex_dir / "backend-health.json").write_text(json.dumps(health_data), encoding="utf-8")
 
         chain_after = list(router.pick_model_chain(
             task="summarize",
@@ -362,7 +362,7 @@ class TestRouterCooldowns:
                 "cooldown_until": future_time,
             }
         }
-        (codex_dir / "backend-health.json").write_text(json.dumps(health_data))
+        (codex_dir / "backend-health.json").write_text(json.dumps(health_data), encoding="utf-8")
 
         chain_after = list(router.pick_model_chain(
             task="summarize",
@@ -406,7 +406,7 @@ class TestRouterCooldowns:
                 "cooldown_until": future_time,
             }
         }
-        (codex_dir / "backend-health.json").write_text(json.dumps(health_data))
+        (codex_dir / "backend-health.json").write_text(json.dumps(health_data), encoding="utf-8")
 
         chain_after = list(router.pick_model_chain(
             task="summarize",
@@ -582,7 +582,7 @@ class TestRouterCaps:
             "mistral": {"status": "degraded", "cooldown_until": future_time},
             "gemini": {"status": "degraded", "cooldown_until": future_time},
         }
-        (codex_dir / "backend-health.json").write_text(json.dumps(health_data))
+        (codex_dir / "backend-health.json").write_text(json.dumps(health_data), encoding="utf-8")
 
         # openrouter at cap
         db_path = codex_dir / "usage.db"
@@ -648,7 +648,7 @@ class TestBadTaskRefused:
         from agents_inc.install import free_launch
 
         catalog = tmp_path / "models.json"
-        catalog.write_text(json.dumps({"models": {"codestral-latest": {"tasks_bad": ["extract"]}}}))
+        catalog.write_text(json.dumps({"models": {"codestral-latest": {"tasks_bad": ["extract"]}}}), encoding="utf-8")
         monkeypatch.setattr(free_launch, "MODELS_PATH", catalog)
         routing = {"optional_allowed_tasks": ["extract", "summarize"]}
         slots = {"TASK_KIND": "extract", "CLASSIFICATION": "public (x)"}

@@ -1,4 +1,5 @@
 """Regression gates for Astra review 2 policy/gateway rows."""
+from contextlib import closing
 import sqlite3, tempfile, unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -69,13 +70,13 @@ class AstraGroup2Test(unittest.TestCase):
 
     def test_05_final_denial_and_identity_are_audited(self):
         result = self.dispatch(route=Route("gemini", "gemini-pro", "grunt", "http"))
-        with sqlite3.connect(self.ws / ".workerbees/control.sqlite") as c:
+        with closing(sqlite3.connect(self.ws / ".workerbees/control.sqlite")) as c:
             row = c.execute("SELECT allowed,reason_code,sender,recipient,operation FROM decisions WHERE node_id=?", (result.node_id,)).fetchone()
         self.assertEqual(row, (0, "PROVIDER_NOT_EXECUTABLE", "supervisor", "worker", "request"))
 
     def test_05_invalid_envelope_is_audited(self):
         result = self.dispatch(make_envelope(protocol="bogus"))
-        with sqlite3.connect(self.ws / ".workerbees/control.sqlite") as c:
+        with closing(sqlite3.connect(self.ws / ".workerbees/control.sqlite")) as c:
             self.assertEqual(c.execute("SELECT reason_code FROM decisions WHERE node_id=?", (result.node_id,)).fetchone()[0], "ENVELOPE_INVALID")
 
     def test_06_zero_calls_and_token_caps_deny(self):

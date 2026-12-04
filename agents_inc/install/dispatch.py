@@ -5,14 +5,16 @@ Only the status line goes to stdout. Everything else lands in the run directory.
 from __future__ import annotations
 import base64
 import contextlib
-import fcntl
 import hashlib
 import hmac
 import importlib.util
 import io
 import json
 import os
-import pwd
+try:
+    import pwd
+except ImportError:
+    pwd = None
 import re
 import secrets
 import shlex
@@ -32,10 +34,11 @@ from agents_inc.datafiles import repo_file, repo_root
 from . import free_launch, live_events, rules
 from .live_events import EventSink, _stream_run
 from .runtime import QUOTA_PATTERN, kill_and_reap
+from .read_denylist import SECRET_READ_GLOBS, carried_deny_paths
 
 _LIVE_SINK: EventSink | None = None  # spec 027: events.jsonl writer of the dispatch run in progress
 EXIT_CANCELLED = 130  # spec 027 FR-011: the shell's code for a run ended by SIGINT
-CANCEL_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+CANCEL_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGINT") if hasattr(signal, name))
 CANCEL_GRACE_S = 5.0  # `--cancel`: seconds between SIGTERM and SIGKILL
 
 
@@ -289,7 +292,7 @@ def snapshot(*args: str, cwd: Path, scripts: Path = SCRIPTS) -> tuple[int, str]:
     if Path(scripts) != SCRIPTS:
         _check_pinned(script)
     res = subprocess.run([sys.executable, str(script), *args],
-                         cwd=str(cwd), capture_output=True, text=True)
+                         cwd=str(cwd), capture_output=True, text=True, encoding="utf-8")
     return res.returncode, res.stdout + res.stderr
 
 
@@ -309,7 +312,7 @@ def _git_rev_parse(cwd, strip: bool):
     env = {k: v for k, v in os.environ.items() if k != "LANGUAGE" and not (strip and k in _GIT_LOCATORS)}
     env["LC_ALL"] = "C"  # the "not a git repository" match below needs git's English message
     return subprocess.run(["git", "-C", str(cwd), "rev-parse", "--is-inside-work-tree"],
-                          capture_output=True, text=True, env=env)
+                          capture_output=True, text=True, env=env, encoding="utf-8")
 
 
 def in_git_work_tree(cwd) -> bool | None:
@@ -373,7 +376,7 @@ def broad_cwd(cwd) -> str | None:
     homes: list[Path] = []
     try:
         homes.append(Path(pwd.getpwuid(os.getuid()).pw_dir))
-    except (KeyError, OSError):
+    except (AttributeError, KeyError, OSError):
         pass
     homes.append(Path.home())  # $HOME, which can differ from the account's home
     for home in dict.fromkeys(homes):
@@ -425,7 +428,7 @@ def write_capability(kind: str | None, spec: dict, bash_allow=(), check_grants: 
         return "a Lead runs Workers"
     if kind == "free":
         return None  # the wrapper sends text to the provider; the provider has no file or shell access
-    if kind == "codex":  # write False: the Codex permission profile grants cwd read only (runtime.permission_profile)
+    if kind == "codex":  # write False: the Codex permission profile grants no writes (reads: D93 read parity, runtime.permission_profile)
         return None if spec.get("codex_write") is False else "Codex write access is on (CODEX_WRITE, or PERMISSION_MODE acceptEdits/bypassPermissions)"
     if kind == "claude":
         mode = spec.get("permission_mode")
@@ -561,6 +564,7 @@ def grants_section(allowed: list, disallowed: list, bash_allow: list, permission
             "A call outside ALLOWED stops with a harness message such as \"This command requires approval\": that is a "
             "missing grant, not a policy refusal. Never route around it. If the task needs the call, stop, record the exact "
             "command, and hand back; if it is incidental, continue and report it. "
+            "A refused command is reported by dispatch with the BASH_ALLOW prefix that would allow it. "
             + ((f"No shell: this run has Read, Glob and Grep{' and the ask_lead tool (' + ASK_TOOL + ')' if ask else ''} "
                 "only.\n") if read_only else
                "One plain command per Bash call: no cd, &&, ;, pipes, loops, or shell variables; a compound command "
@@ -589,11 +593,6 @@ CLAUDE_WORKER_DENY = (".ssh", ".config", ".codex-bridge", ".codex", ".local", ".
 # #94: a broker Claude Worker already runs under our seatbelt. Its own Claude Code Bash sandbox would nest sandbox-exec
 # (rc 71, sandbox_apply: Operation not permitted), so the Worker turns that sandbox off for itself.
 WORKER_SETTINGS = '{"sandbox": {"enabled": false}}'
-# --restricted ignores the user's settings files, so their secret-file deny rules vanish; dispatch passes its own
-# (a --settings value still applies under --restricted). Mirrors the secret-path shapes of the other guards here.
-SECRET_READ_GLOBS = (
-    "**/.env", "**/.env.*", "**/*.env", "**/*.pem", "**/*.key", "**/id_rsa*", "**/id_ed25519*", "**/.netrc",
-    "**/.npmrc", "**/.pypirc", "**/credentials*", "**/*.p12", "**/*.pfx", "**/.aws/**", "**/.ssh/**", "**/.gnupg/**")
 
 
 def worker_settings_arg(base: bool, read_only: bool) -> str | None:
@@ -607,10 +606,14 @@ def worker_settings_arg(base: bool, read_only: bool) -> str | None:
     return json.dumps(settings)
 # #94: AGENTS_INC_ALLOW_SANDBOXED=1 lets dispatch start inside another sandbox (tests, a caller that knows better).
 ALLOW_SANDBOXED_ENV = "AGENTS_INC_ALLOW_SANDBOXED"
-SANDBOX_FIX = ('do not retry unchanged; two routes: (a) rerun as one plain command with no cd, &&, ;, pipe, redirect, heredoc or $(...) '
-               '(add "agents-inc dispatch *" to sandbox.excludedCommands; `agents-inc repair --yes` adds it); (b) for Claude rungs set '
-               'sandbox.network.allowedDomains ["api.anthropic.com"] in ~/.claude/settings.json')
-CODEX_NESTED_FIX = "Codex nesting fails (rc 71); use approved elevation or terminal; do not retry unchanged"
+SANDBOX_FIX = ('do not retry unchanged; ask the operator to add {"sandbox": {"excludedCommands": ["agents-inc dispatch *"]}} to '
+               '<project>/.claude/settings.local.json or the user-wide Claude Code settings file, then rerun '
+               '`agents-inc dispatch` as one plain command: no cd, &&, ;, pipe, redirect, heredoc, $(...) or env prefix. '
+               'The session never disables the sandbox (no dangerouslyDisableSandbox) and never edits settings files itself; '
+               'hand the setting to the operator.')
+CODEX_NESTED_FIX = "Codex nesting fails (rc 71); " + SANDBOX_FIX
+# A caller inside Codex Desktop's own sandbox: excludedCommands is a Claude Code setting and does not apply there.
+CODEX_DESKTOP_FIX = "Codex nesting fails (rc 71); use approved elevation or terminal; do not retry unchanged"
 PROBE_HOST, PROBE_TIMEOUT = "api.anthropic.com", 2.0
 _SANDBOX_NOTE: dict = {}  # run.json fields launch() sets when it proceeds inside a Claude Code sandbox
 
@@ -623,10 +626,11 @@ class CallerSandboxed(RuntimeError):
         self.fix, self.code = fix, code
 
 
-def caller_sandbox(env=None) -> str | None:
-    """#94: name the sandbox this dispatch process runs in, else None. ALLOW_SANDBOXED_ENV=1 skips the check."""
+def caller_sandbox(env=None, honor_override: bool = True) -> str | None:
+    """#94: name the sandbox this dispatch process runs in, else None. ALLOW_SANDBOXED_ENV=1 skips the check unless
+    honor_override is False (the operator-only refusal for run, repair and install never takes the override; sol 0.9.0 #12)."""
     env = os.environ if env is None else env
-    if env.get(ALLOW_SANDBOXED_ENV) == "1":
+    if honor_override and env.get(ALLOW_SANDBOXED_ENV) == "1":
         return None
     if env.get("SANDBOX_RUNTIME"):
         return "SANDBOX_RUNTIME is set (Claude Code Bash sandbox)"
@@ -973,7 +977,7 @@ def _caller_sandbox_refusal(kind: str) -> "CallerSandboxed | None":
     if not where:
         return None
     if where.startswith("CODEX_SANDBOX"):  # 662ddd7: Codex Desktop cannot nest the Codex sandbox, whatever the rung
-        return CallerSandboxed(where, CODEX_NESTED_FIX, "caller-sandboxed-codex")
+        return CallerSandboxed(where, CODEX_DESKTOP_FIX, "caller-sandboxed-codex")
     if not where.startswith("SANDBOX_RUNTIME") or not api_reachable():
         return CallerSandboxed(where)
     if kind != "claude":
@@ -1034,14 +1038,14 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
             argv = [SANDBOX_EXEC, "-f", str(profile)] + argv
         limit = _turn_timeout()
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=str(cwd), text=True, start_new_session=True, **extra)
+                                cwd=str(cwd), text=True, encoding="utf-8", start_new_session=True, **extra)
         sink = _LIVE_SINK  # spec 027: the run path installs it; None outside a dispatch run
         # kills the group at the deadline (rc 124, TIMEOUT_MARK) and on cancellation (KeyboardInterrupt included)
         rc, stdout, stderr = _stream_run(proc, prompt, limit, (lambda ln: sink.line("claude", ln)) if sink else None,
                                          mark=TIMEOUT_MARK)
         text, session, is_error, usage = parse_claude_output(stdout)
         return {"rc": rc, "stdout": text, "stderr": stderr, "argv": argv, "session_id": session,
-                "is_error": is_error, "usage": usage}
+                "is_error": is_error, "usage": usage, "denied_commands": denied_bash_commands(claude_result_payload(stdout))}
     from .cli import _efforts, _paths
     from .receipt import InstallReceipt
     from .runtime import run_codex
@@ -1057,7 +1061,7 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), _auth_hint(read_only):
         rc = run_codex(model, effort, cwd, io.StringIO(prompt), receipt, _efforts(paths.current.resolve()), env=env,
                        extra_deny=_BROKER_DENY if _BROKER_SAFE_WRITES else (), isolate_home=_BROKER_SAFE_WRITES or read_only,
-                       no_extensions=read_only,
+                       no_extensions=read_only, read_parity=True,
                        thread_out=None if lead_dir else thread, resume_thread=resume, worker=worker,
                        tools=codex_write or lead_dir is not None or read_tools, write=codex_write, lead_dir=lead_dir,
                        network=codex_write and codex_network and lead_dir is None, timeout_s=_turn_timeout(),
@@ -1084,30 +1088,48 @@ def _auth_hint(read_only: bool):
         raise
 
 
+def denied_bash_commands(payload) -> list[dict]:
+    """Extract denied Bash commands and their suggested allow prefixes."""
+    import shlex
+    out = []
+    denials = payload.get("permission_denials", []) if isinstance(payload, dict) else []
+    if not isinstance(denials, list): return out
+    for denial in denials:
+        if not isinstance(denial, dict) or denial.get("tool_name") != "Bash": continue
+        inp = denial.get("tool_input")
+        command = inp.get("command") if isinstance(inp, dict) else None
+        if not isinstance(command, str) or not command.strip(): continue
+        try: words = shlex.split(command, posix=True)
+        except ValueError: words = command.split()
+        if not words: continue
+        count = 2 if words[0] in ("python3", "python", "pip", "git", "npm", "uv", "/usr/bin/time") else 1
+        out.append({"command": command, "prefix": " ".join(words[:count])})
+    return out
+
+
+def record_denied_commands(spec: dict, result: dict) -> None:
+    denied = result.get("denied_commands", [])
+    spec["denied_commands"] = denied
+    for entry in denied:
+        print(f'denied: Bash `{entry["command"]}`; to allow it add BASH_ALLOW {json.dumps([entry["prefix"]])} to the slots (the default allowlist does not change)', file=sys.stderr)
+
+
+def claude_result_payload(stdout: str):
+    for line in reversed((stdout or "").splitlines()):
+        try: data = json.loads(line)
+        except (ValueError, TypeError): continue
+        if isinstance(data, dict) and data.get("type") == "result": return data
+    try: data = json.loads(stdout)
+    except (ValueError, TypeError): return None
+    return data if isinstance(data, dict) and "result" in data else None
+
+
 def parse_claude_output(stdout: str) -> tuple:
     """(text, session_id, is_error, usage) from Claude stdout (spec 027 R1).
 
     The last `type: "result"` line of a stream-json run wins; else the whole stdout as one legacy json payload
     (it must carry `result`); else the raw stdout. Never raises."""
-    payload = None
-    for line in reversed((stdout or "").splitlines()):
-        line = line.strip()
-        if not line.startswith("{"):
-            continue
-        try:
-            data = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(data, dict) and data.get("type") == "result":
-            payload = data
-            break
-    if payload is None:
-        try:
-            data = json.loads(stdout)
-        except (ValueError, TypeError):
-            data = None
-        if isinstance(data, dict) and "result" in data:
-            payload = data
+    payload = claude_result_payload(stdout)
     if payload is None:
         return stdout, None, False, None
     return (str(payload.get("result", "")), payload.get("session_id"), bool(payload.get("is_error")),
@@ -1431,7 +1453,7 @@ def _run_gates(spec: dict, report_path: Path | None = None) -> tuple[list, str |
                     run_argv, env = [SANDBOX_EXEC, "-f", str(profile)] + list(argv), {**os.environ, "TMPDIR": tmp}
                 res = subprocess.run(run_argv, cwd=str(wd), shell=False, env=env,
                                      stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                                     timeout=g["timeout_s"])
+                                     timeout=g["timeout_s"], encoding="utf-8")
                 tail = ((res.stdout or "") + (res.stderr or "")).encode()[-2048:].decode("utf-8", "ignore")
                 row.update(rc=res.returncode, excerpt=screen_text(tail, 2048))
                 row["last_line"] = _last_line(row["excerpt"])
@@ -2095,7 +2117,7 @@ def run(args) -> int:
             spec = _read_run_json(run_dir) or {"run_id": run_id, "kind": kind, "model": model, "effort": effort,
                                                 "schema_version": 1, "cwd": str(cwd), "rc": None, "outcome": None,
                                                 "session_id": None}
-            code = _launch_failed(spec, run_dir, CallerSandboxed(where, CODEX_NESTED_FIX, "caller-sandboxed-codex"),
+            code = _launch_failed(spec, run_dir, CallerSandboxed(where, CODEX_DESKTOP_FIX, "caller-sandboxed-codex"),
                                   getattr(args, "home_repo", None))
         else:
             code = _run_dir_phase(args, model, kind, effort, slots, slots_path, cwd, run_id, run_dir)
@@ -2165,7 +2187,7 @@ def _process_start(pid: int) -> str | None:
     """`ps` start time of a process: tells a recorded group leader from an unrelated process that took its pid."""
     try:
         out = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
-                             timeout=5).stdout.strip()
+                             timeout=5, encoding="utf-8").stdout.strip()
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     return out or None
@@ -2298,12 +2320,6 @@ def _run_dir_phase(args, model, kind, effort, slots, slots_path, cwd, run_id, ru
                           f"{refusal}: {refusal.detail}")
             return EXIT_USAGE
     globs = scope_globs(_slot_str("FILES_IN_SCOPE", slots.get("FILES_IN_SCOPE", "")))
-    if kind == "codex":  # #167: the Codex sandbox reads only inside cwd; warn, never refuse
-        outside = outside_cwd_paths(_slot_str("TASK", slots.get("TASK", "")) + "\n"
-                                    + _slot_str("FILES_IN_SCOPE", slots.get("FILES_IN_SCOPE", "")), cwd)
-        if outside:
-            print(f"warning: {model} is a Codex delegate and cannot read outside cwd {cwd}: {' '.join(outside)}; "
-                  "copy the text inside cwd or inline it in the brief", file=sys.stderr)
     gates, bash_allow, why = _grants_from_slots(slots, cwd, sdir)
     if globs:
         why = ("refused-scope", f"FILES_IN_SCOPE has glob patterns the scope gate cannot match: {' '.join(globs)}; list exact paths")
@@ -2455,6 +2471,7 @@ def _run_dir_phase(args, model, kind, effort, slots, slots_path, cwd, run_id, ru
                         **({"read_tools": True} if kind == "codex" and spec["task_access"] == "read" else {}))
     except Exception as exc:
         return _launch_failed(spec, run_dir, exc, getattr(args, "home_repo", None))
+    if kind == "claude": record_denied_commands(spec, result)
     spec.update(_SANDBOX_NOTE)
     if lead_dir is not None:
         _record_lead(spec, lead_dir)
@@ -2588,7 +2605,7 @@ def _resume_turn(args, holder: dict) -> int:
         holder["refusal"] = "refused-resume"
         return EXIT_USAGE
     if not args.message:
-        print("dispatch: --resume needs --message", file=sys.stderr)
+        print("dispatch: --resume needs --message: the text of the next turn, for example --message 'continue from where you stopped'", file=sys.stderr)
         _emit_refusal("resume-refused", "--resume without --message")
         holder["refusal"] = "refused-resume"
         return EXIT_USAGE
@@ -2701,6 +2718,7 @@ def _resume_turn(args, holder: dict) -> int:
         # the failed attempt is a turn: the broker reads it back as outcome red / reason launch-failed
         spec.setdefault("resumes", []).append({"rc": -1, "out": str(run_dir / f"stdout.{n}.md")})
         return _launch_failed(spec, run_dir, exc, home, f"stdout.{n}.md")
+    if kind == "claude": record_denied_commands(spec, result)
     out_path = run_dir / f"stdout.{n}.md"
     _wtext(out_path, result["stdout"])
     _wtext(run_dir / f"stderr.{n}.txt", result["stderr"])
@@ -2824,7 +2842,7 @@ _NEW_IMPERATIVE = r"(?:do|don't|must|should|please|also|then|first|never|will|ca
 _CLAUSE_SPLIT2_RE = re.compile(r";|\n|:(?=\s|$)|(?<=[.!?])\s+|,\s*(?:and\s+|but\s+|then\s+)?(?=" + _NEW_IMPERATIVE + r")"
                                r"|(?<=[\w'\"`)])\s+(?:and\s+)?(?:then|but|do)\s+(?=(?:not\b|" + _NEW_IMPERATIVE + r"))", re.IGNORECASE)
 # R3: a quoted settings path is a diagnostic only when the quote itself reports an error.
-_SETTINGS_PATH_RE = re.compile(_HOME_ALT + r"/(?:\.claude/settings(?:\.local)?\.json|\.config/agents-inc/settings\.json)(?![\w./-])")
+_SETTINGS_PATH_RE = re.compile(_HOME_ALT + r"/(?:\.claude/settings(?:\.local)?\.json|\.config/agents-inc/settings\.json)(?:\.\w+)?(?![\w./-])")
 _QUOTED_RE = re.compile(r"'[^'\n]*'|\"[^\"\n]*\"|`[^`\n]*`")
 _ERROR_MARKER_RE = re.compile(r"error|denied|refused|not permitted|permission|blocked|failed|cannot|could not|no such file|EACCES|EPERM", re.IGNORECASE)
 # 045 FR-003 (#155 i): "the run failed" names a run, it does not order one; only these nouns after a determiner are dropped.
@@ -2866,7 +2884,8 @@ def _blank_diagnostic_paths(value: str) -> str:
     """R3: blank a quoted settings path when the quote itself is an error report (a marker word that comes before any
     access word in the quote) and nothing outside the quotes asks for access or tells the reader to act on it."""
     outside = _QUOTED_RE.sub(" ", value)
-    if _ACCESS_REQ_RE.search(outside) or _FOLLOW_RE.search(_NOUN_FOLLOW_RE.sub(" ", outside)):
+    if (_FOLLOW_RE.search(_NOUN_FOLLOW_RE.sub(" ", outside)) or
+            (_ACCESS_REQ_RE.search(outside) and (_BACKREF_RE.search(outside) or re.search(r"\bthe\s+(?:path|settings)\b", outside, re.I)))):
         return value
 
     def quote(q):
@@ -3449,7 +3468,8 @@ def _in_worker_scope(run_dir: Path, rid: str, out, fn, spec: dict | None = None)
             if spec and spec.get("parent_run_id"):
                 _GRANT_CEILING = (list(spec.get("parent_allowed_tools") or []), list(spec.get("parent_disallowed_tools") or []))
             codex_home = os.environ.get("CODEX_HOME")  # read, never logged
-            _BROKER_DENY = (Path(run_dir).resolve(),) + ((Path(codex_home).resolve(),) if codex_home else ())
+            carried = tuple(Path(x) for x in carried_deny_paths())
+            _BROKER_DENY = (Path(run_dir).resolve(),) + ((Path(codex_home).resolve(),) if codex_home else ()) + carried
             return fn(), None
         except Exception as exc:  # one bad request never stops the broker
             return REQ_RED, f"dispatch-exception:{type(exc).__name__}"
@@ -3757,6 +3777,7 @@ def _take_broker_lock(root: Path) -> tuple[int | None, str]:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("not a regular file")
         try:
+            import fcntl
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raw = os.pread(fd, 32, 0).decode("ascii", "replace").strip()

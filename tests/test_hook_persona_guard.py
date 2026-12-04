@@ -173,12 +173,12 @@ class DuplicateWarningTest(_Home):
         self.run_hook("agent-nudge", payload("Workhorse fix parser", session="S1"))
         entries = list((self.paths.state / "inflight").glob("*.json"))
         self.assertEqual(len(entries), 1)
-        data = json.loads(entries[0].read_text())
+        data = json.loads(entries[0].read_text(encoding="utf-8"))
         data["expires"] = time.time() - 1
-        entries[0].write_text(json.dumps(data))
+        entries[0].write_text(json.dumps(data), encoding="utf-8")
         result, _ = self.run_hook("agent-nudge", payload("Workhorse fix parser", session="S2"))
         self.assertNotIn("duplicate", self.context(result).lower())
-        self.assertEqual(json.loads(entries[0].read_text())["session_id"], "S2")
+        self.assertEqual(json.loads(entries[0].read_text(encoding="utf-8"))["session_id"], "S2")
 
     def test_foreground_completion_releases_entry(self):
         self.run_hook("agent-nudge", payload("Workhorse fix parser", session="S1"))
@@ -194,7 +194,7 @@ class DuplicateWarningTest(_Home):
 
     def test_unwritable_registry_fails_open(self):
         self.paths.state.mkdir(parents=True, exist_ok=True)
-        (self.paths.state / "inflight").write_text("not a directory")
+        (self.paths.state / "inflight").write_text("not a directory", encoding="utf-8")
         result, err = self.run_hook("agent-nudge", payload("Workhorse fix parser", session="S1"))
         self.assertNotEqual(self.decision(result), "deny")
 

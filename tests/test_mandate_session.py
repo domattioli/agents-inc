@@ -30,6 +30,7 @@ sys.path.insert(0, str(RUNNER_DIR))
 import agent_runner  # noqa: E402
 
 
+@unittest.skipIf(os.name == "nt", 'bash wrapper script cannot run on Windows (out of scope for #138)')
 class MandateSessionTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -355,7 +356,7 @@ class MandateSessionTest(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(RUNNER_DIR / "agent_runner.py"), "follow-up", "job-aaaa",
              "--mandate", "M", "--role", "executive", "x"],
-            env=env, capture_output=True, text=True, timeout=30,
+            env=env, capture_output=True, text=True, timeout=30, encoding="utf-8",
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("follow-up does not accept mandate flags", result.stderr)
@@ -452,7 +453,7 @@ class MandateSessionTest(unittest.TestCase):
         finally:
             os.environ.pop("CODEX_BRIDGE_STUB_CAPTURE", None)
 
-        lines = [line for line in self.capture_path.read_text().splitlines() if line.strip()]
+        lines = [line for line in self.capture_path.read_text(encoding="utf-8").splitlines() if line.strip()]
         self.assertEqual(len(lines), 2)
         round2 = json.loads(lines[-1])
         self.assertEqual(round2["prompt"], short_question)
@@ -468,9 +469,9 @@ class MandateSessionTest(unittest.TestCase):
         agent_runner.submit(args)
         jobs = list(self.state_dir.glob("job-*/job.json"))
         self.assertEqual(len(jobs), 1)
-        job = json.loads(jobs[0].read_text())
+        job = json.loads(jobs[0].read_text(encoding="utf-8"))
         self.assertNotIn("mandate", job)
-        result_json = json.loads((jobs[0].parent / "result.json").read_text())
+        result_json = json.loads((jobs[0].parent / "result.json").read_text(encoding="utf-8"))
         self.assertNotIn("mandate", result_json)
         self.assertNotIn("role", result_json)
         self.assertNotIn("mode", result_json)

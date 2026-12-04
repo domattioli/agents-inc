@@ -26,7 +26,7 @@ class NoKeyLeak(unittest.TestCase):
         self.ws = Path(self.tmp.name) / "ws"; self.ws.mkdir()
         self.paths = InstallPaths.for_home(self.home)
         self.store = native_http.key_store(self.home); self.store.parent.mkdir(parents=True)
-        self.store.write_text(f"GEMINI_API_KEY={FAKE}\n"); self.store.chmod(0o600)
+        self.store.write_text(f"GEMINI_API_KEY={FAKE}\n", encoding="utf-8"); self.store.chmod(0o600)
         native.allow(self.paths, "gemini", str(self.ws))
 
     def child(self, srv, *args, stdin=""):
@@ -35,7 +35,7 @@ class NoKeyLeak(unittest.TestCase):
         env.update(HOME=str(self.home), PYTHONPATH=str(REPO), AGENTS_INC_NATIVE_GEMINI_URL=srv.url)
         self.assertNotIn(FAKE, " ".join(argv))
         self.assertFalse(any(FAKE in v for v in env.values()))
-        return subprocess.run(argv, input=stdin, env=env, cwd=str(self.ws), capture_output=True, text=True, timeout=60)
+        return subprocess.run(argv, input=stdin, env=env, cwd=str(self.ws), capture_output=True, text=True, timeout=60, encoding="utf-8")
 
     def files_hold_key(self):
         hits = []
@@ -44,6 +44,7 @@ class NoKeyLeak(unittest.TestCase):
                 if p.is_file() and p != self.store and FAKE.encode() in p.read_bytes(): hits.append(str(p))
         return hits
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_step_success_and_failures_leak_nothing(self):
         replies = [Reply(200, {"candidates": [{"content": {"parts": [{"text": '{"say": "hi", "tools": []}'}]}}]}),
                    Reply(429, {"error": f"quota for {FAKE}"}),

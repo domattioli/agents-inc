@@ -7,7 +7,7 @@ from typing import Callable
 
 from agents_inc.router import Route, _eligible
 
-_CATALOG = json.loads((Path(__file__).parent / "models.json").read_text())["models"]
+_CATALOG = json.loads((Path(__file__).parent / "models.json").read_text(encoding="utf-8"))["models"]
 
 
 @dataclass(frozen=True)

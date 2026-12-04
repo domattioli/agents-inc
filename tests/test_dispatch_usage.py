@@ -40,10 +40,10 @@ class LedgerAppendDefaultsTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             state, ws, rid = Path(d) / "state", Path(d) / "ws", "20261022T000000Z-haiku-abc123"
             (state / "dispatch-runs" / rid).mkdir(parents=True)
-            (state / "dispatch-runs" / rid / "usage.json").write_text(json.dumps(claude_usage(PAYLOAD)))
+            (state / "dispatch-runs" / rid / "usage.json").write_text(json.dumps(claude_usage(PAYLOAD)), encoding="utf-8")
             rc = host_ledger.cli(["append", "--workspace", str(ws), "--run-id", rid, "--verdict", "pass"], state)
             self.assertEqual(rc, 0)
-            rows = [json.loads(l) for l in (ws / ".workerbees" / "ledger.jsonl").read_text().splitlines()]
+            rows = [json.loads(l) for l in (ws / ".workerbees" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual((rows[-1]["input_tokens"], rows[-1]["output_tokens"], rows[-1]["cache_read"]),
                              (110, 25, 1000))
 
@@ -51,10 +51,10 @@ class LedgerAppendDefaultsTest(unittest.TestCase):
         with TemporaryDirectory() as d:
             state, ws, rid = Path(d) / "state", Path(d) / "ws", "r1"
             (state / "dispatch-runs" / rid).mkdir(parents=True)
-            (state / "dispatch-runs" / rid / "usage.json").write_text(json.dumps(claude_usage(PAYLOAD)))
+            (state / "dispatch-runs" / rid / "usage.json").write_text(json.dumps(claude_usage(PAYLOAD)), encoding="utf-8")
             host_ledger.cli(["append", "--workspace", str(ws), "--run-id", rid, "--verdict", "pass",
                              "--input-tokens", "7"], state)
-            row = json.loads((ws / ".workerbees" / "ledger.jsonl").read_text().splitlines()[-1])
+            row = json.loads((ws / ".workerbees" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()[-1])
             self.assertEqual(row["input_tokens"], 7)
 
 

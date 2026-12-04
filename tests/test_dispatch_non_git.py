@@ -35,15 +35,15 @@ class NonGitBase(DispatchBase):
         super().setUp()
         self.plain = self.root / "plain"
         self.plain.mkdir()
-        (self.plain / "notes.txt").write_text("hello\n")
+        (self.plain / "notes.txt").write_text("hello\n", encoding="utf-8")
         if dispatch.in_git_work_tree(self.plain) is not False:  # a skip here would hide every test below
             self.fail(f"{self.plain} is not a clear non-git dir; the non-git tests cannot run")
 
     def ro_slots(self, **extra) -> Path:
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         data.update(extra)
         path = self.root / "slots.json"
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
     def go(self, model, slots, cwd=None):
@@ -72,10 +72,11 @@ class ReadOnlyRunsTest(NonGitBase):
         self.assertNotIn("snapshot.json", prompt)
         self.assertNotIn("SNAPSHOT VERIFIER", prompt)
         self.assertIn("SNAPSHOT: skipped (non-git cwd, read-only delegate)", prompt)
-        trust = json.loads((self.state / "dispatch-runs" / spec["run_id"] / "trust.json").read_text())
+        trust = json.loads((self.state / "dispatch-runs" / spec["run_id"] / "trust.json").read_text(encoding="utf-8"))
         self.assertEqual(trust["snapshot"], "skipped")
         return spec
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_claude_plan_mode_runs_read_only(self):
         rc, out, _, rec = self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"))
         spec = self._assert_skipped(rc, out, rec, "claude")
@@ -83,6 +84,7 @@ class ReadOnlyRunsTest(NonGitBase):
         for denied in ("Bash", "Edit", "Write", "NotebookEdit"):
             self.assertIn(denied, spec["disallowed_tools"])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_codex_without_write_runs(self):
         rc, out, _, rec = self.go("luna", self.ro_slots(CODEX_WRITE="no"))
         self._assert_skipped(rc, out, rec, "codex")
@@ -100,9 +102,9 @@ class ReadOnlyRunsTest(NonGitBase):
     def test_resume_refuses_forged_write_grant(self):
         self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"))
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["permission_mode"] = "acceptEdits"
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             rc, _, err = self.main("--resume", self.run_dir().name, "--message", "go on", "--run-dir", str(self.runs))
@@ -153,15 +155,16 @@ class GitCwdUnchangedTest(NonGitBase):
         rc, out, _, _ = self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"), cwd=self.repo)
         self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out)
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["snapshot"] = "skipped"
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             rc, out, err = self.main("--resume", self.run_dir().name, "--message", "go on", "--run-dir", str(self.runs))
         self.assertEqual(rc, dispatch.EXIT_REFUSED, out + err)
         self.assertEqual(rec.calls, [])
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_resume_after_repo_removed_is_refused(self):
         work = self.repo
         rc, out, _, _ = self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"), cwd=work)
@@ -174,6 +177,7 @@ class GitCwdUnchangedTest(NonGitBase):
         self.assertEqual(rec.calls, [])
         self.assertIn("refused-non-git", err)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_resume_of_captured_read_only_run_after_repo_removed_is_refused(self):
         rc, out, _, _ = self.go("luna", self.ro_slots(CODEX_WRITE="no"), cwd=self.repo)
         self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out)
@@ -195,7 +199,7 @@ class FreePathTest(NonGitBase):
 
         def run_free(spec, prompt, run_dir, cwd, timeout=None):
             calls.append(prompt)
-            (Path(run_dir) / "stdout.md").write_text("ok reply")
+            (Path(run_dir) / "stdout.md").write_text("ok reply", encoding="utf-8")
             return {"rc": 0, "stdout": "ok reply", "stderr": "", "argv": ["wrapper"], "wrapper": "w",
                     "wrapper_sha256": "0" * 64, "session_id": None}
         with mock.patch.object(free_launch, "pre_checks", return_value=None), \
@@ -285,6 +289,7 @@ class CwdScopeTest(NonGitBase):
         self.assertIn(word, out)
         self.assertNotIn("not read-only", out)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_credential_dirs_refused(self):
         for name in (".codex", ".claude", ".ssh", ".config", ".local"):
             with self.subTest(name=name):
@@ -292,17 +297,20 @@ class CwdScopeTest(NonGitBase):
                 d.mkdir(parents=True)
                 self._refused(d, "a non-git dispatch never runs there")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_symlink_into_credential_dir_refused(self):
         (self.root / ".codex").mkdir()
         link = self.plain / "codexlink"
         link.symlink_to(self.root / ".codex")
         self._refused(link, "a non-git dispatch never runs there")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_symlink_to_home_refused(self):
         link = self.plain / "homelink"
         link.symlink_to(self.root)
         self._refused(link, "home directory")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_parent_of_home_refused(self):
         with mock.patch.object(dispatch, "in_git_work_tree", return_value=False):
             self._refused(self.root.parent, "home directory or a parent")
@@ -320,9 +328,9 @@ class CwdScopeTest(NonGitBase):
         rc, out, _, _ = self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"), cwd=self.plain)
         self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out)
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["cwd"] = str(cwd)
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             rc, out, err = self.main("--resume", self.run_dir().name, "--message", "go on", "--run-dir", str(self.runs))
@@ -330,6 +338,7 @@ class CwdScopeTest(NonGitBase):
         self.assertEqual(rec.calls, [])
         self.assertIn(word, err)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_case_variant_cwd_refused(self):  # identity compare
         if not self._case_insensitive():
             self.skipTest(f"{self.root} is on a case-sensitive volume; a case variant is a different folder there")
@@ -340,12 +349,14 @@ class CwdScopeTest(NonGitBase):
         with mock.patch.object(dispatch, "in_git_work_tree", return_value=False):
             self._refused(home_variant, "home directory")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_case_variant_cwd_refused_on_resume(self):
         if not self._case_insensitive():
             self.skipTest(f"{self.root} is on a case-sensitive volume")
         (self.root / ".codex").mkdir()
         self._resume_refused(self.root / ".CODEX", NEVER)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_symlinked_secret_target_parent_refused(self):  # cwd holds the real target of ~/.config
         target = self.root / "dots" / "config"
         target.mkdir(parents=True)
@@ -354,12 +365,14 @@ class CwdScopeTest(NonGitBase):
         (target / "sub").mkdir()
         self._refused(target / "sub", NEVER)  # inside the real target of ~/.config
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_symlinked_secret_target_parent_refused_on_resume(self):
         target = self.root / "dots" / "aws"
         target.mkdir(parents=True)
         (self.root / ".aws").symlink_to(target)
         self._resume_refused(self.root / "dots", "contains")
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_generic_dot_dir_and_library_refused(self):  # not in any list
         for name in (".kube", ".password-store", "Library"):
             with self.subTest(name=name):
@@ -367,6 +380,7 @@ class CwdScopeTest(NonGitBase):
                 d.mkdir(parents=True)
                 self._refused(d, NEVER)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_generic_dot_dir_refused_on_resume(self):
         d = self.root / ".kube" / "x"
         d.mkdir(parents=True)
@@ -385,15 +399,16 @@ class CwdScopeTest(NonGitBase):
                 self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out)
                 self.assertEqual(len(rec.calls), 1)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_broad_cwd_on_resume_refused(self):
         rc, out, _, _ = self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"), cwd=self.plain)
         self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out)
         secret = self.root / ".codex" / "sub"
         secret.mkdir(parents=True)
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["cwd"] = str(secret)
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             rc, out, err = self.main("--resume", self.run_dir().name, "--message", "go on", "--run-dir", str(self.runs))
@@ -416,13 +431,14 @@ class CwdScopeTest(NonGitBase):
     def test_resume_passes_read_only_codex(self):
         self._resume_read_only("luna", {"CODEX_WRITE": "no"})
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_broker_child_skip_path(self):
         with mock.patch.object(dispatch, "_BROKER_SAFE_WRITES", True), mock.patch.object(dispatch, "_WORKER_ASK", "r1"):
             rc, out, err, rec = self.go("haiku", self.ro_slots(PERMISSION_MODE="plan"), cwd=self.plain)
         self.assertEqual(rc, dispatch.EXIT_UNVERIFIED, out + err)
         self.assertEqual(self.spec()["snapshot"], "skipped")
         self.assertIs(rec.calls[0]["kw"].get("read_only"), True)
-        self.assertEqual(json.loads((self.run_dir() / "trust.json").read_text())["snapshot"], "skipped")
+        self.assertEqual(json.loads((self.run_dir() / "trust.json").read_text(encoding="utf-8"))["snapshot"], "skipped")
         self.assertIn("Read, Glob and Grep and the ask_lead tool", rec.calls[0]["prompt"])  # L6
 
 
@@ -552,7 +568,7 @@ class ArgvTest(unittest.TestCase):
         """The real run_codex; only the isolated home and the process start below it are faked (no real ~/.codex)."""
         from agents_inc.install import runtime
         exe = self.tmp / "codex"
-        exe.write_text("#!/bin/sh\n")
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
         exe.chmod(0o755)
         home = self.tmp / "iso"
         home.mkdir(exist_ok=True)
@@ -566,6 +582,7 @@ class ArgvTest(unittest.TestCase):
                               resume_thread=resume)
         return [c.args[0] for c in run.call_args_list if c.args and c.args[0] and c.args[0][0] == str(exe)][0]
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_run_codex_no_extensions_plumbing(self):  # F1: through run_codex into both argv builders
         for resume in (None, "t1"):
             with self.subTest(resume=resume):
@@ -574,6 +591,7 @@ class ArgvTest(unittest.TestCase):
                     self.assertIn(f"features.{f}=false", argv)
                 self.assertNotIn("features.plugins=false", self._run_codex_argv("terra", resume, no_extensions=False))
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_codex_argv_extensions_off_with_tools(self):  # F1
         from agents_inc.install import runtime
         argv = runtime.build_codex_argv(self.tmp / "codex", "gpt-x", "low", self.tmp, {"gpt-x": ["low"]}, {}, tools=True,
@@ -615,7 +633,7 @@ class UnitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp).resolve() / "w"
             (work / "sub").mkdir(parents=True)
-            (work / ".git").write_text("gitdir: /nonexistent/agents-inc-test/gitdir\n")
+            (work / ".git").write_text("gitdir: /nonexistent/agents-inc-test/gitdir\n", encoding="utf-8")
             self.assertIsNone(dispatch.in_git_work_tree(work))
             self.assertIsNone(dispatch.in_git_work_tree(work / "sub"))
 
@@ -674,6 +692,7 @@ class ReviewFixesTest(NonGitBase):
         self.assertEqual(len(rec.calls), 1)
         self.assertIs(rec.calls[0]["kw"].get("read_only"), True)
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_launch_rechecks_broad_cwd(self):
         home_sub = self.root / ".ssh" / "x"
         home_sub.mkdir(parents=True)
@@ -714,9 +733,9 @@ class ReviewFixesTest(NonGitBase):
     def test_resume_trusts_record_skip_when_run_json_edited(self):
         self._skipped_run()
         path = self.run_dir() / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec["snapshot"] = "deadbeef"
-        path.write_text(json.dumps(spec))
+        path.write_text(json.dumps(spec), encoding="utf-8")
         rec = Recorder()
         with mock.patch.object(dispatch, "launch", side_effect=rec):
             self.main("--resume", self.run_dir().name, "--message", "go", "--run-dir", str(self.runs))
@@ -743,6 +762,7 @@ class ReviewFixesTest(NonGitBase):
         self.assertIsNotNone(dispatch.broad_cwd("/System/Volumes/Data"))
         self.assertIsNotNone(dispatch.broad_cwd("/System/Volumes"))
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_account_home_and_env_home_both_protected(self):
         other = self.root / "acct"
         (other / ".kube" / "x").mkdir(parents=True)
@@ -753,6 +773,7 @@ class ReviewFixesTest(NonGitBase):
             self.assertIn(NEVER, dispatch.broad_cwd(self.root / ".kube" / "x"))  # $HOME differs from account home
             self.assertIn("home directory", dispatch.broad_cwd(other))
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
     def test_symlinked_generic_dot_folder_target_refused(self):  # only the dot_entries scan catches this
         target = self.root / "dots" / "kube"
         (target / "sub").mkdir(parents=True)
@@ -789,9 +810,9 @@ class ReviewFixesTest(NonGitBase):
                 self.setUp()  # fresh run dir per case
                 self._skipped_run()
                 path = self.run_dir() / "run.json"
-                spec = json.loads(path.read_text())
+                spec = json.loads(path.read_text(encoding="utf-8"))
                 spec[field] = value
-                path.write_text(json.dumps(spec))
+                path.write_text(json.dumps(spec), encoding="utf-8")
                 rec = Recorder()
                 with mock.patch.object(dispatch, "launch", side_effect=rec):
                     rc, _, err = self.main("--resume", self.run_dir().name, "--message", "go", "--run-dir", str(self.runs))

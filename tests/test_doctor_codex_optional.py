@@ -18,13 +18,13 @@ def _run(codex_path, prepare=None, mod=False):
         paths = InstallPaths.for_home(Path(raw) / "home")
         rel = paths.releases / "h"; rel.mkdir(parents=True)
         if mod:
-            (rel / "mods/agents-inc/hooks").mkdir(parents=True); (rel / "mods/agents-inc/hooks/luna.ts").write_text("//\n")
+            (rel / "mods/agents-inc/hooks").mkdir(parents=True); (rel / "mods/agents-inc/hooks/luna.ts").write_text("//\n", encoding="utf-8")
         if prepare: prepare(paths)
         paths.current.parent.mkdir(parents=True, exist_ok=True); paths.current.symlink_to(rel)
         for root in (paths.claude_skills, paths.codex_skills):
             root.mkdir(parents=True, exist_ok=True)
             for n in ("workerbee", "codex-bridge"): (root / n).symlink_to(rel)
-        install_host_wiring(paths, InstallReceipt("a" * 64, Path("/usr/bin/python3"), None))
+        install_host_wiring(paths, InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None))
         with mock.patch.object(doctor.InstallReceipt, "load", return_value=_R(codex_path)), \
              mock.patch.object(doctor, "verify_bundle", return_value=True), \
              mock.patch.object(doctor, "_sandbox_exclusion", return_value=[]):  # sandbox warnings are covered in test_install_doctor
@@ -49,14 +49,15 @@ class DoctorCodexOptionalTest(unittest.TestCase):
 
     def test_present_executable_codex_ready(self):
         with tempfile.TemporaryDirectory() as d:
-            c = Path(d) / "codex"; c.write_text("#!/bin/sh\n"); c.chmod(0o755)
+            c = Path(d) / "codex"; c.write_text("#!/bin/sh\n", encoding="utf-8"); c.chmod(0o755)
             with mock.patch.object(doctor, "is_temp_or_shim_path", return_value=False):
                 r = _run(c)
         self.assertTrue(r.ready); self.assertEqual(r.warnings, (UNCHECKED,))
 
+    @unittest.skipIf(os.name == "nt", 'POSIX file modes are not enforced on Windows')
     def test_non_executable_codex_is_failure(self):
         with tempfile.TemporaryDirectory() as d:
-            c = Path(d) / "codex"; c.write_text("x"); c.chmod(0o644)
+            c = Path(d) / "codex"; c.write_text("x", encoding="utf-8"); c.chmod(0o644)
             r = _run(c)
         self.assertFalse(r.ready); self.assertIn("WB_CLI_NOT_FOUND", r.codes)
 
@@ -67,10 +68,10 @@ SLUG = doctor.MODEL_ALIASES["luna"]
 def _codex_home(auth=True, cache=True, switch=None):
     def prepare(paths):
         (paths.home / ".codex").mkdir(parents=True)
-        if auth: (paths.home / ".codex/auth.json").write_text("{}")
-        if cache: (paths.home / ".codex/models_cache.json").write_text(json.dumps({"models": [{"slug": SLUG}]}))
+        if auth: (paths.home / ".codex/auth.json").write_text("{}", encoding="utf-8")
+        if cache: (paths.home / ".codex/models_cache.json").write_text(json.dumps({"models": [{"slug": SLUG}]}), encoding="utf-8")
         if switch:
-            paths.settings.parent.mkdir(parents=True); paths.settings.write_text(json.dumps({"luna_type": switch}))
+            paths.settings.parent.mkdir(parents=True); paths.settings.write_text(json.dumps({"luna_type": switch}), encoding="utf-8")
     return prepare
 
 
@@ -79,7 +80,7 @@ class DoctorLunaTypeTest(unittest.TestCase):
 
     def run_luna(self, **kw):
         with tempfile.TemporaryDirectory() as d:
-            c = Path(d) / "codex"; c.write_text("#!/bin/sh\n"); c.chmod(0o755)
+            c = Path(d) / "codex"; c.write_text("#!/bin/sh\n", encoding="utf-8"); c.chmod(0o755)
             with mock.patch.object(doctor, "is_temp_or_shim_path", return_value=False):
                 return _run(c, _codex_home(**kw), mod=True)
 

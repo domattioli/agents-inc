@@ -23,15 +23,15 @@ class ModelsCmdTest(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.routing = self.dir / "routing.json"
         self.models_json = self.dir / "models.json"
-        text = (ROOT / "agents_inc/routing.json").read_text()
+        text = (ROOT / "agents_inc/routing.json").read_text(encoding="utf-8")
         self.live = {a: json.loads(text)["tiers"][t]["codex"] for a, t in PERSONA_TIER.items()}
         for alias, live in self.live.items():
             text = text.replace(f'"codex": "{live}"', f'"codex": "{FIXED[alias]}"')
-        self.routing.write_text(text)
+        self.routing.write_text(text, encoding="utf-8")
         self.routing_base = text
-        table = json.loads((ROOT / "agents_inc/models.json").read_text())
+        table = json.loads((ROOT / "agents_inc/models.json").read_text(encoding="utf-8"))
         table["models"].pop("gpt-6.1-sol", None)  # bump must create it, right after gpt-5.6-sol
-        self.models_json.write_text(models_cmd._dump(table) + "\n")
+        self.models_json.write_text(models_cmd._dump(table) + "\n", encoding="utf-8")
         self.catalog = catalog.load(FIXTURE)
         # Hermetic: an explicit bump records a pin in settings; never let the default reach ~/.config.
         from agents_inc import model_sync
@@ -83,14 +83,14 @@ class ModelsCmdTest(unittest.TestCase):
         self.assertFalse([l for l in lines if l.endswith("NOT-IN-CATALOG")])
 
     def test_bump_refused_on_foreign_cache(self):
-        routing, models = self.routing.read_text(), self.models_json.read_text()
+        routing, models = self.routing.read_text(encoding="utf-8"), self.models_json.read_text(encoding="utf-8")
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             code = models_cmd.bump("sol", "gpt-6-sol", self.routing, self.models_json, self.catalog, FIXED,
                                    settings=self.dir / "settings.json", trust=("foreign", "0.170.0", "0.159.2"))
         self.assertEqual(code, 2)
         self.assertIn("update the CLI first", err.getvalue())
-        self.assertEqual((self.routing.read_text(), self.models_json.read_text()), (routing, models))
+        self.assertEqual((self.routing.read_text(encoding="utf-8"), self.models_json.read_text(encoding="utf-8")), (routing, models))
 
     def test_bump_to_slug_absent_from_trusted_catalog_still_refused(self):
         err = io.StringIO()
@@ -128,9 +128,9 @@ class ModelsCmdTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(out.split(), [str(self.routing), str(self.models_json)])
         before = self.routing_base
-        self.assertEqual(self.routing.read_text(), before.replace('"codex": "gpt-5.6-sol"', '"codex": "gpt-6.1-sol"'))
-        table = json.loads(self.models_json.read_text())["models"]
-        old = json.loads((ROOT / "agents_inc/models.json").read_text())["models"]["gpt-5.6-sol"]
+        self.assertEqual(self.routing.read_text(encoding="utf-8"), before.replace('"codex": "gpt-5.6-sol"', '"codex": "gpt-6.1-sol"'))
+        table = json.loads(self.models_json.read_text(encoding="utf-8"))["models"]
+        old = json.loads((ROOT / "agents_inc/models.json").read_text(encoding="utf-8"))["models"]["gpt-5.6-sol"]
         self.assertEqual(table["gpt-6.1-sol"]["supported_efforts"], ["low", "medium", "high", "xhigh", "max"])
         self.assertEqual({k: v for k, v in table["gpt-6.1-sol"].items() if k != "supported_efforts"},
                          {k: v for k, v in old.items() if k != "supported_efforts"})
@@ -141,30 +141,30 @@ class ModelsCmdTest(unittest.TestCase):
     def test_bump_explicit_slug(self):
         code, _, _ = self._bump("sol", "gpt-6-sol")
         self.assertEqual(code, 0)
-        self.assertIn('"codex": "gpt-6-sol"', self.routing.read_text())
-        self.assertEqual(json.loads(self.models_json.read_text())["models"]["gpt-6-sol"]["supported_efforts"], ["low", "medium"])
+        self.assertIn('"codex": "gpt-6-sol"', self.routing.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(self.models_json.read_text(encoding="utf-8"))["models"]["gpt-6-sol"]["supported_efforts"], ["low", "medium"])
 
     def test_models_json_formatting_survives_noop_dump(self):
-        text = (ROOT / "agents_inc/models.json").read_text()  # the shipped file, not the tmp copy
+        text = (ROOT / "agents_inc/models.json").read_text(encoding="utf-8")  # the shipped file, not the tmp copy
         self.assertEqual(models_cmd._dump(json.loads(text)) + "\n", text)
 
     def test_refusals_exit_2_and_write_nothing(self):
-        routing, models = self.routing.read_text(), self.models_json.read_text()
+        routing, models = self.routing.read_text(encoding="utf-8"), self.models_json.read_text(encoding="utf-8")
         cases = [("sol", "gpt-0-sol"), ("sol", "gpt-5.6-sol"), ("nova", None), ("terra", None), ("astra", "gpt-7-astra"),
                  ("terra", "gpt-9-terra"), ("sol", "gpt-6-astra")]
         for alias, slug in cases:
             code, _, err = self._bump(alias, slug)
             self.assertEqual(code, 2, (alias, slug))
             self.assertTrue(err.strip())
-        self.assertEqual(self.routing.read_text(), routing)
-        self.assertEqual(self.models_json.read_text(), models)
+        self.assertEqual(self.routing.read_text(encoding="utf-8"), routing)
+        self.assertEqual(self.models_json.read_text(encoding="utf-8"), models)
 
     # ---- manual pins (settings.json "pinned") ----
 
     def _settings(self, text=None):
         s = self.dir / "settings.json"
         if text is not None:
-            s.write_text(text)
+            s.write_text(text, encoding="utf-8")
         return s
 
     def test_explicit_bump_records_pin_and_keeps_other_keys(self):
@@ -172,35 +172,35 @@ class ModelsCmdTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             code = models_cmd.bump("sol", "gpt-6-sol", self.routing, self.models_json, self.catalog, FIXED, settings=s, trust=MATCH)
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(s.read_text()), {"model_updates": "auto", "x": 1, "pinned": ["sol"]})
+        self.assertEqual(json.loads(s.read_text(encoding="utf-8")), {"model_updates": "auto", "x": 1, "pinned": ["sol"]})
 
     def test_auto_bump_does_not_pin(self):
         s = self._settings('{"model_updates": "auto"}')
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(models_cmd.bump("sol", None, self.routing, self.models_json, self.catalog, FIXED, settings=s, trust=MATCH), 0)
-        self.assertNotIn("sol", json.loads(s.read_text()).get("pinned", []))
+        self.assertNotIn("sol", json.loads(s.read_text(encoding="utf-8")).get("pinned", []))
 
     def test_unpin_removes_pin_and_leaves_routing_and_models(self):
         s = self._settings('{"pinned": ["sol", "luna"], "model_updates": "approve"}')
-        routing, models = self.routing.read_text(), self.models_json.read_text()
+        routing, models = self.routing.read_text(encoding="utf-8"), self.models_json.read_text(encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()):
             code = models_cmd.bump("sol", None, self.routing, self.models_json, self.catalog, FIXED, settings=s, unpin=True)
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(s.read_text()), {"pinned": ["luna"], "model_updates": "approve"})
-        self.assertEqual((self.routing.read_text(), self.models_json.read_text()), (routing, models))
+        self.assertEqual(json.loads(s.read_text(encoding="utf-8")), {"pinned": ["luna"], "model_updates": "approve"})
+        self.assertEqual((self.routing.read_text(encoding="utf-8"), self.models_json.read_text(encoding="utf-8")), (routing, models))
 
     def test_explicit_bump_with_corrupt_settings_refused_and_writes_nothing(self):
         s = self._settings("{bad")
-        routing, models = self.routing.read_text(), self.models_json.read_text()
+        routing, models = self.routing.read_text(encoding="utf-8"), self.models_json.read_text(encoding="utf-8")
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             code = models_cmd.bump("sol", "gpt-6-sol", self.routing, self.models_json, self.catalog, FIXED, settings=s, trust=MATCH)
         self.assertEqual(code, 2)
         self.assertIn("not overwritten", err.getvalue())
-        self.assertEqual((self.routing.read_text(), self.models_json.read_text(), s.read_text()), (routing, models, "{bad"))
+        self.assertEqual((self.routing.read_text(encoding="utf-8"), self.models_json.read_text(encoding="utf-8"), s.read_text(encoding="utf-8")), (routing, models, "{bad"))
 
     def test_ambiguous_routing_occurrence_refused(self):
-        self.routing.write_text(self.routing.read_text() + '\n"codex": "gpt-5.6-sol"\n')
+        self.routing.write_text(self.routing.read_text(encoding="utf-8") + '\n"codex": "gpt-5.6-sol"\n', encoding="utf-8")
         self.assertEqual(self._bump("sol")[0], 2)
 
 

@@ -22,6 +22,7 @@ def snapshot(root: Path):
     return sorted((str(p.relative_to(root)), os.readlink(p) if p.is_symlink() else p.is_dir()) for p in root.rglob("*"))
 
 
+@unittest.skipIf(os.name == "nt", 'install flow needs symlinks, bash hooks and POSIX path forms unavailable on the Windows runner (out of scope for #138)')
 class UninstallSpec030Test(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

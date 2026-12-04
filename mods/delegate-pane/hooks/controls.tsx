@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 
-import { EFFORTS, FREE, HINT, MODELS, RUN_PANE, RUNS, STOP_TEXT, TREE_CAP, clip, color, compose, isFreeRun, normalizeView, runTitle, slotsFor, startFreeRun, EMPTY } from './tree'
+import { EFFORTS, HINT, MODELS, RUN_PANE, RUNS, STOP_TEXT, TREE_CAP, clip, color, compose, isFreeRun, normalizeView, runTitle, slotsFor, EMPTY } from './tree'
 import type { Form, Job, JobKind, PaneState, RunLines, TreeRow, View } from './tree'
 
 // Panes narrower than this fold the new-agent form and the message box behind one Button line (spec 040 R4).
@@ -113,7 +113,6 @@ export async function controlsView($: any, els: any, st: PaneState, v: View, col
   const f = await read($, form)
   const cols = Math.max(20, columns - 2)
   const pick = MODELS.find(m => m.value === f.model) ?? MODELS[0]!
-  const free = FREE.has(pick.value)
   const note = (n: string) => update($, view, (x: any) => ({ ...normalizeView(x), note: n }))
   // Message targets: agent and run rows only, by kind:id so a poll never moves the choice.
   const targets = v.treeRows.filter(r => r.kind !== 'job')
@@ -145,7 +144,7 @@ export async function controlsView($: any, els: any, st: PaneState, v: View, col
     let stamp = String(Date.now())
     while (st.jobs.has(stamp)) stamp = String(Number(stamp) + 1)
     const dir = `.scratch/pane/${stamp}`
-    const kind: JobKind = pick.native ? 'native' : free ? 'free' : 'dispatch'
+    const kind: JobKind = pick.native ? 'native' : 'dispatch'
     const job: Job = {
       stamp, kind, model: pick.value, task, sig, state: 'starting', note: '', dir,
       slots: kind === 'dispatch' ? `${st.cwd}/${dir}/slots.json` : '',
@@ -159,14 +158,8 @@ export async function controlsView($: any, els: any, st: PaneState, v: View, col
         job.state = 'running'
         job.note = "native; effort is the session's"
       } else {
-        // Free models are not dispatch kinds; they run through the governed agent.sh leg.
-        if (!free) await $.fs.write(`${dir}/slots.json`, JSON.stringify(slotsFor(pick.value, task, dir), null, 1))
-        const argv = free
-          ? [`${st.cwd}/skills/codex-bridge/scripts/agent.sh`, 'submit', '--backend', pick.value, '--wait', task]
-          : ['agents-inc', 'dispatch', '--slots', job.slots, '--model', pick.value, '--effort', f.effort]
-        // A free start also gets a run-style dir, so it lists and opens like a dispatch run.
-        if (free) await $.fs.write(`${dir}/task.txt`, task)
-        const freeRun = free ? await startFreeRun((path, text) => $.fs.write(path, text), pick.value, task, `${st.cwd}/${dir}/task.txt`) : null
+        await $.fs.write(`${dir}/slots.json`, JSON.stringify(slotsFor(pick.value, task, dir), null, 1))
+        const argv = ['agents-inc', 'dispatch', '--slots', job.slots, '--model', pick.value, '--effort', f.effort]
         const child = $.process.spawn({ argv })
         job.state = 'running'
         job.note = `report: ${dir}/report.md`
@@ -175,12 +168,9 @@ export async function controlsView($: any, els: any, st: PaneState, v: View, col
           let tail = ''
           for await (const piece of child as AsyncIterable<{ text: string }>) {
             tail = (tail + piece.text).slice(-4000)
-            if (freeRun) await freeRun.out(piece.text)
           }
           const end = await (child as any).result
           const code = end?.code ?? null
-          if (free) await $.fs.write(`${dir}/report.md`, tail)
-          if (freeRun) await freeRun.end(code)
           // Exit 4 is `unverified` (spec 042), shown on its own.
           job.state = code === 0 ? 'done' : code === 4 ? 'unverified' : 'failed'
           job.note = `exit ${code}: ${tail.trim().split('\n').pop() ?? ''}`
@@ -311,8 +301,8 @@ export async function controlsView($: any, els: any, st: PaneState, v: View, col
             value={f.model}
             onSelect={(value: string) => update($, form, x => ({ ...x, model: value }))}
           />
-          {pick.native || free ? (
-            <Text dimColor>{pick.native ? "effort: session's" : 'effort: backend default'}</Text>
+          {pick.native ? (
+            <Text dimColor>effort: session's</Text>
           ) : (
             <Select
               key="effort"
@@ -322,7 +312,7 @@ export async function controlsView($: any, els: any, st: PaneState, v: View, col
               onSelect={(value: string) => update($, form, x => ({ ...x, effort: value }))}
             />
           )}
-          {pick.native || free ? null : <Text dimColor>read-only · writes only report.md</Text>}
+          {pick.native ? null : <Text dimColor>read-only · writes only report.md</Text>}
           <Input key="task" label="task " placeholder={`what should ${f.model} do?`} submitLabel="start" onSubmit={start} />
           {f.note ? <Text dimColor>{clip(f.note, cols)}</Text> : null}
           <Text> </Text>

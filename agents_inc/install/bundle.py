@@ -56,8 +56,8 @@ def stage_bundle(source: Path, paths: InstallPaths) -> StagedBundle:
                 shutil.copy2(file, target)
                 if target.name == "SKILL.md":
                     # Installed skills must not depend on PATH or source checkout.
-                    text = target.read_text()
-                    target.write_text(text.replace("@AGENTS_INC_LAUNCHER@", str(paths.current / "bin/agents-inc")))
+                    text = target.read_text(encoding="utf-8")
+                    target.write_text(text.replace("@AGENTS_INC_LAUNCHER@", str(paths.current / "bin/agents-inc")), encoding="utf-8")
         for item in FILE_ALLOWLIST:
             origin = source / item
             if origin.is_file() and not origin.is_symlink():
@@ -70,11 +70,11 @@ def stage_bundle(source: Path, paths: InstallPaths) -> StagedBundle:
             "import sys\nfrom pathlib import Path\n"
             "sys.path.insert(0, str(Path(__file__).resolve().parents[1]))\n"
             "from agents_inc.install.cli import main\n"
-            "raise SystemExit(main())\n"
+            "raise SystemExit(main())\n", encoding="utf-8"
         )
         launcher.chmod(0o700)
         manifest = _manifest(temp)
-        (temp / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+        (temp / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         digest = hashlib.sha256((temp / "manifest.json").read_bytes()).hexdigest()
         final = paths.releases / digest
         paths.releases.mkdir(parents=True, exist_ok=True)
@@ -87,7 +87,7 @@ def stage_bundle(source: Path, paths: InstallPaths) -> StagedBundle:
 
 def verify_bundle(path: Path) -> bool:
     try:
-        expected = json.loads((path / "manifest.json").read_text())
+        expected = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
         actual = _manifest(path)
         return expected == actual
     except (OSError, ValueError, json.JSONDecodeError): return False

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def _load(name: str) -> Any:
-    return json.loads((ROOT / name).read_text())
+    return json.loads((ROOT / name).read_text(encoding="utf-8"))
 
 
 def _require(d: dict, key: str, typ: type | tuple[type, ...], where: str) -> Any:
@@ -126,13 +126,13 @@ def validate_all(root: Path | None = None) -> dict[str, Any]:
     base = root or ROOT
     results = {}
     results["governance"] = GovernanceSchema.validate(
-        json.loads((base / "governance.json").read_text())
+        json.loads((base / "governance.json").read_text(encoding="utf-8"))
     )
-    results["models"] = ModelsSchema.validate(json.loads((base / "models.json").read_text()))
+    results["models"] = ModelsSchema.validate(json.loads((base / "models.json").read_text(encoding="utf-8")))
     results["protocols"] = ProtocolsSchema.validate(
-        json.loads((base / "protocols.json").read_text())
+        json.loads((base / "protocols.json").read_text(encoding="utf-8"))
     )
-    results["routing"] = RoutingSchema.validate(json.loads((base / "routing.json").read_text()))
+    results["routing"] = RoutingSchema.validate(json.loads((base / "routing.json").read_text(encoding="utf-8")))
     return results
 
 

@@ -53,15 +53,15 @@ class UpdateCheckTest(unittest.TestCase):
 
     def _script(self, shebang):
         p = self.state / "launcher"
-        p.write_text(f"#!{shebang}\nfrom agents_inc.install.cli import main\n")
+        p.write_text(f"#!{shebang}\nfrom agents_inc.install.cli import main\n", encoding="utf-8")
         return p
 
     def _notice(self, launcher=None, record=None, managed=False):
         if record is not None:
-            (self.state / "source-checkout").write_text(record + "\n")
+            (self.state / "source-checkout").write_text(record + "\n", encoding="utf-8")
         std = self.state / "stdlib"; std.mkdir(exist_ok=True)
         if managed:
-            (std / "EXTERNALLY-MANAGED").write_text("[externally-managed]\n")
+            (std / "EXTERNALLY-MANAGED").write_text("[externally-managed]\n", encoding="utf-8")
         return uc.notice(self.state, env={}, fetch=lambda t: "99.0.0", now=1000.0, launcher=launcher, stdlib=std)
 
     def test_kind_pipx(self):
@@ -73,7 +73,7 @@ class UpdateCheckTest(unittest.TestCase):
         text = self._notice(self._script("/usr/bin/python3"), record="packaged")
         self.assertIn("python3 -m pip install --user -U agents-inc && agents-inc repair", text)
         venv = self.state / "venv" / "bin"; venv.mkdir(parents=True)
-        (venv.parent / "pyvenv.cfg").write_text("home = /usr/bin\n")
+        (venv.parent / "pyvenv.cfg").write_text("home = /usr/bin\n", encoding="utf-8")
         text = self._notice(self._script(str(venv / "python")), record="packaged")
         self.assertIn("python3 -m pip install -U agents-inc && agents-inc repair", text)
         self.assertNotIn("--user", text)

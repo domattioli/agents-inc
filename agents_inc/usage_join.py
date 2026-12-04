@@ -27,7 +27,7 @@ def usage_for(workspace, node_id, *, db_path=None):
             return None
 
         rows = []
-        with ledger_path.open("r") as fh:
+        with ledger_path.open("r", encoding="utf-8") as fh:
             for line in fh:
                 try:
                     row = json.loads(line)
@@ -77,7 +77,7 @@ def usage_for(workspace, node_id, *, db_path=None):
 
         # Check for overlapping nodes with same provider/model
         all_rows = []
-        with ledger_path.open("r") as fh:
+        with ledger_path.open("r", encoding="utf-8") as fh:
             for line in fh:
                 try:
                     row = json.loads(line)

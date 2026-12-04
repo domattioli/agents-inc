@@ -382,13 +382,9 @@ def derive_chain(slots: dict, model: str | None, settings: dict) -> dict:
         if _text(chain_cfg.get("supervisor")):
             supervisor, sources["SUPERVISOR"] = _text(chain_cfg["supervisor"]), "setting"
         else:
+            # D97 (A7): the default supervisor is the dispatching party (the CoS), never the next rung up.
             sources["SUPERVISOR"] = "default"
-            above = None
-            if rung == LADDER[-1]:
-                above = "operator"
-            elif rung in LADDER and LADDER.index(rung) + 1 < len(LADDER):
-                above = _alias_on_rung(vendor, LADDER[LADDER.index(rung) + 1])
-            supervisor = above or "CoS"
+            supervisor = "CoS"
 
     executive = _text(slots.get("EXECUTIVE"))
     sources["EXECUTIVE"] = "slot"

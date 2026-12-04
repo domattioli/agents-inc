@@ -19,7 +19,7 @@ class TransactionTest(unittest.TestCase):
             journal_path = Path(raw) / "journal.json"
             journal = TransactionJournal(journal_path).begin("install")
             journal.record_intent("link", Path(raw) / "current")
-            self.assertIn('"applied": false', journal_path.read_text())
+            self.assertIn('"applied": false', journal_path.read_text(encoding="utf-8"))
             journal.record_applied(); journal.commit()
             self.assertFalse(journal_path.exists())
 

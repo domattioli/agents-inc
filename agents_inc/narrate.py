@@ -176,7 +176,7 @@ class LunaSummarizer:
 # ---- speaker --------------------------------------------------------------------------------------------------
 
 def say_runner(voice: str, text: str) -> None:
-    subprocess.run(["say", "-v", voice, "-f", "-"], input=text, text=True, check=False)
+    subprocess.run(["say", "-v", voice, "-f", "-"], input=text, text=True, check=False, encoding="utf-8")
 
 
 class Speaker:

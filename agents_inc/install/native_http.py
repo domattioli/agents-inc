@@ -47,8 +47,18 @@ class StepError(Exception):
         self.code, self.text = code, text
 
 
+from .read_denylist import expand_override
+
+KEY_STORE_ENV = "AGENTS_INC_KEY_STORE"  # D99 override of the key store path
+PROJECTS_ENV_VAR = "AGENTS_INC_PROJECTS_ENV"  # D99 override of the shared env file path
+
+
 def key_store(home: Path) -> Path:
-    return Path(home) / ".config" / "workerbees" / ".env"
+    return expand_override(os.environ.get(KEY_STORE_ENV)) or Path(home) / ".config" / "workerbees" / ".env"
+
+
+def projects_env(home: Path) -> Path:
+    return expand_override(os.environ.get(PROJECTS_ENV_VAR)) or Path(home) / PROJECTS_ENV
 
 
 # The per-provider key file the legacy wrapper reads first (gask.sh, mask.sh, oask.sh KEY_FILE), relative to HOME.
@@ -64,7 +74,7 @@ def key_places(provider: str) -> list[str]:
     """The places read_key checks, in order, as ~ paths (names only, never a value)."""
     places = [str(key_store(Path("~")))]
     if provider in KEY_FILES: places.append(f"~/{KEY_FILES[provider]}")
-    places.append(f"~/{PROJECTS_ENV}")
+    places.append(str(projects_env(Path("~"))))
     return places
 
 
@@ -95,7 +105,7 @@ def read_key(home: Path, provider: str) -> str | None:
         except (OSError, UnicodeDecodeError):
             value = ""
         if len(value) >= MIN_KEY_LEN: return value
-    return _env_key(Path(home) / PROJECTS_ENV, provider, MIN_KEY_LEN)
+    return _env_key(projects_env(home), provider, MIN_KEY_LEN)
 
 
 def scrub(text: str, key: str | None) -> str:
@@ -225,7 +235,7 @@ def pace(provider: str, state: Path, gap: float, sleep=time.sleep, clock=time.ti
         import fcntl
         folder = Path(state) / PACE_DIR_NAME
         folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / provider, "a+") as fh:
+        with open(folder / provider, "a+", encoding="utf-8") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX)
             fh.seek(0)
             try: last = float(fh.read().strip() or 0)
@@ -260,6 +270,7 @@ def _seconds(value: str, now: float) -> float | None:
     v = value.strip()
     try:
         n = float(v)
+        if n > 1e12: n /= 1000
         return max(0.0, n - now) if n > 1e9 else max(0.0, n)
     except ValueError: pass
     parts = _DURATION.findall(v)
@@ -296,6 +307,7 @@ def ask(provider: str, slug: str, prompt: str, key: str, *, max_chars: int, time
             wait = min(told, RETRY_AFTER_CAP_S) if told is not None else (waits[used] if used < len(waits) else waits[-1] if waits else 0.0)
             if r.exhausted or used >= retries or slept + wait > WAIT_BUDGET_S:
                 err = r.error
+                err.headers, err.exhausted = r.headers, r.exhausted
                 if used: err.text += f" (after {used} retries)"; err.args = (err.text,)
                 raise err from None
             used += 1

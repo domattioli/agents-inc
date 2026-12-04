@@ -13,6 +13,10 @@ fi
 command -v jq >/dev/null || { echo "error: jq required" >&2; exit 1; }
 
 KEY_DIR="$HOME/.codex-bridge"
+PROJECTS_ENV_FILE="${AGENTS_INC_PROJECTS_ENV:-$HOME/Projects/.env}"
+# Same resolution as keys.py: strip whitespace, expand ~ and ~user. The value goes in as argv, never into code.
+PROJECTS_ENV_FILE="$(python3 -c 'import os,sys;print(os.path.expanduser(sys.argv[1].strip()))' "$PROJECTS_ENV_FILE")"
+[[ -n "$PROJECTS_ENV_FILE" ]] || PROJECTS_ENV_FILE="${HOME}/Projects/.env"  # blank override falls back like keys.py
 KEY_FILE="$KEY_DIR/openrouter-key"
 USAGE_LOG="$KEY_DIR/usage.jsonl"
 SCRIPT_SOURCE="${BASH_SOURCE[0]:-$0}"
@@ -95,11 +99,11 @@ if [[ -z "${OPEN_ROUTER_API_KEY:-}" ]]; then
   fi
 fi
 
-# Fallback: read from ~/Projects/.env if key is missing/empty/placeholder
+# Fallback: read from ~/Projects/.env (override: AGENTS_INC_PROJECTS_ENV, D99) if key is missing/empty/placeholder
 if [[ -z "${OPEN_ROUTER_API_KEY:-}" ]] || [[ ${#OPEN_ROUTER_API_KEY} -lt 20 ]]; then
-  if [[ -f "$HOME/Projects/.env" ]]; then
-    ENV_KEY=$(grep -m1 -E '^OPENROUTER_API_KEY=' "$HOME/Projects/.env" 2>/dev/null | cut -d= -f2- || true)
-    [[ -n "$ENV_KEY" ]] || ENV_KEY=$(grep -m1 -E '^OPEN_ROUTER_API_KEY=' "$HOME/Projects/.env" 2>/dev/null | cut -d= -f2- || true)
+  if [[ -f "$PROJECTS_ENV_FILE" ]]; then
+    ENV_KEY=$(grep -m1 -E '^OPENROUTER_API_KEY=' "$PROJECTS_ENV_FILE" 2>/dev/null | cut -d= -f2- || true)
+    [[ -n "$ENV_KEY" ]] || ENV_KEY=$(grep -m1 -E '^OPEN_ROUTER_API_KEY=' "$PROJECTS_ENV_FILE" 2>/dev/null | cut -d= -f2- || true)
     if [[ -n "$ENV_KEY" ]]; then
       ENV_KEY="${ENV_KEY%\"}"
       ENV_KEY="${ENV_KEY#\"}"

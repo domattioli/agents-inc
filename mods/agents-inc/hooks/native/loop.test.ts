@@ -2,7 +2,7 @@
 // The hooks are captured from registerLoop through a stand-in `on` and driven with a stand-in `$`.
 import { expect, test } from 'claude-code/testing'
 import type { Adapter } from './adapter'
-import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, guestTools, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, skipsTools, stopsEarly, ungroundedValues } from './loop'
+import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, guestTools, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
 
 type Run = { out?: string; code?: number; hang?: boolean }
 type Chunk = { kind: string; [k: string]: unknown }
@@ -132,6 +132,24 @@ test('an unparsable reply gets one correction, and a second one ends the step', 
   const { result } = await bad.step('c2')
   expect(bad.runs.length).toBe(2)
   expect(message(result)).toBe('fake failed: unparsable reply')
+})
+
+test('replyShape reports structure without reply content', () => {
+  expect(replyShape('prose')).toContain('starts=other text')
+  expect(replyShape('{"say":"hello","tools":[]}')).toContain('keys=say,tools')
+  expect(replyShape('')).toContain('empty=true')
+  const sentence = 'private orchard zebra whispers quietly beneath distant mountains'
+  const result = replyShape(sentence)
+  for (const word of sentence.split(' ')) expect(result).not.toContain(word)
+})
+
+test('stateless unparsable reply reports its shape', async () => {
+  const a = fakeAdapter({ kind: 'stateless' })
+  const h = harness(a, { replies: [{ out: 'prose' }, { out: 'still prose' }] })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('shape')
+  const { result } = await h.step('shape')
+  expect(message(result)).toContain('unparsable reply (no JSON object in the reply; shape: ')
 })
 
 test('a reply that skips the tool the task names gets the adapter push once', async () => {

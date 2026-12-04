@@ -49,7 +49,7 @@ class ClaudeDoctorTest(unittest.TestCase):
     def test_live_probe_gets_a_real_env_without_secrets(self):
         codex = Path(self.tmp.name) / "bin" / "codex"
         codex.parent.mkdir()
-        codex.write_text("#!/bin/sh\n")
+        codex.write_text("#!/bin/sh\n", encoding="utf-8")
         codex.chmod(0o755)
         real = InstallReceipt.load(self.paths.receipt)
         stub = mock.Mock(release_hash=real.release_hash, codex_path=codex)

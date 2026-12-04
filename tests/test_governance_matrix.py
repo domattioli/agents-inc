@@ -78,7 +78,7 @@ class GateAFlagMatrix(unittest.TestCase):
 
     def _test_fixture_matrix(self, fixture_name, source_file):
         """Test a single fixture across all 3 modes. Status must match."""
-        exp = json.loads((FIX / fixture_name / "expected.json").read_text())
+        exp = json.loads((FIX / fixture_name / "expected.json").read_text(encoding="utf-8"))
         payload = {
             "claims": [dict(text="t", **c) for c in exp["required_claims"]],
             "draft": "Brief summary (p2)."
@@ -148,7 +148,7 @@ class GateAFlagMatrix(unittest.TestCase):
 
     def _test_fixture_matrix_reviewed(self, fixture_name, source_file):
         """Test a single fixture with review enabled across all 3 modes. Status must match."""
-        exp = json.loads((FIX / fixture_name / "expected.json").read_text())
+        exp = json.loads((FIX / fixture_name / "expected.json").read_text(encoding="utf-8"))
         worker_payload = {
             "claims": [dict(text="t", **c) for c in exp["required_claims"]],
             "draft": "Brief summary (p2)."
@@ -280,7 +280,7 @@ class GateBSeededFaults(unittest.TestCase):
 
     def _test_fixture_faults(self, fixture_name, source_file):
         """Test a single fixture with forged claims. Status must reject in all modes."""
-        faults = json.loads((FIX / fixture_name / "faults.json").read_text())
+        faults = json.loads((FIX / fixture_name / "faults.json").read_text(encoding="utf-8"))
         forged = faults.get("forged", [])
         self.assertGreater(len(forged), 0, f"{fixture_name} must have ≥1 forged claim")
 
@@ -378,16 +378,16 @@ class GateCZeroCallDenials(unittest.TestCase):
         )
 
         # Lower agent-worker-01 clearance to public
-        gov_data = json.loads((temp_wb / "governance.json").read_text())
+        gov_data = json.loads((temp_wb / "governance.json").read_text(encoding="utf-8"))
         for agent in gov_data["agents"]:
             if agent["id"] == "agent-worker-01":
                 agent["clearance"] = "public"
-        (temp_wb / "governance.json").write_text(json.dumps(gov_data))
+        (temp_wb / "governance.json").write_text(json.dumps(gov_data), encoding="utf-8")
 
         registry = Registry.load(str(temp_wb))
         gateway = Gateway(workspace=self.ws, registry=registry, mode="enforce")
 
-        exp = json.loads((FIX / "sample-b" / "expected.json").read_text())
+        exp = json.loads((FIX / "sample-b" / "expected.json").read_text(encoding="utf-8"))
         payload = {
             "claims": [dict(text="t", **c) for c in exp["required_claims"]],
             "draft": "Brief summary (p2)."
@@ -452,11 +452,11 @@ class GateDFaultInjection(unittest.TestCase):
         control_path = bad_ws / ".workerbees" / "control.sqlite"
         control_path.parent.mkdir(parents=True, exist_ok=True)
         # Create a file at the DB path location
-        control_path.write_text("not a database")
+        control_path.write_text("not a database", encoding="utf-8")
 
         gateway = Gateway(workspace=bad_ws, registry=registry, mode="enforce")
 
-        exp = json.loads((FIX / "sample-b" / "expected.json").read_text())
+        exp = json.loads((FIX / "sample-b" / "expected.json").read_text(encoding="utf-8"))
         payload = {
             "claims": [dict(text="t", **c) for c in exp["required_claims"]],
             "draft": "Brief summary (p2)."
@@ -484,7 +484,7 @@ class GateDFaultInjection(unittest.TestCase):
         registry = Registry.load(str(Path(__file__).resolve().parent.parent / "agents_inc"))
         gateway = Gateway(workspace=self.ws, registry=registry, mode="enforce")
 
-        exp = json.loads((FIX / "sample-b" / "expected.json").read_text())
+        exp = json.loads((FIX / "sample-b" / "expected.json").read_text(encoding="utf-8"))
         payload = {
             "claims": [dict(text="t", **c) for c in exp["required_claims"]],
             "draft": "Brief summary (p2)."
@@ -540,7 +540,7 @@ class GateEInvalidMode(unittest.TestCase):
 
     def test_e1_brief_invalid_mode_raises(self):
         """Gate E1: brief() with invalid governance_mode raises ValueError."""
-        exp = json.loads((FIX / "sample-b" / "expected.json").read_text())
+        exp = json.loads((FIX / "sample-b" / "expected.json").read_text(encoding="utf-8"))
         payload = {
             "claims": [dict(text="t", **c) for c in exp["required_claims"]],
             "draft": "Brief summary (p2)."

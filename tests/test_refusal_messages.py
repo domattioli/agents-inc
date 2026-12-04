@@ -70,13 +70,13 @@ class LintMessages(Shape):
     def _lint(self, text, *extra):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "p.md"
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
             return subprocess.run([sys.executable, str(SCRIPTS / "check_dispatch_prompt.py"), str(path), *extra],
-                                  capture_output=True, text=True)
+                                  capture_output=True, text=True, encoding="utf-8")
 
     def _good(self):
         return subprocess.run([sys.executable, str(SCRIPTS / "render_dispatch.py"), "--slots", str(EXAMPLE)],
-                              capture_output=True, text=True, cwd=REPO).stdout
+                              capture_output=True, text=True, cwd=REPO, encoding="utf-8").stdout
 
     def test_failure_gate_without_backtick(self):
         text = "\n".join(ln.replace("`", "") if ln.startswith("FAILURE GATE") else ln for ln in self._good().splitlines())
@@ -118,14 +118,14 @@ class LintMessages(Shape):
 
 class RenderMessages(Shape):
     def _render(self, **extra):
-        data = json.loads(EXAMPLE.read_text())
+        data = json.loads(EXAMPLE.read_text(encoding="utf-8"))
         data.update(extra)
         data = {k: v for k, v in data.items() if v is not None}
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "s.json"
-            path.write_text(json.dumps(data))
+            path.write_text(json.dumps(data), encoding="utf-8")
             return subprocess.run([sys.executable, str(SCRIPTS / "render_dispatch.py"), "--slots", str(path)],
-                                  capture_output=True, text=True, cwd=REPO)
+                                  capture_output=True, text=True, cwd=REPO, encoding="utf-8")
 
     def test_missing_slot(self):
         res = self._render(TASK=None)
@@ -158,9 +158,10 @@ class RenderMessages(Shape):
         res = self._render(TASK="bad \x07 char")
         self.assert_refusal(res.stderr, "control-char", "U+0007")
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_slots_file_unreadable(self):
         res = subprocess.run([sys.executable, str(SCRIPTS / "render_dispatch.py"), "--slots", "/nonexistent/s.json"],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, encoding="utf-8")
         self.assert_refusal(res.stderr, "slots-unreadable", "/nonexistent/s.json", "agents-inc dispatch --print-template")
 
 

@@ -1,3 +1,4 @@
+import os
 import unittest
 from pathlib import Path
 
@@ -5,6 +6,7 @@ from agents_inc.install.paths import InstallPaths
 
 
 class InstallPathsTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_for_home_uses_documented_user_scope_locations(self):
         paths = InstallPaths.for_home(Path("/Users/tester"))
         self.assertEqual(paths.releases, Path("/Users/tester/.local/share/agents-inc/releases"))

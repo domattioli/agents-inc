@@ -37,12 +37,12 @@ class ItemsBase(unittest.TestCase):
         raw = Path(self.tmp.name)
         self.source = raw / "source"
         (self.source / "agents_inc").mkdir(parents=True)
-        (self.source / "agents_inc" / "models.json").write_text("{}")
+        (self.source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
         for name in ("workerbee", "codex-bridge"):
             (self.source / "skills" / name).mkdir(parents=True)
-            (self.source / "skills" / name / "SKILL.md").write_text("x")
+            (self.source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
         scripts = self.source / "skills/codex-bridge/scripts"; scripts.mkdir(parents=True)
-        (scripts / "at_route.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
+        (scripts / "at_route.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
         if self.git:
             for argv in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
                 subprocess.run(["git", "-C", str(self.source), *argv], check=True, capture_output=True)
@@ -90,7 +90,7 @@ class DoctorItemsTest(ItemsBase):
         self.assertFalse(report.ready)
 
     def test_unfinished_repair_is_reported_and_blocks_ready(self):
-        (self.paths.state / "repair-failed.json").write_text(json.dumps({"command": "repair", "at": "now", "error": "boom"}))
+        (self.paths.state / "repair-failed.json").write_text(json.dumps({"command": "repair", "at": "now", "error": "boom"}), encoding="utf-8")
         report = check_install(self.paths, models=[], **UP)
         self.assertIn("WB_REPAIR_FAILED", report.codes)
         self.assertFalse(report.ready)
@@ -104,7 +104,7 @@ class DoctorItemsTest(ItemsBase):
         self.assertFalse(any("not verified now" in line for line in doctor.item_lines(report)))
 
     def test_stale_by_digest_reports_measured(self):
-        (self.source / "agents_inc" / "extra.txt").write_text("new")
+        (self.source / "agents_inc" / "extra.txt").write_text("new", encoding="utf-8")
         report = check_install(self.paths, models=[], **UP)
         self.assertIn("INSTALL_STALE", report.warnings)
         item = _item(report, "install-match")
@@ -160,7 +160,7 @@ class DoctorRecordTest(ItemsBase):
                          ["age 5s", "age 59s", "age 1m", "age 59m", "age 1h", "age 3h", "age 1d", "age 2d"])
 
     def test_uncommitted_source_edit_warns_and_keeps_d82_and_ready(self):
-        (self.source / "agents_inc" / "models.json").write_text('{"x": 1}')
+        (self.source / "agents_inc" / "models.json").write_text('{"x": 1}', encoding="utf-8")
         report = check_install(self.paths, models=[], **UP)
         self.assertIn("WB_SOURCE_UNCOMMITTED", report.warnings)
         self.assertNotIn("INSTALL_STALE", report.warnings)  # D82: uncommitted edits do not make the install stale
