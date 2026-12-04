@@ -489,7 +489,7 @@ def main(argv=None):
     args = parser.parse_args(argv); paths = _paths()
     if args.command in OPERATOR_ONLY:
         from .dispatch import caller_sandbox  # lazy: dispatch imports from cli
-        if caller_sandbox():
+        if caller_sandbox(honor_override=False):
             print(operator_only_refusal(args.command, sys.argv[1:] if argv is None else list(argv)), file=sys.stderr); return 69
     try:
         if args.command == "handles": return _handles(args)

@@ -34,7 +34,6 @@ _SLUG_MAP = {
     "luna": "luna", "gpt-5.6 luna": "luna",
 }
 
-_SYNONYMS = {"supervisor": "orchestrator"}  # D34: same rung, alt keyword
 
 
 def _to_slug(display: str) -> str:
@@ -100,7 +99,6 @@ def main() -> int:
         return 1
 
     key = args.rung.strip().lower()
-    key = _SYNONYMS.get(key, key)
 
     try:
         rows = parse_rungs_table(table_path.read_text())

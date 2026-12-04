@@ -121,3 +121,16 @@ class OpenRouterAliasAndPathsTest(unittest.TestCase):
                 self.assertEqual(status, "stored")
                 self.assertTrue(env.read_text(encoding="utf-8").startswith("OPENROUTER_API_KEY="))
                 self.assertNotIn(SENTINEL, out.getvalue() + status)
+
+
+class OverrideResolverTest(unittest.TestCase):
+    def test_strips_whitespace_and_expands_tilde(self):
+        from unittest import mock
+        from agents_inc.install.read_denylist import expand_override
+        self.assertEqual(expand_override(" ~/x "), Path(os.path.expanduser("~/x")))
+        self.assertIsNone(expand_override("   "))
+        self.assertIsNone(expand_override(None))
+        self.assertEqual(expand_override("~root/x"), Path(os.path.expanduser("~root/x")))
+        with mock.patch.dict(os.environ, {"AGENTS_INC_KEY_STORE": "  ~/ks.env\n"}):
+            from agents_inc.keys import key_store_path
+            self.assertEqual(key_store_path(), Path(os.path.expanduser("~/ks.env")))

@@ -128,6 +128,13 @@ def add_sandbox_exclusion(config: dict) -> dict:
     excluded.extend(e for e in SANDBOX_EXCLUDES if e not in excluded)
     return config
 
+def _drop_obsolete_excludes(config: dict) -> dict:
+    """Remove only the retired `agents-inc *`, run, repair and install entries; keep the narrow dispatch entry and others."""
+    sandbox = config.get("sandbox")
+    if not isinstance(sandbox, dict) or not isinstance(sandbox.get("excludedCommands"), list): return config
+    sandbox["excludedCommands"] = [e for e in sandbox["excludedCommands"] if e not in OWNED_EXCLUDES[len(SANDBOX_EXCLUDES):]]
+    return config
+
 def strip_sandbox_exclusion(config: dict) -> dict:
     """Remove only our entries (narrow and legacy); drop the keys we created when nothing else is left in them."""
     sandbox = config.get("sandbox")
@@ -162,6 +169,7 @@ def add_hooks(config: dict, paths: InstallPaths, host: Host, sandbox_exclude: bo
     if host.prompt_hook and _legacy_routes(paths):  # @alias route: --legacy-routes only (FR-016); timeout above the hook's own 120 s alarm
         hooks.setdefault("UserPromptSubmit", []).append({"hooks": [{"type": "command", "command": at_route_command(paths), "timeout": 130}]})
     if host.name == "claude" and sandbox_exclude: add_sandbox_exclusion(config)
+    elif host.name == "claude": _drop_obsolete_excludes(config)  # opt-out still migrates the retired entries (sol 0.9.0 #12)
     return config
 
 AT_ROUTE_NOTE = ("The UserPromptSubmit hook reads each prompt on this machine. A prompt that does not start with @<alias> "

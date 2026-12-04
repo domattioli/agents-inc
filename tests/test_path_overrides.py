@@ -71,6 +71,7 @@ class WrapperOverrideTest(unittest.TestCase):
             text = path.read_text()
             self.assertIn("${AGENTS_INC_PROJECTS_ENV:-$HOME/Projects/.env}", text, name)
             self.assertNotIn('"$HOME/Projects/.env"', text, name)
+            self.assertIn('PROJECTS_ENV_FILE="${HOME}/Projects/.env"', text, name)  # blank override falls back
             self.assertEqual(subprocess.run(["bash", "-n", str(path)]).returncode, 0, name)
 
 
