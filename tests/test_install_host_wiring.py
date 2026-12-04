@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agents_inc.install import hook
 from agents_inc.install.host_wiring import BEGIN, END, install_host_wiring, remove_host_wiring, remove_block, upsert_block, wiring_problems
@@ -243,6 +244,30 @@ class HostWiringTest(unittest.TestCase):
     def test_hook_never_fails_on_bad_input(self):
         self.assertEqual(hook.run(self.paths, "agent-nudge", None, io.StringIO("not json")), 0)
         self.assertEqual(hook.run(self.paths, "session-start", "codex", io.StringIO("")), 0)
+
+
+class OptOutMigratesTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in ("AGENTS_INC_KEY_STORE", "AGENTS_INC_PROJECTS_ENV", "AGENTS_INC_DENY_PATHS", "CODEX_HOME"):
+            os.environ.pop(name, None)
+
+    def test_opt_out_removes_obsolete_entries_only(self):
+        from agents_inc.install.host_wiring import HOSTS, add_hooks
+        claude = next(h for h in HOSTS if h.name == "claude")
+        paths = mock.MagicMock()
+        paths.current = Path("/x/current"); paths.launcher = Path("/x/launcher")
+        cfg = {"sandbox": {"excludedCommands": ["agents-inc *", "agents-inc run *", "agents-inc repair *",
+                                                "agents-inc install *", "docker *"]}}
+        with mock.patch("agents_inc.install.host_wiring._legacy_routes", return_value=False):
+            out = add_hooks(cfg, paths, claude, sandbox_exclude=False)
+        self.assertEqual(out["sandbox"]["excludedCommands"], ["docker *"])
+
+    def test_enforce_nudge_states_free_diff_limit(self):
+        from agents_inc.install import hook
+        self.assertIn("changed lines per diff", hook.nudge_text(None, enforce=True))
 
 
 if __name__ == "__main__":

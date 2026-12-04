@@ -154,7 +154,7 @@ def reporting_chain_inverted(lower: str, delegate_rank: int | None = None) -> bo
                     if receiver is not None:
                         receiver_word = w
                         break
-                # D96: a model reports to the CoS or a supervisor (a role, not a rung); the two axes do not compare.
+                # D97: a model reports to the CoS or a supervisor (a role, not a rung); the two axes do not compare.
                 role_link = reporter_is_model and receiver_word in ("cos", "supervisor")
                 if reporter is not None and receiver is not None and reporter > receiver and not role_link:
                     return True

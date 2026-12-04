@@ -382,7 +382,7 @@ def derive_chain(slots: dict, model: str | None, settings: dict) -> dict:
         if _text(chain_cfg.get("supervisor")):
             supervisor, sources["SUPERVISOR"] = _text(chain_cfg["supervisor"]), "setting"
         else:
-            # D96 (A7): the default supervisor is the dispatching party (the CoS), never the next rung up.
+            # D97 (A7): the default supervisor is the dispatching party (the CoS), never the next rung up.
             sources["SUPERVISOR"] = "default"
             supervisor = "CoS"
 

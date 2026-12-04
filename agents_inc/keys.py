@@ -2,6 +2,7 @@
 from __future__ import annotations
 import getpass, os, webbrowser
 from pathlib import Path
+from .install.read_denylist import expand_override
 
 # D99: the default per-user locations stay; each has one environment override (documented in docs/CONTRIBUTING.md, "Path overrides").
 KEY_STORE_ENV = "AGENTS_INC_KEY_STORE"
@@ -9,13 +10,11 @@ PROJECTS_ENV_VAR = "AGENTS_INC_PROJECTS_ENV"
 
 def key_store_path() -> Path:
     """The key store: $AGENTS_INC_KEY_STORE, else ~/.config/workerbees/.env."""
-    raw = os.environ.get(KEY_STORE_ENV, "").strip()
-    return Path(raw).expanduser() if raw else Path.home() / ".config" / "workerbees" / ".env"
+    return expand_override(os.environ.get(KEY_STORE_ENV)) or Path.home() / ".config" / "workerbees" / ".env"
 
 def projects_env_path() -> Path:
     """The shared env file: $AGENTS_INC_PROJECTS_ENV, else ~/Projects/.env."""
-    raw = os.environ.get(PROJECTS_ENV_VAR, "").strip()
-    return Path(raw).expanduser() if raw else Path.home() / "Projects" / ".env"
+    return expand_override(os.environ.get(PROJECTS_ENV_VAR)) or Path.home() / "Projects" / ".env"
 
 ENV_PATH = key_store_path()
 _PROVIDER_ALIASES = {"open_router": "openrouter"}

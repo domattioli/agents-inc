@@ -32,7 +32,7 @@ from agents_inc.datafiles import repo_file, repo_root
 from . import free_launch, live_events, rules
 from .live_events import EventSink, _stream_run
 from .runtime import QUOTA_PATTERN, kill_and_reap
-from .read_denylist import SECRET_READ_GLOBS
+from .read_denylist import SECRET_READ_GLOBS, carried_deny_paths
 
 _LIVE_SINK: EventSink | None = None  # spec 027: events.jsonl writer of the dispatch run in progress
 EXIT_CANCELLED = 130  # spec 027 FR-011: the shell's code for a run ended by SIGINT
@@ -624,10 +624,11 @@ class CallerSandboxed(RuntimeError):
         self.fix, self.code = fix, code
 
 
-def caller_sandbox(env=None) -> str | None:
-    """#94: name the sandbox this dispatch process runs in, else None. ALLOW_SANDBOXED_ENV=1 skips the check."""
+def caller_sandbox(env=None, honor_override: bool = True) -> str | None:
+    """#94: name the sandbox this dispatch process runs in, else None. ALLOW_SANDBOXED_ENV=1 skips the check unless
+    honor_override is False (the operator-only refusal for run, repair and install never takes the override; sol 0.9.0 #12)."""
     env = os.environ if env is None else env
-    if env.get(ALLOW_SANDBOXED_ENV) == "1":
+    if honor_override and env.get(ALLOW_SANDBOXED_ENV) == "1":
         return None
     if env.get("SANDBOX_RUNTIME"):
         return "SANDBOX_RUNTIME is set (Claude Code Bash sandbox)"
@@ -3465,7 +3466,8 @@ def _in_worker_scope(run_dir: Path, rid: str, out, fn, spec: dict | None = None)
             if spec and spec.get("parent_run_id"):
                 _GRANT_CEILING = (list(spec.get("parent_allowed_tools") or []), list(spec.get("parent_disallowed_tools") or []))
             codex_home = os.environ.get("CODEX_HOME")  # read, never logged
-            _BROKER_DENY = (Path(run_dir).resolve(),) + ((Path(codex_home).resolve(),) if codex_home else ())
+            carried = tuple(Path(x) for x in carried_deny_paths())
+            _BROKER_DENY = (Path(run_dir).resolve(),) + ((Path(codex_home).resolve(),) if codex_home else ()) + carried
             return fn(), None
         except Exception as exc:  # one bad request never stops the broker
             return REQ_RED, f"dispatch-exception:{type(exc).__name__}"
