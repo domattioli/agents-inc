@@ -25,6 +25,8 @@ This release adds guest-agent defaults at install, scout requests for DelegateAg
 - The supported sandbox exclusion is `agents-inc dispatch *`. The refusal text, `doctor` and the docs name that exact pattern (D98, #246). Install and repair write only that pattern and remove the dropped `run`, `repair` and `install` entries; `agents-inc run`, `repair` and `install` refuse inside a sandbox and print the command for the operator (D98 amendment).
 - The install summary names the `UserPromptSubmit at_route` hook only when `--legacy-routes` is on, and the free-provider prompt uses the right article and a full stop.
 - Free-provider guest agents start through native agent types. OpenRouter daily limits and bad reply shapes are reported by name (#241).
+- The status line config names the `gpt-6.2-astra` and `gpt-6.2-sol` ids, the same as the routing pins.
+- The test suite runs on Windows in CI. Tests that need a POSIX shell or POSIX paths skip on Windows and give a reason. The Windows job stays non-blocking until the port is complete (#238; #138 stays open).
 
 ### Fixed
 
