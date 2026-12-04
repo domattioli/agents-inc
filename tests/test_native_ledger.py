@@ -33,15 +33,15 @@ class NativeLedger(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"HOME": str(self.home)}); env.start(); self.addCleanup(env.stop)
         os.environ.pop("AGENTS_INC_MODEL_MAP", None)
         store = native_http.key_store(self.home); store.parent.mkdir(parents=True)
-        store.write_text("".join(f"{native_http.KEY_VARS[p][0]}={k}\n" for p, k in FAKE.items()))
+        store.write_text("".join(f"{native_http.KEY_VARS[p][0]}={k}\n" for p, k in FAKE.items()), encoding="utf-8")
 
     def rows(self):
         path = self.paths.state / "host-ledger" / ".workerbees" / "ledger.jsonl"
-        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
 
     def events(self, nick, session="s1", agent="a1"):
         path = self.paths.state / "native-runs" / nick / session / agent / "events.jsonl"
-        return [json.loads(line) for line in path.read_text().splitlines()]
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
     def test_free_provider_rows_and_events(self):
         for provider, nick in NICKS.items():

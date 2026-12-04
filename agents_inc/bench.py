@@ -80,14 +80,14 @@ def main() -> None:
         section += summarize(rows).replace("# Bench — measured pilot (D5/D10)", "### Results")
         section += "\n\nOpenRouter lane skipped: daily quota exhausted. Cost: subscription, unknown $. "
         section += "Calls are wrapper-observed, not estimated.\n\n```json\n" + json.dumps(rows, indent=1) + "\n```\n"
-        with Path(a.out).open("a") as fh:
+        with Path(a.out).open("a", encoding="utf-8") as fh:
             fh.write(section)
         print(f"T15_GATE={'PASS' if unchanged else 'FAIL'} rows={len(rows)} calls={sum(r['subscription_calls'] for r in rows)}")
         if not unchanged:
             raise SystemExit(1)
     else:
         rows = [run_case(f, s, m, p, t, Path(".")) for _ in range(a.n) for (f, s, m) in CASES for (p, t) in CONFIGS]
-        Path(a.out).write_text(summarize(rows) + "\n\n```json\n" + json.dumps(rows, indent=1) + "\n```\n")
+        Path(a.out).write_text(summarize(rows) + "\n\n```json\n" + json.dumps(rows, indent=1) + "\n```\n", encoding="utf-8")
         print(summarize(rows))
 
 if __name__ == "__main__":

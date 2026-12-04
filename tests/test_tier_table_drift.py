@@ -36,7 +36,7 @@ def first_table_after(text, heading):
 
 
 def models():
-    return json.loads(MODELS.read_text())["models"]
+    return json.loads(MODELS.read_text(encoding="utf-8"))["models"]
 
 
 class _Tmp(unittest.TestCase):
@@ -56,23 +56,23 @@ class _Tmp(unittest.TestCase):
     def gen(self, *mode):
         return subprocess.run([sys.executable, str(GEN), *mode, "--skill", str(self.skill),
                                "--models", str(self.models), "--routing", str(self.routing)],
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, encoding="utf-8")
 
     def edit_models(self, model_id, tier):
-        data = json.loads(self.models.read_text())
+        data = json.loads(self.models.read_text(encoding="utf-8"))
         data["models"][model_id]["tier"] = tier
-        self.models.write_text(json.dumps(data, indent=2))
+        self.models.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 class GeneratedBlockTest(_Tmp):
     def test_repo_skill_block_is_current(self):
         proc = subprocess.run([sys.executable, str(GEN), "--check"], capture_output=True, text=True,
-                              timeout=60, cwd=str(ROOT))
+                              timeout=60, cwd=str(ROOT), encoding="utf-8")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("tier-table: current", proc.stdout)
 
     def test_block_lists_every_models_json_id(self):
-        text = SKILL.read_text()
+        text = SKILL.read_text(encoding="utf-8")
         self.assertEqual(text.count(BEGIN), 1)
         self.assertEqual(text.count(END), 1)
         block = text.split(BEGIN, 1)[1].split(END, 1)[0]
@@ -84,7 +84,7 @@ class GeneratedBlockTest(_Tmp):
             self.assertIn(f"`{model_id}`", block, model_id)
 
     def test_block_sits_inside_step_1(self):
-        text = SKILL.read_text()
+        text = SKILL.read_text(encoding="utf-8")
         step1 = text.split("### Step 1: Place the task on the capability ladder", 1)[1].split("#### Step 1a", 1)[0]
         self.assertIn(BEGIN, step1)
 
@@ -100,11 +100,11 @@ class GeneratedBlockTest(_Tmp):
         self.assertEqual(self.gen("--write").returncode, 0)
         proc = self.gen("--check")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        before, after = SKILL.read_text().split(BEGIN)[0], self.skill.read_text().split(BEGIN)[0]
+        before, after = SKILL.read_text(encoding="utf-8").split(BEGIN)[0], self.skill.read_text(encoding="utf-8").split(BEGIN)[0]
         self.assertEqual(before, after)  # text outside the block untouched
 
     def test_missing_markers_fail_check(self):
-        self.skill.write_text(SKILL.read_text().replace(BEGIN, "").replace(END, ""))
+        self.skill.write_text(SKILL.read_text(encoding="utf-8").replace(BEGIN, "").replace(END, ""), encoding="utf-8")
         self.assertEqual(self.gen("--check").returncode, 1)
 
     def test_off_vocabulary_tier_fails_closed(self):
@@ -113,7 +113,7 @@ class GeneratedBlockTest(_Tmp):
             proc = self.gen(mode)
             self.assertEqual(proc.returncode, 1, mode)
             self.assertIn("gemini-2.5-flash", proc.stdout + proc.stderr)
-        self.assertEqual(self.skill.read_text(), SKILL.read_text())
+        self.assertEqual(self.skill.read_text(encoding="utf-8"), SKILL.read_text(encoding="utf-8"))
 
     def test_routing_default_tier_mismatch_fails_closed(self):
         self.edit_models("sonnet", "grunt")  # routing.json says sonnet is the claude workhorse default
@@ -122,9 +122,9 @@ class GeneratedBlockTest(_Tmp):
         self.assertIn("sonnet", proc.stdout + proc.stderr)
 
     def test_routing_default_absent_from_models_fails_closed(self):
-        data = json.loads(self.routing.read_text())
+        data = json.loads(self.routing.read_text(encoding="utf-8"))
         data["tiers"]["grunt"]["claude"] = "haiku-ghost"
-        self.routing.write_text(json.dumps(data))
+        self.routing.write_text(json.dumps(data), encoding="utf-8")
         proc = self.gen("--check")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("haiku-ghost", proc.stdout + proc.stderr)
@@ -132,14 +132,14 @@ class GeneratedBlockTest(_Tmp):
 
 class HandTableTest(unittest.TestCase):
     def test_ladder_tier_cells_are_rung_names(self):
-        header, rows = first_table_after(SKILL.read_text(), "### Step 1: Place the task on the capability ladder")
+        header, rows = first_table_after(SKILL.read_text(encoding="utf-8"), "### Step 1: Place the task on the capability ladder")
         self.assertEqual(header[0], "tier")
         for row in rows:
             self.assertIn(row[0], RUNGS | {"—"}, row)
 
     # The hand-written MODEL ROSTER was removed on this branch; the generated table is the only per-id rung source.
     def test_no_hand_roster_table_can_drift(self):
-        text = SKILL.read_text()
+        text = SKILL.read_text(encoding="utf-8")
         self.assertNotIn("MODEL ROSTER", text)
         outside = text.split(BEGIN, 1)[0] + text.split(END, 1)[1]
         cfg = models()
@@ -150,7 +150,7 @@ class HandTableTest(unittest.TestCase):
             self.assertFalse(any(c in cfg and "-" in c for c in cells), line)  # no hand row names a config model id
 
     def test_generated_table_covers_every_config_rung(self):
-        text = SKILL.read_text()
+        text = SKILL.read_text(encoding="utf-8")
         block = text.split(BEGIN, 1)[1].split(END, 1)[0]
         for model_id, spec in models().items():
             self.assertRegex(block, rf"\| {spec['tier']} \|[^\n]*`{re.escape(model_id)}`", model_id)

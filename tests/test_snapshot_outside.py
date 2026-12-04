@@ -34,7 +34,7 @@ class SnapshotOutsideTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def _run(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.repo, capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
 
     def _capture(self):
         res = self._run("capture", str(self.snap))

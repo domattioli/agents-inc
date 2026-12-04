@@ -19,7 +19,7 @@ class SettingsDirTest(unittest.TestCase):
         self.checkout = root / "src"
         for d in ("agents_inc", "skills/workerbee", "skills/codex-bridge", "docs/governance"):
             (self.checkout / d).mkdir(parents=True)
-        (self.checkout / "docs/governance/SCHEMA-3NF.md").write_text("x")
+        (self.checkout / "docs/governance/SCHEMA-3NF.md").write_text("x", encoding="utf-8")
         (self.checkout / "agents_inc/sub").mkdir()
         self.other = root / "other"
         self.other.mkdir()

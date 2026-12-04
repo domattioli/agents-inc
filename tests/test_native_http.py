@@ -85,7 +85,7 @@ class GeminiCall(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(nh.read_key(Path(d), "gemini"))
             store = nh.key_store(Path(d)); store.parent.mkdir(parents=True)
-            store.write_text(f'OTHER=1\nGEMINI_API_KEY="{KEY}"\n')
+            store.write_text(f'OTHER=1\nGEMINI_API_KEY="{KEY}"\n', encoding="utf-8")
             self.assertEqual(nh.read_key(Path(d), "gemini"), KEY)
             self.assertIsNone(nh.read_key(Path(d), "mistral"))
 
@@ -155,7 +155,7 @@ class ChatProviders(unittest.TestCase):
 
     def test_adapter_config_size(self):
         """SC-003: the per-provider code for the stateless adapters stays small (whole module at most 3 x 200 lines)."""
-        with open(nh.__file__) as f: self.assertLessEqual(len(f.read().splitlines()), 600)
+        with open(nh.__file__, encoding="utf-8") as f: self.assertLessEqual(len(f.read().splitlines()), 600)
 
 
 class KeyLookupOrder(unittest.TestCase):
@@ -167,7 +167,7 @@ class KeyLookupOrder(unittest.TestCase):
         self.home = Path(self.tmp.name)
 
     def write(self, rel, text):
-        p = self.home / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
+        p = self.home / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8")
 
     def test_each_source_alone(self):
         for provider, var in (("gemini", "GEMINI_API_KEY"), ("mistral", "MISTRAL_API_KEY"), ("openrouter", "OPENROUTER_API_KEY")):
@@ -195,6 +195,7 @@ class KeyLookupOrder(unittest.TestCase):
         self.assertIsNone(nh.read_key(self.home, "gemini"))
         self.assertEqual(nh.read_key(self.home, "openrouter"), "FAKE-legacy-name-000000000000")
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_missing_text_names_every_place_and_no_value(self):
         from agents_inc.install import native
         from agents_inc.install.paths import InstallPaths

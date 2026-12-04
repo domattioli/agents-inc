@@ -166,7 +166,7 @@ def record_dispatch(workspace: Path, *, node_id: str, run_id: str, model: str, t
                 "source": source,
                 "timestamp": _now_iso()
             })
-            with open(ledger_file, "a") as f:
+            with open(ledger_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
 
         # Write to sqlite if requested (both or sqlite modes)
@@ -345,7 +345,7 @@ def record_return(workspace: Path, *, node_id: str, status: str, seconds: float 
                 "source": None,
                 "timestamp": _now_iso()
             })
-            with open(ledger_file, "a") as f:
+            with open(ledger_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
 
         # Write to sqlite if requested (both or sqlite modes)
@@ -441,7 +441,7 @@ def load(workspace: Path) -> Ledger:
     # Selected backend is authoritative. Both preserves JSONL compatibility.
     if ledger_file.exists() and store_mode != "sqlite":
         try:
-            with open(ledger_file) as f:
+            with open(ledger_file, encoding="utf-8") as f:
                 for line_num, line in enumerate(f, 1):
                     if not line.strip():
                         continue
@@ -472,7 +472,7 @@ def load(workspace: Path) -> Ledger:
                             # Merge with existing: keep non-null fields, prefer later timestamp
                             existing = nodes[node_id]
                             new_timestamp = data.get("timestamp", "")
-                            if (new_timestamp or "") > (existing.timestamp or ""):
+                            if (new_timestamp or "") >= (existing.timestamp or ""):  # tie: later line wins (coarse Windows clock)
                                 # New record is later, merge in the updated fields
                                 node = Node(
                                     id=node_id,
@@ -501,6 +501,7 @@ def load(workspace: Path) -> Ledger:
     # Fallback: try sqlite if JSONL missing (sqlite-only mode compatibility)
     db_file = workspace / ".workerbees" / "workerbees.db"
     if db_file.exists():
+        conn = None
         try:
             import sqlite3
             conn = sqlite3.connect(str(db_file))
@@ -580,9 +581,11 @@ def load(workspace: Path) -> Ledger:
                 )
                 nodes[node_id] = node
 
-            conn.close()
         except Exception as e:
             warnings.append(f"Failed to load from sqlite: {e}")
+        finally:
+            if conn is not None:
+                conn.close()
 
     return Ledger(nodes=nodes, warnings=warnings)
 
@@ -665,7 +668,8 @@ def _lint_sqlite(workspace: Path) -> list[Finding]:
 
     db_file = workspace / ".workerbees" / "workerbees.db"
     findings: list[Finding] = []
-    with sqlite3.connect(str(db_file)) as conn:
+    from contextlib import closing
+    with closing(sqlite3.connect(str(db_file))) as conn, conn:
         conn.row_factory = sqlite3.Row
         family_ids = [r[0] for r in conn.execute(
             "SELECT family_id FROM family ORDER BY family_id"

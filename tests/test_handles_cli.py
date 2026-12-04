@@ -27,7 +27,7 @@ class HandlesCliTest(unittest.TestCase):
         self.dir = Path(self.cwd, ".scratch", "agents-inc-gem", "s1")
         self.dir.mkdir(parents=True)
         self.file = self.dir / "handles.json"
-        self.file.write_text(json.dumps({"version": 1, "handles": {"a1": handle("a1"), "a2": handle("a2", charsSent=900000)}}))
+        self.file.write_text(json.dumps({"version": 1, "handles": {"a1": handle("a1"), "a2": handle("a2", charsSent=900000)}}), encoding="utf-8")
 
     def run_cli(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -56,7 +56,7 @@ class HandlesCliTest(unittest.TestCase):
     def test_session_defaults_to_the_newest_dir(self):
         newer = Path(self.cwd, ".scratch", "agents-inc-gem", "s2")
         newer.mkdir()
-        (newer / "handles.json").write_text(json.dumps({"version": 1, "handles": {"b1": handle("b1")}}))
+        (newer / "handles.json").write_text(json.dumps({"version": 1, "handles": {"b1": handle("b1")}}), encoding="utf-8")
         later = time.time() + 5
         os.utime(newer, (later, later))
         _, out, _ = self.run_cli("list", "--json")
@@ -69,7 +69,7 @@ class HandlesCliTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("retired", out)
         self.assertIn("new Agent", out)
-        stored = json.loads(self.file.read_text())["handles"]
+        stored = json.loads(self.file.read_text(encoding="utf-8"))["handles"]
         self.assertEqual(stored["a1"]["state"], "retired")
         self.assertEqual(stored["a2"]["state"], "live")
 
@@ -79,7 +79,7 @@ class HandlesCliTest(unittest.TestCase):
         self.assertIn("nope", err)
 
     def test_corrupt_file_reports_without_a_traceback(self):
-        self.file.write_text("{not json")
+        self.file.write_text("{not json", encoding="utf-8")
         code, out, err = self.run_cli("list")
         self.assertEqual(code, 1)
         self.assertIn("handles.json", err)

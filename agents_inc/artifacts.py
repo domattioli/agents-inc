@@ -75,7 +75,7 @@ def capture(workspace: Path, data: bytes, *, media_type: str = "text/markdown") 
         meta = {"sha256": sha256, "size": size, "mediaType": media_type}
         meta_tmp_fd, meta_tmp_name = tempfile.mkstemp(dir=str(shard), prefix=f".{sha256}.meta.")
         try:
-            with os.fdopen(meta_tmp_fd, "w") as f:
+            with os.fdopen(meta_tmp_fd, "w", encoding="utf-8") as f:
                 json.dump(meta, f)
                 f.flush()
                 os.fsync(f.fileno())

@@ -1,4 +1,5 @@
 # tests/test_adapters.py
+import os
 import unittest
 from agents_inc.adapters import claude, codex
 from agents_inc.adapters.base import run_worker
@@ -47,6 +48,7 @@ class AdapterTest(unittest.TestCase):
         self.assertIn("features.shell_tool=false", cmd)
         self.assertNotIn("tools.web_search=false", cmd)
 
+    @unittest.skipIf(os.name == "nt", 'adapter shells out to POSIX pwd')
     def test_run_worker_accepts_cwd(self):
         import tempfile
         d = tempfile.mkdtemp()

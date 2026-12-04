@@ -68,28 +68,29 @@ class ReviewFindingsTest(unittest.TestCase):
                          ["PIN_NOT_IN_CATALOG astra:", "PIN_NOT_IN_CATALOG sol:"])
 
 
+@unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
 class CheckInstallHostCliTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         raw = Path(self.tmp.name)
         source = raw / "source"
         (source / "agents_inc").mkdir(parents=True)
-        (source / "agents_inc" / "models.json").write_text("{}")
+        (source / "agents_inc" / "models.json").write_text("{}", encoding="utf-8")
         for name in ("workerbee", "codex-bridge"):
             (source / "skills" / name).mkdir(parents=True)
-            (source / "skills" / name / "SKILL.md").write_text("x")
+            (source / "skills" / name / "SKILL.md").write_text("x", encoding="utf-8")
         scripts = source / "skills/codex-bridge/scripts"; scripts.mkdir(parents=True)
-        (scripts / "at_route.sh").write_text("#!/usr/bin/env bash\nexit 0\n")
+        (scripts / "at_route.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
         self.home = raw / "home"; (self.home / ".claude").mkdir(parents=True)
         self.paths = InstallPaths.for_home(self.home)
         args = argparse.Namespace(source=str(source), adopt_existing_workerbee=False, without_codex=True, no_host_wiring=False, yes=True)
         with mock.patch.object(cli, "_paths", return_value=self.paths):
             self.assertEqual(cli.install(args), 0)
         self.cache = raw / "models_cache.json"
-        self.cache.write_text(json.dumps({"client_version": "0.170.0", "models": MODELS}))
+        self.cache.write_text(json.dumps({"client_version": "0.170.0", "models": MODELS}), encoding="utf-8")
         self.bin = raw / "bin"; self.bin.mkdir()
         exe = self.bin / "codex"
-        exe.write_text("#!/bin/sh\necho 'codex-cli 0.159.2'\n"); exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+        exe.write_text("#!/bin/sh\necho 'codex-cli 0.159.2'\n", encoding="utf-8"); exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
 
         env = mock.patch.dict(os.environ); env.start(); self.addCleanup(env.stop)
         os.environ.pop("AGENTS_INC_NO_UPDATE_CHECK", None)  # live path under test; fetch and PATH are injected
@@ -141,7 +142,7 @@ class CheckInstallHostCliTest(unittest.TestCase):
         self.assertTrue([w for w in report.warnings if w.startswith("CODEX_CATALOG_FOREIGN")])
         self.assertTrue([w for w in report.warnings if w.startswith("HOST_CLI_OUTDATED codex 0.159.2 < 0.170.0")])
         self.assertNotIn("HOST_CLI_OUTDATED", " ".join(report.codes))
-        rec = json.loads((self.paths.state / host_cli.RECORD).read_text())
+        rec = json.loads((self.paths.state / host_cli.RECORD).read_text(encoding="utf-8"))
         self.assertEqual(rec["codex"]["installed"], "0.159.2")
 
     def test_offline_live_returns_could_not_check_line_with_reason(self):  # H4: repair prints warnings only
@@ -152,7 +153,7 @@ class CheckInstallHostCliTest(unittest.TestCase):
         self.assertIn("offline", line[0])
 
     def test_failed_version_probe_is_reported(self):  # H4
-        exe = self.bin / "codex"; exe.write_text("#!/bin/sh\necho garbage\n")
+        exe = self.bin / "codex"; exe.write_text("#!/bin/sh\necho garbage\n", encoding="utf-8")
         warnings = doctor.cli_warnings(self.paths, catalog_path=self.cache, live=True, fetch=lambda p: "0.170.0", path=str(self.bin))
         self.assertTrue([w for w in warnings if w.startswith("HOST_CLI_VERSION codex: could-not-check") and "--version" in w])
 
@@ -179,9 +180,9 @@ class CheckInstallHostCliTest(unittest.TestCase):
     def _record_via_doctor(self):
         check_install(self.paths, catalog_path=self.cache, live_versions=True,
                       version_fetch=lambda p: "0.170.0", version_path=str(self.bin), **HOST)
-        rec = json.loads((self.paths.state / host_cli.RECORD).read_text())
+        rec = json.loads((self.paths.state / host_cli.RECORD).read_text(encoding="utf-8"))
         for r in rec.values(): r["checked_at"] = time.time() - 30 * 86400  # 30 days old
-        (self.paths.state / host_cli.RECORD).write_text(json.dumps(rec))
+        (self.paths.state / host_cli.RECORD).write_text(json.dumps(rec), encoding="utf-8")
 
     def _session_start(self):
         def forbid(*a, **k): raise AssertionError("session start must not spawn or connect")
@@ -191,10 +192,10 @@ class CheckInstallHostCliTest(unittest.TestCase):
             return doctor.cli_warnings(self.paths, catalog_path=self.cache, live=False, path=str(self.bin))
 
     def test_retargeted_symlink_gives_stale_line_and_no_verdict(self):  # L1
-        self.cache.write_text(json.dumps({"client_version": "0.159.2", "models": MODELS}))
+        self.cache.write_text(json.dumps({"client_version": "0.159.2", "models": MODELS}), encoding="utf-8")
         real = Path(self.tmp.name) / "real"; real.mkdir()
         old = real / "codex-old"; (self.bin / "codex").rename(old)
-        new = real / "codex-new"; new.write_text("#!/bin/sh\necho 'codex-cli 0.170.0'\n"); new.chmod(0o755)
+        new = real / "codex-new"; new.write_text("#!/bin/sh\necho 'codex-cli 0.170.0'\n", encoding="utf-8"); new.chmod(0o755)
         (self.bin / "codex").symlink_to(old)
         self._record_via_doctor()
         (self.bin / "codex").unlink(); (self.bin / "codex").symlink_to(new)
@@ -222,12 +223,12 @@ class CheckInstallHostCliTest(unittest.TestCase):
                          ["CODEX_CATALOG_UNCHECKED: catalog not checked, no host CLI record; run agents-inc doctor"])
 
     def test_old_record_unchanged_binary_still_gives_verdicts(self):  # K1
-        self.cache.write_text(json.dumps({"client_version": "0.159.2", "models": MODELS}))
+        self.cache.write_text(json.dumps({"client_version": "0.159.2", "models": MODELS}), encoding="utf-8")
         self._record_via_doctor()
         self.assertIn("MODEL_DRIFT astra: pinned gpt-6-astra, newest gpt-6.2-astra", self._session_start())
 
     def test_changed_binary_says_run_doctor_and_no_drift(self):  # K1
-        self.cache.write_text(json.dumps({"client_version": "0.159.2", "models": MODELS}))
+        self.cache.write_text(json.dumps({"client_version": "0.159.2", "models": MODELS}), encoding="utf-8")
         self._record_via_doctor()
         os.utime(self.bin / "codex", (5, 5))
         warnings = self._session_start()
@@ -237,7 +238,7 @@ class CheckInstallHostCliTest(unittest.TestCase):
     def test_identity_less_record_gives_stale_line(self):  # L1: no 24 h grace for old-format records
         self.paths.state.mkdir(parents=True, exist_ok=True)
         (self.paths.state / host_cli.RECORD).write_text(json.dumps(
-            {"codex": {"installed": "0.159.2", "latest": "0.170.0", "checked_at": time.time()}}))
+            {"codex": {"installed": "0.159.2", "latest": "0.170.0", "checked_at": time.time()}}), encoding="utf-8")
         warnings = self._session_start()
         self.assertFalse([w for w in warnings if w.startswith(("MODEL_DRIFT", "PIN_NOT", "HOST_CLI_OUTDATED"))])
         self.assertEqual(len([w for w in warnings if w.startswith("HOST_CLI_RECORD_STALE codex")]), 1)

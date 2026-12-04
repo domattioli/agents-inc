@@ -25,7 +25,7 @@ def fake_runner_factory(payload: dict, status="returned"):
 class PipelineGovernanceTest(unittest.TestCase):
     def setUp(self):
         self.ws = Path(tempfile.mkdtemp())
-        self.exp = json.loads((FIX / "sample-b" / "expected.json").read_text())
+        self.exp = json.loads((FIX / "sample-b" / "expected.json").read_text(encoding="utf-8"))
 
     def tearDown(self):
         if "WORKERBEES_GOVERNANCE" in os.environ:

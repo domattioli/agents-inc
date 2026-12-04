@@ -22,7 +22,7 @@ class PolicyTest(unittest.TestCase):
     def test_authorization_file_grants(self):
         (self.ws / ".workerbees").mkdir()
         (self.ws / ".workerbees" / "authorization.json").write_text(json.dumps(
-            {"optional_providers": True, "granted_by": "dom", "at": "2026-09-05T00:00:00Z"}))
+            {"optional_providers": True, "granted_by": "dom", "at": "2026-09-05T00:00:00Z"}), encoding="utf-8")
         self.assertTrue(is_authorized(self.ws))
         check_dispatch(Route("gemini", "x", "grunt", "http"), self.ws, confidential=True)
 

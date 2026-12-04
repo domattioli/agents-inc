@@ -21,8 +21,8 @@ SKILL = ROOT / "skills/consensus-debate/SKILL.md"
 def _lint(text):
     with tempfile.TemporaryDirectory() as tmp:
         prompt = Path(tmp) / "prompt.txt"
-        prompt.write_text(text)
-        return subprocess.run([sys.executable, str(SCRIPT), str(prompt)], capture_output=True, text=True)
+        prompt.write_text(text, encoding="utf-8")
+        return subprocess.run([sys.executable, str(SCRIPT), str(prompt)], capture_output=True, text=True, encoding="utf-8")
 
 
 class SlotSpellingLintTest(unittest.TestCase):
@@ -56,7 +56,7 @@ class FanOutLintTest(unittest.TestCase):
 
 class DebateBriefTemplateTest(unittest.TestCase):
     def _step4(self):
-        text = SKILL.read_text()
+        text = SKILL.read_text(encoding="utf-8")
         start = text.index("4. **One brief")
         end = text.index("5. **R1 blind")
         return re.sub(r"```.*?```", "", text[start:end], flags=re.S)

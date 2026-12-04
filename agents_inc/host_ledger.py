@@ -31,7 +31,7 @@ def host_workspace(state) -> Path:
 
 def _models() -> dict:
     try:
-        with open(_MODELS_PATH) as f:
+        with open(_MODELS_PATH, encoding="utf-8") as f:
             data = json.load(f)
         models = data.get("models", {})
         return models if isinstance(models, dict) else {}
@@ -263,7 +263,7 @@ def record_native_luna(state, row: dict) -> bool:
 def _append_row(state, row: dict) -> None:
     d = host_workspace(state) / ".workerbees"
     d.mkdir(parents=True, exist_ok=True)
-    with open(d / "ledger.jsonl", "a") as f:
+    with open(d / "ledger.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
 
 

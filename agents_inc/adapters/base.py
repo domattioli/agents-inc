@@ -16,7 +16,7 @@ class WorkerResult:
 
 def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | None = None, max_output_bytes: int = 1_000_000) -> WorkerResult:
     try:
-        p = subprocess.run(cmd, input=stdin_text, text=True, capture_output=True, timeout=timeout, cwd=cwd, check=False)
+        p = subprocess.run(cmd, input=stdin_text, text=True, capture_output=True, timeout=timeout, cwd=cwd, check=False, encoding="utf-8")
     except FileNotFoundError as e:
         return WorkerResult("failed", "", f"WB_CLI_NOT_FOUND: {e}", 127)
     except subprocess.TimeoutExpired:

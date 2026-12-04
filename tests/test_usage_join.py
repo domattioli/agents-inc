@@ -46,7 +46,7 @@ class UsageJoinTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def ledger(self, *rows):
-        with (self.ws / ".workerbees" / "ledger.jsonl").open("w") as fh:
+        with (self.ws / ".workerbees" / "ledger.jsonl").open("w", encoding="utf-8") as fh:
             for r in rows:
                 fh.write(json.dumps(r) + "\n")
 

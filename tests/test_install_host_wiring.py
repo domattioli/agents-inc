@@ -14,14 +14,14 @@ from agents_inc.install.transaction import TransactionJournal
 
 
 def _receipt():
-    return InstallReceipt("a" * 64, Path("/usr/bin/python3"), None)
+    return InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None)
 
 
 class ManagedBlockTextTest(unittest.TestCase):
     """D78 R4: heading plus at most 5 body lines; the rules come from role_defaults."""
     def setUp(self):
         from agents_inc.install.host_wiring import block_text
-        self.text = block_text(InstallPaths.for_home(Path("/home/u")))
+        self.text = block_text(InstallPaths.for_home(Path("/home/u").absolute()))
         lines = self.text.splitlines()
         self.body = lines[lines.index(BEGIN) + 1:lines.index(END)]
 
@@ -44,7 +44,7 @@ class ManagedBlockTextTest(unittest.TestCase):
 
     def test_block_is_smaller_than_before(self):
         from agents_inc.install.host_wiring import block_text
-        text = block_text(InstallPaths.for_home(Path("/Users/domattioli")))
+        text = block_text(InstallPaths.for_home(Path("/Users/domattioli").absolute()))
         self.assertLessEqual(len(text.encode()), 1200)  # 1466 bytes for this home before D78, 1153 after
 
     def test_block_still_replaces_an_old_block(self):
@@ -103,51 +103,51 @@ class HostWiringTest(unittest.TestCase):
     def test_hooks_merge_with_foreign_hooks_and_reinstall_does_not_duplicate(self):
         self._hosts("claude", "codex")
         settings = self.home / ".claude/settings.json"
-        settings.write_text(json.dumps({"model": "x", "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "foreign.sh"}]}]}}))
+        settings.write_text(json.dumps({"model": "x", "hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "foreign.sh"}]}]}}), encoding="utf-8")
         install_host_wiring(self.paths, _receipt()); install_host_wiring(self.paths, _receipt())
-        config = json.loads(settings.read_text())
+        config = json.loads(settings.read_text(encoding="utf-8"))
         commands = [h["command"] for g in config["hooks"]["SessionStart"] for h in g["hooks"]]
         self.assertEqual(config["model"], "x")
         self.assertEqual(commands.count("foreign.sh"), 1)
         self.assertEqual(sum("hook session-start" in c for c in commands), 1)
         self.assertEqual(config["hooks"]["PreToolUse"][0]["matcher"], "Agent|Task")
-        codex = json.loads((self.home / ".codex/hooks.json").read_text())
+        codex = json.loads((self.home / ".codex/hooks.json").read_text(encoding="utf-8"))
         self.assertNotIn("PreToolUse", codex["hooks"])  # nudge is Claude-only
         for event in ("SubagentStart", "SubagentStop"):
             self.assertEqual(len(codex["hooks"][event]), 1)
             self.assertIn("hook native-observed --host codex", codex["hooks"][event][0]["hooks"][0]["command"])
         self.assertNotIn("PermissionRequest", codex["hooks"])
-        self.assertIn("Use Codex native subagents", (self.home / ".codex/AGENTS.md").read_text())
-        self.assertIn("Use Claude Code Agent", (self.home / ".claude/AGENTS.md").read_text())
+        self.assertIn("Use Codex native subagents", (self.home / ".codex/AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("Use Claude Code Agent", (self.home / ".claude/AGENTS.md").read_text(encoding="utf-8"))
         self.assertEqual(wiring_problems(self.paths), [])
 
     def test_gemini_reads_agents_md_and_keeps_existing_names(self):
         self._hosts("gemini")
-        (self.home / ".gemini/settings.json").write_text(json.dumps({"context": {"fileName": "GEMINI.md"}, "security": {}}))
+        (self.home / ".gemini/settings.json").write_text(json.dumps({"context": {"fileName": "GEMINI.md"}, "security": {}}), encoding="utf-8")
         install_host_wiring(self.paths, _receipt())
-        config = json.loads((self.home / ".gemini/settings.json").read_text())
+        config = json.loads((self.home / ".gemini/settings.json").read_text(encoding="utf-8"))
         self.assertEqual(config["context"]["fileName"], ["AGENTS.md", "GEMINI.md"])
         self.assertIn("security", config)
-        self.assertIn(BEGIN, (self.home / ".gemini/AGENTS.md").read_text())
+        self.assertIn(BEGIN, (self.home / ".gemini/AGENTS.md").read_text(encoding="utf-8"))
 
     def test_uninstall_removes_only_owned_content(self):
         self._hosts("claude", "codex")
-        (self.home / ".claude/AGENTS.md").write_text("# user rules\n")
+        (self.home / ".claude/AGENTS.md").write_text("# user rules\n", encoding="utf-8")
         receipt = install_host_wiring(self.paths, _receipt())
         remove_host_wiring(self.paths, receipt)
-        self.assertEqual((self.home / ".claude/AGENTS.md").read_text(), "# user rules\n")
+        self.assertEqual((self.home / ".claude/AGENTS.md").read_text(encoding="utf-8"), "# user rules\n")
         self.assertFalse((self.home / ".codex/AGENTS.md").exists())  # block-only file created by us
-        self.assertEqual(json.loads((self.home / ".claude/settings.json").read_text()), {"hooks": {}})
+        self.assertEqual(json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8")), {"hooks": {}})
         self.assertEqual(sorted(wiring_problems(self.paths)), ["claude:hooks", "claude:instructions", "codex:hooks", "codex:instructions"])
 
     def test_journal_recovery_restores_predecessor_bytes(self):
         self._hosts("claude")
-        target = self.home / ".claude/AGENTS.md"; target.write_text("original\n")
+        target = self.home / ".claude/AGENTS.md"; target.write_text("original\n", encoding="utf-8")
         journal = TransactionJournal(self.paths.journal).begin("install")
         install_host_wiring(self.paths, _receipt(), journal)
-        self.assertIn(BEGIN, target.read_text())
+        self.assertIn(BEGIN, target.read_text(encoding="utf-8"))
         TransactionJournal.recover(self.paths.journal)  # uncommitted: roll back
-        self.assertEqual(target.read_text(), "original\n")
+        self.assertEqual(target.read_text(encoding="utf-8"), "original\n")
         self.assertFalse((self.home / ".claude/settings.json").exists())
 
     def test_claude_host_wires_quickref_matchers_and_strip_removes_them(self):
@@ -175,7 +175,7 @@ class HostWiringTest(unittest.TestCase):
         install_host_wiring(self.paths, _receipt())
         removed = unwire_hooks(self.paths, "claude")
         self.assertIn('sandbox.excludedCommands: agents-inc dispatch *', removed)
-        self.assertNotIn("sandbox", json.loads((self.home / ".claude/settings.json").read_text()))
+        self.assertNotIn("sandbox", json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8")))
 
     # H (2026-11-11): narrow exclusion, migration of the legacy broad entry, unwire removes both forms.
     def test_repair_migrates_legacy_broad_entry(self):
@@ -191,11 +191,11 @@ class HostWiringTest(unittest.TestCase):
         self._hosts("claude")
         install_host_wiring(self.paths, _receipt())
         target = self.home / ".claude/settings.json"
-        config = json.loads(target.read_text()); config["sandbox"]["excludedCommands"].append("agents-inc *")
-        target.write_text(json.dumps(config))
+        config = json.loads(target.read_text(encoding="utf-8")); config["sandbox"]["excludedCommands"].append("agents-inc *")
+        target.write_text(json.dumps(config), encoding="utf-8")
         removed = unwire_hooks(self.paths, "claude")
         self.assertIn("sandbox.excludedCommands: agents-inc *", removed)
-        self.assertNotIn("sandbox", json.loads(target.read_text()))
+        self.assertNotIn("sandbox", json.loads(target.read_text(encoding="utf-8")))
 
     def test_written_set_is_exactly_dispatch_and_old_entries_are_removed(self):
         from agents_inc.install.host_wiring import HOSTS, add_hooks, unwire_hooks
@@ -216,13 +216,13 @@ class HostWiringTest(unittest.TestCase):
     def test_no_sandbox_exclude_adds_no_entry(self):
         self._hosts("claude")
         install_host_wiring(self.paths, _receipt(), sandbox_exclude=False)
-        self.assertNotIn("sandbox", json.loads((self.home / ".claude/settings.json").read_text()))
+        self.assertNotIn("sandbox", json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8")))
 
     def test_no_consent_writes_no_claude_settings(self):
         self._hosts("claude")
         install_host_wiring(self.paths, _receipt(), claude_settings=False)
         self.assertFalse((self.home / ".claude/settings.json").exists())
-        self.assertIn(BEGIN, (self.home / ".claude/AGENTS.md").read_text())
+        self.assertIn(BEGIN, (self.home / ".claude/AGENTS.md").read_text(encoding="utf-8"))
 
     def test_bash_nudge_handlers_carry_if_filters(self):
         from agents_inc.install.host_wiring import HOSTS, add_hooks, hook_command

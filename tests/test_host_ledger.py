@@ -45,7 +45,7 @@ class _Home(unittest.TestCase):
         path = self.host_ws() / ".workerbees" / "ledger.jsonl"
         if not path.exists():
             return []
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
     def run_cli(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -166,7 +166,7 @@ class HookRowTest(_Home):
 
     def test_unwritable_state_fails_open(self):
         self.paths.state.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.state.write_text("not a directory")
+        self.paths.state.write_text("not a directory", encoding="utf-8")
         self.assertFalse(host_ledger.record_hook_dispatch(self.paths.state, agent_payload()))
 
     def test_lint_reports_no_finding_for_hook_rows(self):
@@ -336,7 +336,7 @@ class DispatchRunNodeTest(_Home):
         row = host_ledger.dispatch_run_row(self.SPEC, "y" * 300)
         self.assertEqual(len(row["task"]), 80)
         self.paths.state.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.state.write_text("not a directory")
+        self.paths.state.write_text("not a directory", encoding="utf-8")
         self.assertFalse(host_ledger.record_dispatch_run(self.paths.state, self.SPEC, "t"))
 
     RET = {"run_id": "20261009T000000Z-haiku-abc123", "kind": "claude", "model": "haiku", "effort": "medium",
@@ -393,7 +393,7 @@ class DispatchRunNodeTest(_Home):
 
     def test_return_write_failure_returns_false(self):
         self.paths.state.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.state.write_text("not a directory")
+        self.paths.state.write_text("not a directory", encoding="utf-8")
         self.assertFalse(host_ledger.record_dispatch_return(self.paths.state, self.RET))
 
     def test_append_by_run_id_closes_node(self):

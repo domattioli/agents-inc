@@ -1,6 +1,7 @@
 """Review 042 phase 2 fixes, slice C: refusal text redaction and cap (G5, G14), scope-unreadable verdict (G6),
 renderer rule table (G9), stale refusal provenance (G13)."""
 from __future__ import annotations
+import os
 import ast
 import json
 import re
@@ -113,7 +114,7 @@ class RendererTableTest(unittest.TestCase):
             slots = Path(d) / "s.json"
             slots.write_text(json.dumps(dict(rules.SLOTS_EXAMPLE, GATES=[{"argv": ["true"], "cwd": ".."}])), encoding="utf-8")
             p = subprocess.run([sys.executable, str(SCRIPTS / "render_dispatch.py"), "--slots", str(slots)],
-                               capture_output=True, text=True, cwd=d)
+                               capture_output=True, text=True, cwd=d, encoding="utf-8")
         self.assertEqual(p.returncode, 2, p.stderr)
         self.assertIn("gate-cwd-outside", p.stderr)
 
@@ -126,6 +127,7 @@ class StaleProvenanceTest(unittest.TestCase):
              mock.patch("pathlib.Path.stat", return_value=mock.Mock(st_mtime=__import__("time").time() - 7200)):
             return doctor.stale_refusal(mock.Mock(receipt="r", state=Path("/state")))
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_record_basis_and_age(self):
         text = self._refusal("record")
         self.assertIn("record", text)

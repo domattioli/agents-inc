@@ -30,7 +30,7 @@ MODEL_ALIASES = _aliases_from_routing()
 def _read_map(raw: str) -> dict[str, str]:
     """Parse a JSON object string, or a path to a JSON file. Accepts {"alias": "slug"} or {"models": {...}}."""
     raw = raw.strip()
-    text = raw if raw.startswith("{") else Path(raw).expanduser().read_text()
+    text = raw if raw.startswith("{") else Path(raw).expanduser().read_text(encoding="utf-8")
     data = json.loads(text)
     if isinstance(data, dict) and isinstance(data.get("models"), dict):
         data = data["models"]
@@ -434,9 +434,9 @@ HOST_TOOLS_ARGS = ["-c", "include_permissions_instructions=false", "-c", "includ
 
 
 def _write_if_changed(path: Path, text: str) -> None:
-    if not path.is_file() or path.read_text() != text:
+    if not path.is_file() or path.read_text(encoding="utf-8") != text:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
 
 
 class HostToolsCatalogMissing(RuntimeError):
@@ -475,7 +475,7 @@ def host_tools_catalog(slug: str, codex_home: Path | None = None) -> Path | None
     under codex_home (default: the real Codex home)."""
     home = codex_home or real_codex_home()
     try:
-        cache = json.loads((home / "models_cache.json").read_text())
+        cache = json.loads((home / "models_cache.json").read_text(encoding="utf-8"))
         entry = cache_entry(cache, slug)
     except (OSError, ValueError, AttributeError):
         return None
@@ -635,7 +635,7 @@ def _run_with_deadline(argv, prompt, env, timeout_s, extra, on_line=None, on_sta
     the run (KeyboardInterrupt included) kills the group and reaps the child before it propagates.
     on_line (spec 027): called with each stdout line as it arrives; the returned stdout is still the full text.
     on_start(pid): told the child's pid (the process group leader) once it runs."""
-    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                             env=env, start_new_session=True, **extra)
     rc, out, err = _stream_run(proc, prompt, timeout_s, on_line, on_start=on_start)  # kills and reaps on any exception
     return subprocess.CompletedProcess(argv, rc, out or "", err)
@@ -759,6 +759,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
                 check=False,
                 env=env,  # None inherits (CLI default); the D51 broker passes a scrubbed env
                 **extra,

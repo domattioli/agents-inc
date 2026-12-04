@@ -65,7 +65,7 @@ class SandboxProbeTest(unittest.TestCase):
     def test_validate_fields_refuses_claude_when_probe_fails(self):
         with mock.patch.object(dispatch, "sandbox_available", return_value=False):
             self.assertTrue(dispatch._kind("haiku") == "claude")
-            src = Path(dispatch.__file__).read_text()
+            src = Path(dispatch.__file__).read_text(encoding="utf-8")
         self.assertIn('return None, "no-sandbox-backend"', src)
 
 
@@ -74,6 +74,7 @@ class TurnTimeoutTest(DispatchBase):
         code = f"import os,time;open({str(pid_file)!r},'w').write(str(os.getpid()));time.sleep(30)"
         return lambda *a, **k: [sys.executable, "-c", code]
 
+    @unittest.skipIf(os.name == "nt", "process group signals require POSIX")
     def test_launch_kills_group_and_returns_124(self):
         pid_file = self.root / "child.pid"
         run_dir = self.root / "rd"
@@ -85,7 +86,7 @@ class TurnTimeoutTest(DispatchBase):
         self.assertLess(time.monotonic() - start, 6)
         self.assertEqual(res["rc"], 124)
         self.assertIn("turn timeout after", res["stderr"])
-        pid = int(pid_file.read_text())
+        pid = int(pid_file.read_text(encoding="utf-8"))
         deadline = time.monotonic() + 3
         gone = False
         while time.monotonic() < deadline and not gone:
@@ -127,7 +128,7 @@ class BrokerResumeLaunchFailTest(DispatchBase):
             result, _ = dispatch.run_resume(self.runs, plan, "continue", parent, None)
         self.assertEqual((result["outcome"], result["reason"]), ("red", "launch-failed"))
         self.assertEqual(result["status"], "red")
-        cspec = json.loads((child / "run.json").read_text())
+        cspec = json.loads((child / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(len(cspec["resumes"]), 1, "failed attempt must count as a turn")
         self.assertEqual(parent["resumes"], 1)
 
@@ -167,8 +168,8 @@ class CounterLockTest(DispatchBase):
         probe = LockProbe()
         run_dir = self.root / "rd"
         (run_dir / dispatch.INBOX).mkdir(parents=True)
-        (run_dir / dispatch.INBOX / "a1.request.json").write_text("{}")
-        (run_dir / dispatch.INBOX / "b2.request.json").write_text("not json")
+        (run_dir / dispatch.INBOX / "a1.request.json").write_text("{}", encoding="utf-8")
+        (run_dir / dispatch.INBOX / "b2.request.json").write_text("not json", encoding="utf-8")
         spec = {"request_counts": self._counts(probe), "fan_out": {"width": 0, "total": 0, "depth": 0}}
         with mock.patch.object(dispatch, "_SPEC_LOCK", probe):
             dispatch._handle_one(run_dir, "a1.request.json", spec, {"a1"}, None)

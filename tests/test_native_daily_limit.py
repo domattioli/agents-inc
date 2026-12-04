@@ -46,7 +46,8 @@ class NativeDailyLimit(unittest.TestCase):
             path = self.paths.state / native.DAILY_FILE
             record = json.loads(path.read_text())["openrouter"]
             self.assertAlmostEqual(record["reset_epoch"], reset, places=3)
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            if os.name != "nt":  # Windows has no POSIX mode bits
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             second = io.StringIO()
             self.assertEqual(native.step(self.paths, "gemma-31b", str(self.ws), "prompt", 5,
                                          out=io.StringIO(), err=second, env=env), 75)

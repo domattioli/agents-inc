@@ -34,9 +34,9 @@ def setup_key(provider: str, env_path: Path = ENV_PATH, prompt=getpass.getpass, 
         return "skipped"
     env_path.parent.mkdir(parents=True, exist_ok=True)
     var = f"{provider.upper()}_API_KEY"
-    lines = [l for l in env_path.read_text().splitlines() if not l.startswith(var + "=")] if env_path.exists() else []
+    lines = [l for l in env_path.read_text(encoding="utf-8").splitlines() if not l.startswith(var + "=")] if env_path.exists() else []
     lines.append(f"{var}={key}")
-    env_path.write_text("\n".join(lines) + "\n")
+    env_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.chmod(env_path, 0o600)
     return "stored"
 
@@ -59,14 +59,14 @@ def available_providers(env_path: Path = ENV_PATH, extra_env_paths: list[Path] |
     # Scan primary paths
     for path in paths_to_scan:
         if path.exists():
-            for line in path.read_text().splitlines():
+            for line in path.read_text(encoding="utf-8").splitlines():
                 name, _, val = line.partition("=")
                 if name.endswith("_API_KEY") and val:
                     out.add(get_provider(name))
     # Scan extra_env_paths for API key names only
     for path in extra_env_paths:
         if path.exists():
-            for line in path.read_text().splitlines():
+            for line in path.read_text(encoding="utf-8").splitlines():
                 name, _, val = line.partition("=")
                 if name.endswith("_API_KEY") and val:
                     out.add(get_provider(name))

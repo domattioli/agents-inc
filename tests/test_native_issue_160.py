@@ -1,3 +1,4 @@
+import os
 import contextlib
 import io
 import json
@@ -10,6 +11,7 @@ from agents_inc.install import runtime
 
 
 class Issue160Test(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_json_unavailable_request_user_input_explains_empty_failure(self):
         event = json.dumps({"type": "turn.failed", "error": {
             "message": "request_user_input is unavailable in Default mode"}})

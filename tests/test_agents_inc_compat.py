@@ -17,7 +17,7 @@ class AgentsIncCompatibilityTests(unittest.TestCase):
             [sys.executable, "-m", "agents_inc.install.cli", "--help"],
             capture_output=True,
             text=True,
-            check=False,
+            check=False, encoding="utf-8",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("agents-inc", result.stdout)

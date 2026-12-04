@@ -107,7 +107,7 @@ def _hook_drift(paths: InstallPaths) -> list[str]:
     try:
         if not installed.is_file(): return []  # release ships no hook: nothing to drift
         record = paths.state / "source-checkout"
-        text = record.read_text().strip() if record.is_file() else None
+        text = record.read_text(encoding="utf-8").strip() if record.is_file() else None
         if text == "packaged": source = datafiles.repo_file(AT_ROUTE)  # pip install: compare with the packaged hook
         else: source = Path(text) / AT_ROUTE if text else None
         if source is None or not source.is_file(): return ["WB_HOOK_DRIFT_UNCHECKED"]
@@ -213,7 +213,7 @@ def _stale_basis(paths: InstallPaths, release_hash: str) -> tuple[Path | None, s
     record = paths.state / "source-checkout"
     try:
         if not record.is_file(): return None, "unknown"
-        source = Path(record.read_text().strip())
+        source = Path(record.read_text(encoding="utf-8").strip())
         git = source_git.load_record(paths.state)
         if git is not None and git["clean"] and git["release"] == release_hash and source_git.is_git_checkout(source):
             try: changed = source_git.bundle_changed_since(source, git["head"])
@@ -243,7 +243,7 @@ def source_uncommitted(paths: InstallPaths) -> Path | None:
     try:
         record = paths.state / "source-checkout"
         if not record.is_file(): return None
-        source = Path(record.read_text().strip())
+        source = Path(record.read_text(encoding="utf-8").strip())
         if not source_git.is_git_checkout(source): return None
         state = source_git.source_state(source)
     except (OSError, ValueError, RuntimeError): return None
@@ -423,7 +423,7 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
                                   "api.anthropic.com:443 not reachable from here; check with `agents-inc doctor` from a normal terminal"))
     live = None
     if live_model and not codes and receipt.codex_path is not None:
-        models = json.loads((release / "agents_inc/models.json").read_text()).get("models", {})
+        models = json.loads((release / "agents_inc/models.json").read_text(encoding="utf-8")).get("models", {})
         efforts = {slug: row["supported_efforts"] for slug, row in models.items() if row.get("provider") == "codex" and "supported_efforts" in row}
         argv = build_codex_argv(receipt.codex_path, live_model, "medium", Path.cwd(), efforts)
         completed = runner(argv, input="Reply PONG", text=True, capture_output=True, env=worker_env(str(receipt.codex_path)), check=False)

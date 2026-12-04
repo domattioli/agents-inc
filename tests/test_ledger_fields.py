@@ -34,10 +34,11 @@ class _Base(unittest.TestCase):
 
     def lines(self):
         path = self.ws / ".workerbees" / "ledger.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
 class LedgerFieldsJsonlTest(_Base):
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_new_fields_persist_through_load(self):
         self.assertTrue(self.dispatch(effort="medium", cwd="/repo", source="supervisor"))
         self.assertTrue(ledger.record_return(
@@ -89,7 +90,7 @@ class LedgerFieldsJsonlTest(_Base):
         ret = {"id": "old1", "run_id": None, "model": None, "tier": None, "task": None, "provider": None,
                "parent_id": None, "edge_type": None, "status": "returned", "seconds": 2.0,
                "subscription_calls": 1, "gate_reason": None, "timestamp": "2026-09-01T00:00:01.000000Z"}
-        (d / "ledger.jsonl").write_text(json.dumps(old) + "\n" + json.dumps(ret) + "\n")
+        (d / "ledger.jsonl").write_text(json.dumps(old) + "\n" + json.dumps(ret) + "\n", encoding="utf-8")
         loaded = ledger.load(self.ws)
         self.assertEqual(loaded.warnings, [])
         node = loaded.nodes["old1"]

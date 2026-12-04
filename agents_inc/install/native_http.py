@@ -235,7 +235,7 @@ def pace(provider: str, state: Path, gap: float, sleep=time.sleep, clock=time.ti
         import fcntl
         folder = Path(state) / PACE_DIR_NAME
         folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / provider, "a+") as fh:
+        with open(folder / provider, "a+", encoding="utf-8") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX)
             fh.seek(0)
             try: last = float(fh.read().strip() or 0)

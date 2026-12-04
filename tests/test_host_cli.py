@@ -15,7 +15,7 @@ DAY = 24 * 3600
 
 def _script(directory: Path, name: str, out: str) -> Path:
     path = directory / name
-    path.write_text(f"#!/bin/sh\necho '{out}'\n")
+    path.write_text(f"#!/bin/sh\necho '{out}'\n", encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     return path
 
@@ -27,6 +27,7 @@ class HostCliTest(unittest.TestCase):
         self.bin.mkdir()
         self.path = str(self.bin)
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_installed_version_parses_and_skips_missing(self):
         _script(self.bin, "codex", "codex-cli 0.159.2")
         _script(self.bin, "claude", "2.1.327 (Claude Code)")
@@ -34,6 +35,7 @@ class HostCliTest(unittest.TestCase):
         self.assertEqual(host_cli.installed_version("claude", path=self.path), "2.1.327")
         self.assertIsNone(host_cli.installed_version("nope", path=self.path))
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_install_method_by_resolved_target(self):
         npm = self.tmp / "lib/node_modules/@openai/codex/bin"
         npm.mkdir(parents=True)
@@ -75,6 +77,7 @@ class HostCliTest(unittest.TestCase):
         def slow(pkg): raise TimeoutError()
         self.assertIsNone(host_cli.latest_version("@openai/codex", fetch=slow))
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_refresh_records_and_reuses_within_24h(self):
         _script(self.bin, "codex", "codex-cli 0.159.2")
         state = self.tmp / "state"
@@ -86,13 +89,14 @@ class HostCliTest(unittest.TestCase):
         self.assertEqual(recs["codex"]["installed"], "0.159.2")
         self.assertEqual(recs["codex"]["latest"], "0.170.0")
         self.assertNotIn("claude", recs)  # not on this PATH
-        data = json.loads((state / "host-cli-versions.json").read_text())
+        data = json.loads((state / "host-cli-versions.json").read_text(encoding="utf-8"))
         self.assertEqual(data["codex"]["checked_at"], 1000.0)
         host_cli.refresh(state, now=1000.0 + DAY - 1, fetch=fetch, path=self.path)
         self.assertEqual(calls, ["@openai/codex"])  # fresh record: no second lookup
         host_cli.refresh(state, now=1000.0 + DAY + 1, fetch=fetch, path=self.path)
         self.assertEqual(len(calls), 2)
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_refresh_offline_and_readonly_state(self):
         _script(self.bin, "codex", "codex-cli 0.159.2")
         def boom(pkg): raise urllib.error.URLError("offline")
@@ -111,7 +115,7 @@ class HostCliTest(unittest.TestCase):
         state = self.tmp / "state"
         state.mkdir()
         (state / "host-cli-versions.json").write_text(json.dumps(
-            {"codex": {"installed": "0.159.2", "latest": "0.170.0", "checked_at": 1000.0}}))
+            {"codex": {"installed": "0.159.2", "latest": "0.170.0", "checked_at": 1000.0}}), encoding="utf-8")
         self.assertTrue(host_cli.cached(state, now=1000.0 + 10)["codex"]["stale"])  # L1: no identity, no trust at any age
         self.assertEqual(host_cli.cached(self.tmp / "absent", now=1.0), {})
 
@@ -128,6 +132,7 @@ class HostCliReviewTest(unittest.TestCase):
         self.bin = self.tmp / "bin"; self.bin.mkdir()
         _script(self.bin, "codex", "codex-cli 0.159.2")
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_offline_lookup_reused_for_24h_not_every_run(self):  # G1 (24 h for failures too, per D52.1)
         calls = []
         def boom(pkg):
@@ -156,13 +161,15 @@ class HostCliK1K2Test(unittest.TestCase):
         self.bin = self.tmp / "bin"; self.bin.mkdir()
         self.exe = _script(self.bin, "codex", "codex-cli 0.159.2")
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_record_holds_binary_identity(self):  # K1
         recs = host_cli.refresh(self.tmp / "s", now=1.0, fetch=lambda p: "0.170.0", path=str(self.bin))
         st = os.stat(os.path.realpath(self.exe))
-        stored = json.loads((self.tmp / "s" / host_cli.RECORD).read_text())["codex"]["binary"]
+        stored = json.loads((self.tmp / "s" / host_cli.RECORD).read_text(encoding="utf-8"))["codex"]["binary"]
         self.assertEqual(stored, {"path": os.path.realpath(self.exe), "mtime_ns": st.st_mtime_ns, "size": st.st_size,
                                   "inode": st.st_ino})
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_cached_trusts_installed_at_any_age_while_binary_unchanged(self):  # K1
         host_cli.refresh(self.tmp / "s", now=1.0, fetch=lambda p: "0.170.0", path=str(self.bin))
         later = 1.0 + 30 * DAY
@@ -173,6 +180,7 @@ class HostCliK1K2Test(unittest.TestCase):
         os.utime(self.exe, (5, 5))
         self.assertTrue(host_cli.cached(self.tmp / "s", now=later, path=str(self.bin))["codex"]["stale"])
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_retargeted_symlink_with_old_target_intact_is_stale(self):  # L1
         a = self.tmp / "a"; a.mkdir(); old = _script(a, "codex", "codex-cli 0.159.2")
         b = self.tmp / "b"; b.mkdir(); new = _script(b, "codex", "codex-cli 0.170.0")
@@ -186,14 +194,15 @@ class HostCliK1K2Test(unittest.TestCase):
     def test_older_write_keeps_newer_entry(self):  # L2
         state = self.tmp / "s"; state.mkdir()
         (state / host_cli.RECORD).write_text(json.dumps(
-            {"codex": {"installed": "0.170.0", "latest": "0.170.0", "checked_at": 500.0}}))
+            {"codex": {"installed": "0.170.0", "latest": "0.170.0", "checked_at": 500.0}}), encoding="utf-8")
         host_cli._write(state, {"codex": {"installed": "0.159.2", "latest": None, "checked_at": 100.0},
                                 "claude": {"installed": "2.1.327", "latest": "2.1.327", "checked_at": 100.0}})
-        data = json.loads((state / host_cli.RECORD).read_text())
+        data = json.loads((state / host_cli.RECORD).read_text(encoding="utf-8"))
         self.assertEqual(data["codex"]["checked_at"], 500.0)
         self.assertEqual(data["claude"]["checked_at"], 100.0)
         self.assertEqual([p.name for p in state.iterdir()], [host_cli.RECORD])  # no temp file left behind
 
+    @unittest.skipIf(os.name == "nt", "requires Unix shell executable fixture")
     def test_lookups_bounded_to_3s_total_and_concurrent(self):  # K2
         import time as _t
         _script(self.bin, "claude", "2.1.327 (Claude Code)")

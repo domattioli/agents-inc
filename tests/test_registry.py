@@ -65,9 +65,9 @@ class TestRegistry(unittest.TestCase):
             "optional_allowed_tasks": []
         }
 
-        (self.base / "governance.json").write_text(json.dumps(gov))
-        (self.base / "protocols.json").write_text(json.dumps(proto))
-        (self.base / "routing.json").write_text(json.dumps(routing))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
+        (self.base / "protocols.json").write_text(json.dumps(proto), encoding="utf-8")
+        (self.base / "routing.json").write_text(json.dumps(routing), encoding="utf-8")
 
     def test_load_ok(self):
         reg = Registry.load(str(self.base))
@@ -77,7 +77,7 @@ class TestRegistry(unittest.TestCase):
         self.assertEqual(len(reg.relationships), 1)
 
     def test_duplicate_agent_id_raises(self):
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"].append({
             "id": "agent-1",  # duplicate
             "name": "Dup",
@@ -87,25 +87,25 @@ class TestRegistry(unittest.TestCase):
             "created_date": "2026-01-15",
             "clearance": "public"
         })
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
 
         with self.assertRaises(RegistryError) as ctx:
             Registry.load(str(self.base))
         self.assertIn("Duplicate agent id", str(ctx.exception))
 
     def test_missing_capability_ref_raises(self):
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"][0]["capabilities"].append("nonexistent.capability")
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
 
         with self.assertRaises(RegistryError) as ctx:
             Registry.load(str(self.base))
         self.assertIn("missing cap", str(ctx.exception))
 
     def test_missing_agent_ref_in_relationship_raises(self):
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["relationships"][0]["target_agent_id"] = "nonexistent-agent"
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
 
         with self.assertRaises(RegistryError) as ctx:
             Registry.load(str(self.base))
@@ -138,16 +138,16 @@ class TestRegistry(unittest.TestCase):
         self.assertIsNone(edge)
 
     def test_invalid_clearance_raises(self):
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"][0]["clearance"] = "invalid_level"
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
 
         with self.assertRaises(RegistryError) as ctx:
             Registry.load(str(self.base))
         self.assertIn("Invalid clearance", str(ctx.exception))
 
     def test_disabled_agent_returns_none_by_default(self):
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"].append({
             "id": "agent-disabled",
             "name": "Disabled Agent",
@@ -157,7 +157,7 @@ class TestRegistry(unittest.TestCase):
             "created_date": "2026-01-15",
             "clearance": "public"
         })
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
         reg = Registry.load(str(self.base))
 
         result = reg.agent("agent-disabled")
@@ -168,10 +168,10 @@ class TestRegistry(unittest.TestCase):
         self.assertEqual(result_with_disabled.id, "agent-disabled")
 
     def test_disabled_capability_returns_none_by_default(self):
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["capabilities"].append("disabled.capability")
         gov["agents"][0]["capabilities"].append("disabled.capability")
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
         reg = Registry.load(str(self.base))
 
         disabled_cap = Capability(id="disabled.capability", name="Disabled Cap", enabled=False)
@@ -193,9 +193,9 @@ class TestRegistry(unittest.TestCase):
         self.assertIsNotNone(result_with_disabled)
 
     def test_empty_created_date_raises_error(self):
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"][0]["created_date"] = ""
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
 
         with self.assertRaises(RegistryError) as ctx:
             Registry.load(str(self.base))
@@ -203,9 +203,9 @@ class TestRegistry(unittest.TestCase):
 
     def test_provider_for_returns_runtime(self):
         """provider_for returns agent.runtime if present."""
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"][0]["runtime"] = "claude"
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
         reg = Registry.load(str(self.base))
 
         result = reg.provider_for("agent-1")
@@ -213,9 +213,9 @@ class TestRegistry(unittest.TestCase):
 
     def test_provider_for_returns_endpoint(self):
         """provider_for returns agent.endpoint if runtime not present."""
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"][0]["endpoint"] = "codex"
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
         reg = Registry.load(str(self.base))
 
         result = reg.provider_for("agent-1")
@@ -235,9 +235,9 @@ class TestRegistry(unittest.TestCase):
 
     def test_provider_for_case_insensitive(self):
         """provider_for normalizes provider name to lowercase."""
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"][0]["runtime"] = "CLAUDE"
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
         reg = Registry.load(str(self.base))
 
         result = reg.provider_for("agent-1")
@@ -245,9 +245,9 @@ class TestRegistry(unittest.TestCase):
 
     def test_provider_for_filters_unknown_providers(self):
         """provider_for returns None if runtime/endpoint is unknown provider."""
-        gov = json.loads((self.base / "governance.json").read_text())
+        gov = json.loads((self.base / "governance.json").read_text(encoding="utf-8"))
         gov["agents"][0]["runtime"] = "unknown_provider"
-        (self.base / "governance.json").write_text(json.dumps(gov))
+        (self.base / "governance.json").write_text(json.dumps(gov), encoding="utf-8")
         reg = Registry.load(str(self.base))
 
         result = reg.provider_for("agent-1")

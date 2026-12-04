@@ -27,9 +27,9 @@ class RepoFileTest(unittest.TestCase):
     def test_packaged_fallback(self):
         skills, docs = self.root / "pkg_skills", self.root / "pkg_docs"
         (skills / "codex-bridge" / "scripts").mkdir(parents=True)
-        (skills / "codex-bridge" / "scripts" / "at_route.sh").write_text("hook")
+        (skills / "codex-bridge" / "scripts" / "at_route.sh").write_text("hook", encoding="utf-8")
         docs.mkdir()
-        (docs / "SCHEMA-3NF.md").write_text("doc")
+        (docs / "SCHEMA-3NF.md").write_text("doc", encoding="utf-8")
         trees = {"agents_inc._skills": skills, "agents_inc._docs": docs}
         empty_root = self.root / "site"
         empty_root.mkdir()
@@ -37,8 +37,8 @@ class RepoFileTest(unittest.TestCase):
                 mock.patch.object(datafiles.resources, "files", side_effect=lambda pkg: trees[pkg]):
             hook = datafiles.repo_file("skills/codex-bridge/scripts/at_route.sh")
             schema = datafiles.repo_file("docs/governance/SCHEMA-3NF.md")
-        self.assertEqual(hook.read_text(), "hook")
-        self.assertEqual(schema.read_text(), "doc")
+        self.assertEqual(hook.read_text(encoding="utf-8"), "hook")
+        self.assertEqual(schema.read_text(encoding="utf-8"), "doc")
 
     def test_missing_file_raises_with_context(self):
         empty_root = self.root / "site"

@@ -110,11 +110,11 @@ class ReviewerGovernanceTest(unittest.TestCase):
             str(temp_wb)
         )
         # Lower reviewer clearance to public to trigger CLASSIFICATION_EXCEEDED
-        gov_data = json.loads((temp_wb / "governance.json").read_text())
+        gov_data = json.loads((temp_wb / "governance.json").read_text(encoding="utf-8"))
         for agent in gov_data["agents"]:
             if agent["id"] == "agent-reviewer-01":
                 agent["clearance"] = "public"
-        (temp_wb / "governance.json").write_text(json.dumps(gov_data))
+        (temp_wb / "governance.json").write_text(json.dumps(gov_data), encoding="utf-8")
 
         # Load modified registry
         registry = Registry.load(str(temp_wb))

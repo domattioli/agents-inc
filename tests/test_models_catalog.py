@@ -18,11 +18,11 @@ class TestModelsCatalog(unittest.TestCase):
         routing_path = base_dir / "agents_inc" / "routing.json"
         doc_path = base_dir / "docs" / "free-openrouter-models.md"
 
-        with open(models_path) as f:
+        with open(models_path, encoding="utf-8") as f:
             cls.models_data = json.load(f)
-        with open(routing_path) as f:
+        with open(routing_path, encoding="utf-8") as f:
             cls.routing_data = json.load(f)
-        with open(doc_path) as f:
+        with open(doc_path, encoding="utf-8") as f:
             cls.doc_text = f.read()
 
     def test_models_json_structure(self):

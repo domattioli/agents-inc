@@ -39,11 +39,12 @@ class ClearScratchTests(unittest.TestCase):
 
     def old(self, path):
         timestamp = time.time() - 10 * 86400
+        nofollow = {'follow_symlinks': False} if os.utime in os.supports_follow_symlinks else {}
         if path.is_dir() and not path.is_symlink():
             for directory, dirs, files in os.walk(path, followlinks=False):
                 for name in dirs + files:
-                    os.utime(Path(directory) / name, (timestamp, timestamp), follow_symlinks=False)
-        os.utime(path, (timestamp, timestamp), follow_symlinks=False)
+                    os.utime(Path(directory) / name, (timestamp, timestamp), **nofollow)
+        os.utime(path, (timestamp, timestamp), **nofollow)
 
     def repo(self):
         repo = self.root / 'outer' / 'repo'
@@ -155,6 +156,7 @@ class ClearScratchTests(unittest.TestCase):
         self.old(repo.parent)
         self.assertEqual(self.verdict()['verdict'], 'DELETE')
 
+    @unittest.skipIf(os.name == "nt", "symlink creation needs privileges and utime cannot age a link on Windows")
     def test_symlink_unlinked(self):
         target = self.base / 'target'
         target.mkdir()

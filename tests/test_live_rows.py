@@ -257,7 +257,7 @@ class EventsCommandTest(unittest.TestCase):
             full = dict(os.environ, HOME=home, PYTHONPATH=str(FIXTURES.parents[1]))
             full.update(env or {})
             return subprocess.run([sys.executable, "-m", "agents_inc.install.cli", "events", *args], input=stdin,
-                                  capture_output=True, text=True, env=full, timeout=60, cwd=home)
+                                  capture_output=True, text=True, env=full, timeout=60, cwd=home, encoding="utf-8")
 
     def test_follow_prints_rows_of_a_finished_run_and_exits_0(self):
         import tempfile

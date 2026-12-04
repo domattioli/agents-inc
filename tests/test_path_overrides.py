@@ -31,8 +31,8 @@ class KeyStoreOverrideTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"AGENTS_INC_KEY_STORE": "/x/store.env", "AGENTS_INC_PROJECTS_ENV": "/x/p.env"}):
             self.assertEqual(native_http.key_store(Path("/h")), Path("/x/store.env"))
             self.assertEqual(native_http.projects_env(Path("/h")), Path("/x/p.env"))
-            self.assertEqual(native_http.key_places("gemini")[0], "/x/store.env")
-            self.assertEqual(native_http.key_places("gemini")[-1], "/x/p.env")
+            self.assertEqual(native_http.key_places("gemini")[0], str(Path("/x/store.env")))
+            self.assertEqual(native_http.key_places("gemini")[-1], str(Path("/x/p.env")))
 
     def test_read_key_uses_override_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -58,12 +58,13 @@ class StatuslineOverrideTest(unittest.TestCase):
 
     def test_config_path_order(self):
         mod = self.load()
-        self.assertTrue(mod.resolve_config_path("", {}).endswith("statusline.d/config.json"))
+        self.assertTrue(mod.resolve_config_path("", {}).replace(os.sep, "/").endswith("statusline.d/config.json"))
         self.assertEqual(mod.resolve_config_path("", {"AGENTS_INC_STATUSLINE_CONFIG": "/y/c.json"}), "/y/c.json")
         self.assertEqual(mod.resolve_config_path("/z/a.json", {"AGENTS_INC_STATUSLINE_CONFIG": "/y/c.json"}), "/z/a.json")
 
 
 class WrapperOverrideTest(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "wrapper scripts are bash; bash -n is not available or path-compatible on Windows")
     def test_wrappers_name_the_override_and_parse(self):
         for name in ("gask", "mask", "oask"):
             path = ROOT / "skills/codex-bridge/scripts" / f"{name}.sh"

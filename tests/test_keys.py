@@ -11,12 +11,13 @@ class KeysTest(unittest.TestCase):
         self.env = Path(tempfile.mkdtemp()) / ".env"
         self.opened = []
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_stores_key_0600_and_never_returns_it(self):
         out = setup_key("gemini", self.env, prompt=lambda _: "SECRET123", opener=self.opened.append)
         self.assertEqual(out, "stored")
         self.assertNotIn("SECRET123", out)
         self.assertEqual(stat.S_IMODE(os.stat(self.env).st_mode), 0o600)
-        self.assertIn("GEMINI_API_KEY=SECRET123", self.env.read_text())
+        self.assertIn("GEMINI_API_KEY=SECRET123", self.env.read_text(encoding="utf-8"))
         self.assertEqual(len(self.opened), 1)
 
     def test_empty_input_skips(self):
@@ -74,7 +75,7 @@ class OpenRouterAliasAndPathsTest(unittest.TestCase):
 
     def _env(self, text):
         path = self.tmp / f"{len(list(self.tmp.iterdir()))}.env"
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         return path
 
     def test_both_spellings_give_openrouter_in_both_modules(self):
@@ -95,13 +96,14 @@ class OpenRouterAliasAndPathsTest(unittest.TestCase):
                 default = inspect.signature(mod.setup_key).parameters["env_path"].default
                 self.assertEqual(Path(default).parts[-3:], (".config", "workerbees", ".env"))
 
+    @unittest.skipIf(os.name == "nt", 'asserts a POSIX path literal or fake HOME that differs on Windows')
     def test_default_scan_reads_both_store_paths(self):
         home = self.tmp / "home"
         new = home / ".config" / "workerbees" / ".env"
         old = home / ".config" / "agents_inc" / ".env"
         for path, name in ((new, "GEMINI_API_KEY"), (old, "MISTRAL_API_KEY")):
             path.parent.mkdir(parents=True)
-            path.write_text(f"{name}={SENTINEL}\n")
+            path.write_text(f"{name}={SENTINEL}\n", encoding="utf-8")
         for mod in self.MODULES:
             with self.subTest(module=mod.__name__):
                 with mock.patch.dict(os.environ, {"HOME": str(home)}), mock.patch.object(mod, "ENV_PATH", new):
@@ -117,7 +119,7 @@ class OpenRouterAliasAndPathsTest(unittest.TestCase):
                 with contextlib.redirect_stdout(out):
                     status = mod.setup_key("openrouter", env, prompt=lambda _: SENTINEL, opener=lambda u: None)
                 self.assertEqual(status, "stored")
-                self.assertTrue(env.read_text().startswith("OPENROUTER_API_KEY="))
+                self.assertTrue(env.read_text(encoding="utf-8").startswith("OPENROUTER_API_KEY="))
                 self.assertNotIn(SENTINEL, out.getvalue() + status)
 
 

@@ -86,7 +86,7 @@ class LedgerFoundationTest(unittest.TestCase):
         """T003: Corrupt file returns empty Ledger + warning."""
         d = self.ws / ".workerbees"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "ledger.jsonl").write_text("not valid json\n")
+        (d / "ledger.jsonl").write_text("not valid json\n", encoding="utf-8")
         ledger = load(self.ws)
         self.assertEqual(len(ledger.nodes), 0)
         self.assertGreater(len(ledger.warnings), 0)
@@ -111,7 +111,7 @@ class LedgerFoundationTest(unittest.TestCase):
             "subscription_calls": 1, "gate_reason": None,
             "timestamp": "2026-09-05T12:00:05Z"
         })
-        ledger_file.write_text(f"{line1}\n{line2}\n")
+        ledger_file.write_text(f"{line1}\n{line2}\n", encoding="utf-8")
         ledger = load(self.ws)
         node = ledger.nodes.get("n1")
         self.assertEqual(node.status, "returned")  # Later timestamp wins

@@ -73,7 +73,7 @@ class TestCallsToday:
                 "calls_today": 7,
             }
         }
-        (codex_dir / "backend-health.json").write_text(json.dumps(health_data))
+        (codex_dir / "backend-health.json").write_text(json.dumps(health_data), encoding="utf-8")
 
         # calls_today should use health record
         count = free_caps.calls_today("openrouter", db_path=str(codex_dir / "usage.db"))
@@ -121,7 +121,7 @@ class TestCallsToday:
                 "calls_today": 8,
             }
         }
-        (db_path.parent / "backend-health.json").write_text(json.dumps(health_data))
+        (db_path.parent / "backend-health.json").write_text(json.dumps(health_data), encoding="utf-8")
 
         count = free_caps.calls_today("openrouter", db_path=str(db_path))
         assert count == 8, f"Expected max(3 from DB, 8 from health) = 8, got {count}"
@@ -142,7 +142,7 @@ class TestCallsToday:
                 "calls_today": 42,  # From yesterday
             }
         }
-        (codex_dir / "backend-health.json").write_text(json.dumps(health_data))
+        (codex_dir / "backend-health.json").write_text(json.dumps(health_data), encoding="utf-8")
 
         # calls_today should return 0 (different day)
         count = free_caps.calls_today("openrouter", db_path=str(codex_dir / "usage.db"))
@@ -167,7 +167,7 @@ class TestCapFor:
                 "at": datetime.now(timezone.utc).isoformat(),
             }
         }
-        (codex_dir / "free-caps.json").write_text(json.dumps(caps_data))
+        (codex_dir / "free-caps.json").write_text(json.dumps(caps_data), encoding="utf-8")
 
         # cap_for should return 100 (probed), not 50 (configured)
         cap = free_caps.cap_for("openrouter")
@@ -312,7 +312,7 @@ class TestUsageJsonl:
         self._seed_db(codex_dir / "usage.db", 10, now.date().isoformat())
         ts = now.isoformat()
         (codex_dir / "usage.jsonl").write_text(
-            "\n".join(self._row(ts, i=i) for i in range(50)) + "\n")
+            "\n".join(self._row(ts, i=i) for i in range(50)) + "\n", encoding="utf-8")
         assert free_caps.at_cap("openrouter", db_path=str(codex_dir / "usage.db")) is True
         assert free_caps.calls_today("openrouter", db_path=str(codex_dir / "usage.db")) == 50
 
@@ -330,7 +330,7 @@ class TestUsageJsonl:
             self._row(yesterday, i=4),               # yesterday
             '{"ts": "' + ts + '", "backend": "openrouter"',  # malformed tail
         ]
-        jsonl.write_text("\n".join(lines))
+        jsonl.write_text("\n".join(lines), encoding="utf-8")
         count = free_caps.calls_today("openrouter", db_path=str(tmp_path / "none.db"),
                                       usage_path=str(jsonl))
         assert count == 2
@@ -345,7 +345,7 @@ class TestUsageJsonl:
                 {"ts": ts, "backend": "openrouter", "model": "m", "input_tokens": 1.0, "output_tokens": 1},
                 {"ts": ts, "backend": "openrouter", "model": "m", "input_tokens": 1, "output_tokens": 1}]
         jsonl = tmp_path / "usage.jsonl"
-        jsonl.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        jsonl.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
         assert free_caps.calls_today("openrouter", db_path=str(tmp_path / "x.db"), usage_path=str(jsonl)) == 2
 
     def test_jsonl_missing_is_zero(self, hermetic, tmp_path):
@@ -375,7 +375,7 @@ class TestProbeOpenRouter:
         caps_path = codex_dir / "free-caps.json"
         assert caps_path.exists(), "free-caps.json should be written"
 
-        with open(caps_path) as f:
+        with open(caps_path, encoding="utf-8") as f:
             caps_data = json.load(f)
 
         assert "openrouter" in caps_data
@@ -439,7 +439,7 @@ class TestProbeOpenRouterFreeTier:
         result = free_caps.probe_openrouter(from_file=str(fixture_path))
 
         caps_path = codex_dir / "free-caps.json"
-        with open(caps_path) as f:
+        with open(caps_path, encoding="utf-8") as f:
             caps_data = json.load(f)
 
         # Free tier should have 50/day cap

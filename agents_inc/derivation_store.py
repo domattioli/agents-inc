@@ -54,7 +54,7 @@ def persist_run_record(workspace: Path, run: RunRecord) -> bool:
         payload = dataclasses.asdict(run)
         payload["_persisted_at"] = _now_iso()
         path = _derivations_path(workspace)
-        with open(path, "a") as f:
+        with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(payload) + "\n")
         return True
     except Exception:
@@ -71,7 +71,7 @@ def load_run_record(workspace: Path, run_id: str) -> RunRecord | None:
         return None
     last_payload = None
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line:

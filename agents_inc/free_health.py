@@ -27,7 +27,7 @@ def _load_json_file(path: Path) -> dict:
     if not path.exists():
         return {}
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             print("free_health: warning: corrupt file (not an object): %s" % path, file=sys.stderr)
@@ -42,7 +42,7 @@ def _save_json_file(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".tmp", dir=str(path.parent))
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, sort_keys=True)
         os.replace(tmp_name, str(path))
     except Exception:
@@ -68,7 +68,7 @@ def _state_lock():
         return
     lock = health_path().parent / ".free-health.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
-    with open(lock, "a") as fh:
+    with open(lock, "a", encoding="utf-8") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         try:
             yield
@@ -249,7 +249,7 @@ def effective_status(model_id: str, catalog_entry: dict) -> str:
 def pick_default(provider: str, task: str, catalog: dict | None = None, now: datetime | None = None):
     if catalog is None:
         try:
-            with open(_default_models_path()) as f:
+            with open(_default_models_path(), encoding="utf-8") as f:
                 catalog = json.load(f)
         except (OSError, json.JSONDecodeError):
             catalog = {}
@@ -283,7 +283,7 @@ def _cmd_report(args) -> int:
 
 
 def _cmd_classify(args) -> int:
-    with open(args.body_file) as f:
+    with open(args.body_file, encoding="utf-8") as f:
         body = f.read()
     outcome, retry = classify(status=args.status, body=body)
     retry_str = "-" if retry is None else str(retry)

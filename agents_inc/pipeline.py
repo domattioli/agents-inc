@@ -206,7 +206,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
     gov_mode = governance_mode if governance_mode is not None else os.environ.get("WORKERBEES_GOVERNANCE", "off")
     if gov_mode not in ("off", "shadow", "enforce"):
         raise ValueError(f"Invalid WORKERBEES_GOVERNANCE mode: {gov_mode}")
-    source = source_path.read_text()
+    source = source_path.read_text(encoding="utf-8")
     _registry = _gateway = None
     if gov_mode != "off":
         from .gateway import Gateway; from .registry import Registry

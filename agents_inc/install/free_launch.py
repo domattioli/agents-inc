@@ -362,7 +362,7 @@ def run_free(spec: dict, prompt: str, run_dir: Path, cwd: Path, scripts: Path | 
     env = wrapper_env(model, spec.get("task_kind"))
     try:
         proc = subprocess.run(argv, input=prompt, cwd=str(cwd), env=env, capture_output=True, text=True,
-                              errors="replace", timeout=timeout)
+                              errors="replace", timeout=timeout, encoding="utf-8")
         rc, out, err = proc.returncode, proc.stdout or "", proc.stderr or ""
     except subprocess.TimeoutExpired as exc:
         text = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")  # noqa: E731

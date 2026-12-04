@@ -356,7 +356,7 @@ class TestStoreDualWrite(unittest.TestCase):
             # Verify JSONL was written
             ledger_file = self.workspace / ".workerbees" / "ledger.jsonl"
             self.assertTrue(ledger_file.exists())
-            with open(ledger_file) as f:
+            with open(ledger_file, encoding="utf-8") as f:
                 lines = f.readlines()
             self.assertEqual(len(lines), 1)
             self.assertEqual(json.loads(lines[0])["id"], "node_fr008")

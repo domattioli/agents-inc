@@ -13,7 +13,7 @@ except FileNotFoundError:  # import must work without the doc; _parse_blocks rep
 def _parse_blocks():
     """Parse SQL blocks from SCHEMA_DOC (on first use, not at import)."""
     try:
-        doc_text = SCHEMA_DOC.read_text()
+        doc_text = SCHEMA_DOC.read_text(encoding="utf-8")
     except OSError as exc:
         raise FileNotFoundError(
             f"agents_inc.schema: schema doc not found at {SCHEMA_DOC}; the 3NF "

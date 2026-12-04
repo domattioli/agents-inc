@@ -25,7 +25,7 @@ class SourceUncommittedNoteTest(ItemsBase):
         return code, run, err.getvalue()
 
     def test_uncommitted_source_prints_once_and_does_not_block(self):
-        (self.source / "agents_inc" / "models.json").write_text('{"x": 1}')
+        (self.source / "agents_inc" / "models.json").write_text('{"x": 1}', encoding="utf-8")
         code, run, err = self._dispatch()
         self.assertEqual(code, 0)
         run.assert_called_once()
@@ -41,7 +41,7 @@ class SourceUncommittedNoteTest(ItemsBase):
         old = time.time() - 2 * 3600 - 30
         record = self.paths.state / "source-git.json"
         os.utime(record, (old, old))
-        (self.source / "agents_inc" / "models.json").write_text('{"x": 1}')
+        (self.source / "agents_inc" / "models.json").write_text('{"x": 1}', encoding="utf-8")
         _, _, err = self._dispatch()
         self.assertIn("not verified now", err)
         self.assertIn("age 2h", err)

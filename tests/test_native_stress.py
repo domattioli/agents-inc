@@ -18,6 +18,7 @@ class NativeStress(unittest.TestCase):
         try: socket.socket().bind(("127.0.0.1", 0))
         except PermissionError as exc: raise unittest.SkipTest(f"bind refused ({exc})")
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_one_run_of_each_scenario_passes(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

@@ -25,9 +25,9 @@ class CacheEntry(unittest.TestCase):
     def test_catalog_relabels_the_fallback_as_the_requested_slug(self):
         (Path.cwd() / ".scratch").mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=Path.cwd() / ".scratch") as home:
-            (Path(home) / "models_cache.json").write_text(json.dumps(CACHE))
+            (Path(home) / "models_cache.json").write_text(json.dumps(CACHE), encoding="utf-8")
             path = host_tools_catalog("gpt-6-luna", Path(home))
-            models = json.loads(path.read_text())["models"]
+            models = json.loads(path.read_text(encoding="utf-8"))["models"]
             self.assertEqual([m["slug"] for m in models], ["gpt-6-luna"])
             self.assertEqual(models[0]["tool_mode"], "direct")
 

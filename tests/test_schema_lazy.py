@@ -21,7 +21,7 @@ class TestSchemaWithoutDocs(unittest.TestCase):
 
     def _py(self, tmp, code):
         return subprocess.run([sys.executable, "-c", code], cwd=tmp,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, encoding="utf-8")
 
     def test_import_works_without_docs(self):
         with tempfile.TemporaryDirectory() as tmp:

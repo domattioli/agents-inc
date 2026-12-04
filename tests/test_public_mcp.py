@@ -74,8 +74,8 @@ class PublicMcpTests(unittest.TestCase):
         job = self.session._job(job_id)
         runs = job['runs'] / 'run-1'
         runs.mkdir(parents=True)
-        (runs / 'stdout.md').write_text('worker report')
-        (job['dir'] / 'turn-1.stdout').write_text('dispatch complete')
+        (runs / 'stdout.md').write_text('worker report', encoding="utf-8")
+        (job['dir'] / 'turn-1.stdout').write_text('dispatch complete', encoding="utf-8")
         job['process'].returncode = 4
         result = self.session.result(job_id)
         self.assertEqual(result['exit_code'], 4)

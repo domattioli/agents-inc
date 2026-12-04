@@ -9,6 +9,7 @@ All operations follow FR-008 (swallow store errors, never break caller).
 """
 from __future__ import annotations
 import sqlite3, json, os, uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Dict, Any
@@ -47,7 +48,7 @@ class Control:
 
     def _ensure_tables(self) -> None:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("CREATE TABLE IF NOT EXISTS decisions (decision_id TEXT PRIMARY KEY,run_id TEXT,node_id TEXT,envelope_hash TEXT,allowed INT,reason_code TEXT,policy_version TEXT,checked_rules TEXT,created_at TEXT,sender TEXT,recipient TEXT,operation TEXT)")
                 c.execute("CREATE TABLE IF NOT EXISTS reservations (run_id TEXT,node_id TEXT,calls INT,seconds REAL,released INT DEFAULT 0,created_at TEXT,PRIMARY KEY(run_id,node_id))")
                 c.execute("CREATE TABLE IF NOT EXISTS replay_keys (message_id TEXT PRIMARY KEY,envelope_hash TEXT,artifact_ref TEXT,created_at TEXT)")
@@ -67,7 +68,7 @@ class Control:
         try:
             rules = decision.checked_rules[:64] if decision.checked_rules else []
             rules = [r[:64] for r in rules]
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("INSERT OR REPLACE INTO decisions (decision_id,run_id,node_id,envelope_hash,allowed,reason_code,policy_version,checked_rules,created_at,sender,recipient,operation) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                          (decision.decision_id, run_id, node_id, envelope_hash, int(decision.allowed), decision.reason_code, decision.policy_version, json.dumps(rules), datetime.utcnow().isoformat() + "Z", sender, recipient, operation))
 
@@ -93,7 +94,7 @@ class Control:
         if calls < 0 or seconds < 0:
             return False
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("BEGIN IMMEDIATE")
                 if not self._claim_run_for_reservation(c, run_id, node_id):
                     return False
@@ -119,7 +120,7 @@ class Control:
 
     def release(self, run_id: str, node_id: str) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("BEGIN IMMEDIATE")
                 c.execute("UPDATE reservations SET released=1 WHERE run_id=? AND node_id=?", (run_id, node_id))
                 c.execute("DELETE FROM run_lease WHERE run_id=?", (run_id,))
@@ -131,7 +132,7 @@ class Control:
 
     def used(self, run_id: str) -> Dict[str, Any]:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 row = c.execute("SELECT SUM(calls) as total_calls, SUM(seconds) as total_seconds FROM reservations WHERE run_id=? AND released=0", (run_id,)).fetchone()
             return {"calls": row["total_calls"] or 0, "seconds": row["total_seconds"] or 0.0}
         except sqlite3.Error:
@@ -140,7 +141,7 @@ class Control:
     def commit_usage(self, run_id: str, node_id: str, seconds: float) -> bool:
         """Attach observed duration to the retained call reservation."""
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("UPDATE reservations SET seconds=? WHERE run_id=? AND node_id=? AND released=0",
                           (max(0.0, seconds), run_id, node_id))
             if _store_enabled():
@@ -157,7 +158,7 @@ class Control:
         max_calls = budget.get("max_calls")
         max_seconds = budget.get("max_seconds")
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("INSERT OR IGNORE INTO run_budgets(run_id,max_calls,max_seconds,created_at) VALUES (?,?,?,?)",
                           (run_id, max_calls, max_seconds, datetime.utcnow().isoformat() + "Z"))
                 row = c.execute("SELECT max_calls,max_seconds FROM run_budgets WHERE run_id=?", (run_id,)).fetchone()
@@ -170,7 +171,7 @@ class Control:
 
     def check_replay(self, message_id: str, envelope_hash: str) -> ReplayResult:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 row = c.execute("SELECT envelope_hash, artifact_ref FROM replay_keys WHERE message_id=?", (message_id,)).fetchone()
             if row is None:
                 return ReplayResult(state="new")
@@ -187,7 +188,7 @@ class Control:
     def claim_replay(self, message_id: str, envelope_hash: str) -> ReplayResult:
         """Atomically claim a message before invocation."""
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("BEGIN IMMEDIATE")
                 row = c.execute("SELECT envelope_hash,artifact_ref FROM replay_keys WHERE message_id=?", (message_id,)).fetchone()
                 if row:
@@ -204,7 +205,7 @@ class Control:
     def reserve_bounded(self, run_id: str, node_id: str, calls: int, seconds: float,
                         max_calls: Optional[int], max_seconds: Optional[float]) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("BEGIN IMMEDIATE")
                 if not self._claim_run_for_reservation(c, run_id, node_id):
                     return False
@@ -237,7 +238,7 @@ class Control:
 
     def store_artifact(self, message_id: str, envelope_hash: str, artifact_ref: str) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("INSERT INTO replay_keys(message_id,envelope_hash,artifact_ref,created_at) VALUES (?,?,?,?) "
                           "ON CONFLICT(message_id) DO UPDATE SET artifact_ref=excluded.artifact_ref "
                           "WHERE replay_keys.envelope_hash=excluded.envelope_hash",
@@ -260,7 +261,7 @@ class Control:
 
     def cancel(self, run_id: str) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("INSERT OR REPLACE INTO cancellations (run_id,at) VALUES (?,?)", (run_id, datetime.utcnow().isoformat() + "Z"))
 
             # Dual-write to normalized schema
@@ -280,7 +281,7 @@ class Control:
 
     def is_cancelled(self, run_id: str) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 exists = c.execute("SELECT 1 FROM cancellations WHERE run_id=?", (run_id,)).fetchone() is not None
             return exists
         except sqlite3.Error:
@@ -288,7 +289,7 @@ class Control:
 
     def acquire_lease(self, run_id: str) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("BEGIN IMMEDIATE")
                 now = datetime.utcnow().isoformat() + "Z"
                 workspace_key = "default"
@@ -319,7 +320,7 @@ class Control:
 
     def release_lease(self, run_id: str) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("DELETE FROM run_lease WHERE run_id=?", (run_id,))
             if _store_enabled():
                 _dual_write_transition(self.workspace, lambda s: s.release_lease("default", run_id))
@@ -331,7 +332,7 @@ class Control:
         try:
             import uuid
             approval_id = str(uuid.uuid4())
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("INSERT INTO approvals (approval_id,run_id,requester,action,resource,artifact_hash,risk,rule_ids,expires_at) VALUES (?,?,?,?,?,?,?,?,?)",
                          (approval_id, run_id, requester, action[:256], resource[:256], artifact_hash, risk[:256], json.dumps(rule_ids), expires_at))
 
@@ -355,7 +356,7 @@ class Control:
 
     def decide_approval(self, approval_id: str, approver: str, decision: str, now: str) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 c.execute("BEGIN IMMEDIATE")
                 row = c.execute("SELECT requester, expires_at, decision FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
                 if not row:
@@ -381,7 +382,7 @@ class Control:
 
     def approval_status(self, approval_id: str) -> str:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 row = c.execute("SELECT decision, expires_at FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
             if not row:
                 return "unknown"
@@ -399,7 +400,7 @@ class Control:
 
     def approval_binds(self, approval_id: str, action: str, resource: str, artifact_hash: str, now: str) -> bool:
         try:
-            with self._conn() as c:
+            with closing(self._conn()) as c, c:
                 row = c.execute("SELECT action, resource, artifact_hash, decision, expires_at FROM approvals WHERE approval_id=?", (approval_id,)).fetchone()
             if not row or row["decision"] != "approved":
                 return False

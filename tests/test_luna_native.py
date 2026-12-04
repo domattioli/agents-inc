@@ -33,16 +33,16 @@ class _Luna(unittest.TestCase):
         codex_path = None
         if codex:
             codex_path = Path(self.tmp.name) / "codex"
-            codex_path.write_text("#!/bin/sh\n"); codex_path.chmod(0o755)
-        InstallReceipt("a" * 64, Path("/usr/bin/python3"), codex_path).save_atomic(self.paths.receipt)
+            codex_path.write_text("#!/bin/sh\n", encoding="utf-8"); codex_path.chmod(0o755)
+        InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), codex_path).save_atomic(self.paths.receipt)
 
     def write_auth(self):
         self.codex_home.mkdir(exist_ok=True)
-        (self.codex_home / "auth.json").write_text("{}")
+        (self.codex_home / "auth.json").write_text("{}", encoding="utf-8")
 
     def write_cache(self, slug=SLUG):
         self.codex_home.mkdir(exist_ok=True)
-        (self.codex_home / "models_cache.json").write_text(json.dumps({"models": [{"slug": slug}]}))
+        (self.codex_home / "models_cache.json").write_text(json.dumps({"models": [{"slug": slug}]}), encoding="utf-8")
 
     def ready(self):
         self.write_receipt(); self.write_auth(); self.write_cache()
@@ -50,7 +50,7 @@ class _Luna(unittest.TestCase):
 
 class StatusTests(_Luna):
     def test_slug_follows_the_grunt_codex_pin(self):
-        routing = json.loads((Path(runtime.__file__).resolve().parents[1] / "routing.json").read_text())
+        routing = json.loads((Path(runtime.__file__).resolve().parents[1] / "routing.json").read_text(encoding="utf-8"))
         self.assertEqual(luna_native.status(self.paths)["slug"], routing["tiers"]["grunt"]["codex"])
 
     def test_codex_missing_without_a_receipt_codex_path(self):
@@ -97,23 +97,24 @@ class StatusTests(_Luna):
         report = luna_native.status(self.paths)
         self.assertEqual((report["offered"], report["switch"]), (True, "on"))
 
+    @unittest.skipIf(os.name == "nt", "requires POSIX file modes")
     def test_switch_keeps_other_settings_keys(self):
         self.paths.settings.parent.mkdir(parents=True)
-        self.paths.settings.write_text(json.dumps({"agent_gate": "enforce"}))
+        self.paths.settings.write_text(json.dumps({"agent_gate": "enforce"}), encoding="utf-8")
         luna_native.write_switch(self.paths, "off")
-        data = json.loads(self.paths.settings.read_text())
+        data = json.loads(self.paths.settings.read_text(encoding="utf-8"))
         self.assertEqual(data, {"agent_gate": "enforce", "luna_type": "off"})
         self.assertEqual(self.paths.settings.stat().st_mode & 0o777, 0o600)
 
     def test_malformed_settings_are_not_clobbered(self):
         self.paths.settings.parent.mkdir(parents=True)
-        self.paths.settings.write_text("{not json")
+        self.paths.settings.write_text("{not json", encoding="utf-8")
         with self.assertRaises(RuntimeError): luna_native.write_switch(self.paths, "off")
-        self.assertEqual(self.paths.settings.read_text(), "{not json")
+        self.assertEqual(self.paths.settings.read_text(encoding="utf-8"), "{not json")
 
     def test_unreadable_settings_leave_the_switch_on(self):
         self.ready()
-        self.paths.settings.write_text("{not json")
+        self.paths.settings.write_text("{not json", encoding="utf-8")
         self.assertEqual(luna_native.status(self.paths)["switch"], "on")
 
     def test_bad_switch_value_is_refused(self):
@@ -132,16 +133,17 @@ class RecordTests(_Luna):
         super().setUp()
         self.repo = Path(self.tmp.name) / "repo"; self.repo.mkdir()
         _git(self.repo, "init", "-q")
-        (self.repo / "a.txt").write_text("one\n")
+        (self.repo / "a.txt").write_text("one\n", encoding="utf-8")
         _git(self.repo, "add", "a.txt"); _git(self.repo, "commit", "-q", "-m", "init")
 
     def rows(self):
         ledger = self.paths.state / "host-ledger/.workerbees/ledger.jsonl"
-        return [json.loads(line) for line in ledger.read_text().splitlines()] if ledger.exists() else []
+        return [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()] if ledger.exists() else []
 
     def snapshot_file(self, session="s1", agent="a1"):
         return self.paths.state / "luna-runs" / session / agent / "snapshot.json"
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_begin_writes_the_snapshot_outside_cwd_and_one_dispatch_row(self):
         result = luna_native.begin(self.paths, "s1", "a1", str(self.repo), "count lines")
         self.assertEqual(result, {"snapshot": "captured"})
@@ -163,7 +165,7 @@ class RecordTests(_Luna):
 
     def test_end_after_an_edit_records_the_changed_path(self):
         luna_native.begin(self.paths, "s1", "a1", str(self.repo))
-        (self.repo / "a.txt").write_text("two\n")
+        (self.repo / "a.txt").write_text("two\n", encoding="utf-8")
         result = luna_native.end(self.paths, "s1", "a1", "done", str(self.repo))
         self.assertEqual(result, {"snapshot": "changed:1", "changed": ["a.txt"]})
         row = self.rows()[-1]
@@ -179,7 +181,7 @@ class RecordTests(_Luna):
     def test_a_second_end_appends_to_the_same_node_and_reverifies_against_the_spawn_snapshot(self):
         luna_native.begin(self.paths, "s1", "a1", str(self.repo))
         luna_native.end(self.paths, "s1", "a1", "done", str(self.repo))
-        (self.repo / "a.txt").write_text("three\n")
+        (self.repo / "a.txt").write_text("three\n", encoding="utf-8")
         luna_native.end(self.paths, "s1", "a1", "done", str(self.repo))
         rows = self.rows()
         self.assertEqual([r["id"] for r in rows], ["a1", "a1", "a1"])
@@ -188,7 +190,7 @@ class RecordTests(_Luna):
     def test_two_agents_in_one_repo_both_see_the_tree_change(self):
         luna_native.begin(self.paths, "s1", "a1", str(self.repo))
         luna_native.begin(self.paths, "s1", "a2", str(self.repo))
-        (self.repo / "a.txt").write_text("edited by the second\n")  # which agent did it is not recorded
+        (self.repo / "a.txt").write_text("edited by the second\n", encoding="utf-8")  # which agent did it is not recorded
         for agent in ("a1", "a2"):
             self.assertEqual(luna_native.end(self.paths, "s1", agent, "done", str(self.repo)),
                              {"snapshot": "changed:1", "changed": ["a.txt"]})
@@ -202,6 +204,7 @@ class RecordTests(_Luna):
             with self.subTest(session=session, agent=agent), self.assertRaises(ValueError):
                 luna_native.begin(self.paths, session, agent, str(self.repo))
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_the_cli_prints_one_json_object_and_exits_2_on_a_bad_id(self):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -243,6 +246,7 @@ class CliTests(_Luna):
         self.assertEqual(rc, 0)
         self.assertIn("offered: no", out)
 
+    @unittest.skipIf(os.name == "nt", 'fake-home and bash subprocess setup is POSIX-only (HOME, bash, POSIX absolute paths)')
     def test_off_and_on_round_trip(self):
         self.ready()
         self.assertEqual(self.run_cli("off")[0], 0)

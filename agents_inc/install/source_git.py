@@ -25,7 +25,7 @@ def _run(source: Path, *argv: str) -> subprocess.CompletedProcess:
     config-file selectors in KEEP_ENV pass through. Launch failure is RuntimeError."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in KEEP_ENV}
     try: return subprocess.run(["git", "--no-optional-locks", "-C", str(source), *argv], env=env, capture_output=True,
-                               text=True, timeout=60, stdin=subprocess.DEVNULL, check=False)
+                               text=True, timeout=60, stdin=subprocess.DEVNULL, check=False, encoding="utf-8")
     except (OSError, subprocess.SubprocessError) as exc: raise RuntimeError(f"git {argv[0]}: {exc}") from exc
 
 def _git(source: Path, *argv: str) -> str:
@@ -50,10 +50,10 @@ def save_record(state_dir: Path, state: dict | None, release: str) -> None:
     """Write the record tied to the staged release hash, or remove an earlier one when there is no git state."""
     record = Path(state_dir) / RECORD
     if state is None: record.unlink(missing_ok=True)
-    else: record.write_text(json.dumps({**state, "release": release}, sort_keys=True) + "\n")
+    else: record.write_text(json.dumps({**state, "release": release}, sort_keys=True) + "\n", encoding="utf-8")
 
 def load_record(state_dir: Path) -> dict | None:
-    try: data = json.loads((Path(state_dir) / RECORD).read_text())
+    try: data = json.loads((Path(state_dir) / RECORD).read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
     if (isinstance(data, dict) and isinstance(data.get("head"), str) and isinstance(data.get("clean"), bool)
             and isinstance(data.get("release"), str) and data["release"]): return data

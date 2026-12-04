@@ -85,7 +85,7 @@ class TestThemes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = os.path.join(tmp, "out")
             os.makedirs(os.path.join(tmp, "docs"), exist_ok=True)
-            with open(os.path.join(tmp, "docs", "a.md"), "w") as fh:
+            with open(os.path.join(tmp, "docs", "a.md"), "w", encoding="utf-8") as fh:
                 fh.write("swarm swarm hive bee colony ledger delegate worker")
             cwd = os.getcwd()
             try:
@@ -97,7 +97,7 @@ class TestThemes(unittest.TestCase):
             self.assertGreaterEqual(summary["themes"]["hive"], 1)
             themes_path = os.path.join(out_dir, "themes.tsv")
             self.assertTrue(os.path.exists(themes_path))
-            with open(themes_path) as fh:
+            with open(themes_path, encoding="utf-8") as fh:
                 lines = fh.read().splitlines()
             self.assertEqual(len(lines), len(nc.SEED_THEMES))
 
@@ -123,7 +123,7 @@ class TestJsonlShapeTolerance(unittest.TestCase):
                 {"not_even_a_type_field": True},
                 "not even json object",
             ]
-            with open(jsonl_path, "w") as fh:
+            with open(jsonl_path, "w", encoding="utf-8") as fh:
                 for rec in records:
                     if isinstance(rec, str):
                         fh.write(rec + "\n")
@@ -139,7 +139,7 @@ class TestJsonlShapeTolerance(unittest.TestCase):
     def test_malformed_json_line_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             jsonl_path = os.path.join(tmp, "bad.jsonl")
-            with open(jsonl_path, "w") as fh:
+            with open(jsonl_path, "w", encoding="utf-8") as fh:
                 fh.write("{not valid json\n")
                 fh.write(json.dumps({"type": "user", "message": {"content": "ok graph"}}) + "\n")
             texts = nc.extract_transcript_texts(jsonl_path, None)

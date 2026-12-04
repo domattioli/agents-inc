@@ -164,7 +164,7 @@ class SnapshotTest(unittest.TestCase):
         (self.repo / "b.txt").write_text("b\n")
         subprocess.run(["git", "add", "."], cwd=self.repo, check=True, env=self.env)
         subprocess.run(g + ["commit", "-qm", "init"], cwd=self.repo, check=True, env=self.env)
-        (self.repo / "a.txt").write_text("a dirty\n")           # pre-existing dirty
+        (self.repo / "a.txt").write_bytes(b"a dirty\n")        # pre-existing dirty (bytes: no CRLF translation)
         (self.repo / "u").mkdir()
         (self.repo / "u" / "deep.txt").write_text("u\n")        # pre-existing untracked dir
         self.snap = Path(self.tmp.name) / "snap.json"

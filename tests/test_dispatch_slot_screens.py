@@ -71,7 +71,7 @@ class ScopeGlobTest(DispatchBase):
         self.assertEqual(rc, 3, out)
         self.assertIn("refused-scope", out)
         self.assertEqual(self.spec()["outcome"], "refused-scope")
-        self.assertIn("src/*.py", (self.run_dir() / "lint.txt").read_text())
+        self.assertIn("src/*.py", (self.run_dir() / "lint.txt").read_text(encoding="utf-8"))
 
 
 class GateScreenTest(unittest.TestCase):
@@ -242,7 +242,7 @@ class DirectPathScreenTest(DispatchBase):
                 self.assertEqual(rc, 3, out + err)
                 self.assertTrue(err.startswith("dispatch: refused credential-seeking (slot TASK matched "), err)
                 self.assertFalse(self.runs.exists() and any(self.runs.iterdir()))
-        slots = {k: v for k, v in json.loads(path.read_text()).items() if isinstance(v, str)}
+        slots = {k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items() if isinstance(v, str)}
         with mock.patch.object(dispatch, "sandbox_available", return_value=True):
             self.assertEqual(dispatch._validate_fields(self._request(slots), {"worker_models": ["haiku"]}, "r1"),
                              (None, "credential-seeking"))
@@ -253,7 +253,7 @@ class DirectPathScreenTest(DispatchBase):
         rc, out, err = self.dispatch(ok_launch(), slots=path)
         self.assertNotIn("credential-seeking", out + err)
         self.assertNotEqual(rc, 3, out + err)
-        slots = {k: v for k, v in json.loads(path.read_text()).items() if isinstance(v, str)}
+        slots = {k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items() if isinstance(v, str)}
         with mock.patch.object(dispatch, "sandbox_available", return_value=True):
             req, reason = dispatch._validate_fields(self._request(slots), {"worker_models": ["haiku"]}, "r1")
         self.assertIsNone(reason)
@@ -268,7 +268,7 @@ class DirectPathScreenTest(DispatchBase):
                 path = self.slots(TASK=task)
                 rc, out, err = self.dispatch(self._boom if refused else ok_launch(), slots=path)
                 self.assertEqual(rc == 3, refused, out + err)
-                slots = {k: v for k, v in json.loads(path.read_text()).items() if isinstance(v, str)}
+                slots = {k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items() if isinstance(v, str)}
                 with mock.patch.object(dispatch, "sandbox_available", return_value=True):
                     _, reason = dispatch._validate_fields(self._request(slots), {"worker_models": ["haiku"]}, "r1")
                 self.assertEqual(reason == "credential-seeking", refused, reason)

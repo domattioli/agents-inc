@@ -99,7 +99,7 @@ def run(workspace: Path, providers=("claude", "codex"), runner=run_worker, *,
     paused = [p for p, r in results.items() if r["status"] == "WB_QUOTA_EXHAUSTED"]
     out = {"results": results, "paused": paused, "at": _now(), "epoch": time.time()}
     d = workspace / ".workerbees"; d.mkdir(parents=True, exist_ok=True)
-    (d / "doctor.json").write_text(json.dumps(out, indent=2))
+    (d / "doctor.json").write_text(json.dumps(out, indent=2), encoding="utf-8")
     return out
 
 def available(workspace: Path, env_path: Path = ENV_PATH, max_age_s: int = 3600, runner=run_worker, extra_env_paths: list | None = None, *,
@@ -109,7 +109,7 @@ def available(workspace: Path, env_path: Path = ENV_PATH, max_age_s: int = 3600,
     cache = None
     if f.exists():
         try:
-            cache = json.loads(f.read_text())
+            cache = json.loads(f.read_text(encoding="utf-8"))
             if time.time() - float(cache.get("epoch", 0)) > max_age_s:
                 cache = None
         except (json.JSONDecodeError, OSError, ValueError):
@@ -138,7 +138,7 @@ def quota_paused(workspace: Path) -> list[str]:
     if not f.exists():
         return []
     try:
-        cache = json.loads(f.read_text())
+        cache = json.loads(f.read_text(encoding="utf-8"))
         return cache.get("paused", [])
     except (json.JSONDecodeError, OSError):
         return []
@@ -172,5 +172,5 @@ def probe_openrouter_models(workspace: Path, runner=subprocess.run) -> dict:
     out = {"results": results, "at": _now(), "epoch": time.time()}
     target = workspace / ".workerbees" / "model_probes.json"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n")
+    target.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return out

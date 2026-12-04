@@ -33,7 +33,7 @@ class QuickrefTest(unittest.TestCase):
         self.paths = InstallPaths.for_home(Path(self.tmp.name))
         quickref = self.paths.current / "skills/workerbee/QUICKREF.md"
         quickref.parent.mkdir(parents=True, exist_ok=True)
-        quickref.write_text(MARK + "\n")
+        quickref.write_text(MARK + "\n", encoding="utf-8")
 
     def tearDown(self):
         self.tmp.cleanup()

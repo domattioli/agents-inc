@@ -21,7 +21,7 @@ class BenchlmTriageTests(unittest.TestCase):
             {'job': 'Coding', 'evidence_kind': 'direct', 'rank': 1, 'cohort': 'general', 'model': 'b'}]}
 
     def write(self):
-        self.path.write_text(json.dumps(self.data))
+        self.path.write_text(json.dumps(self.data), encoding="utf-8")
 
     def test_ranked_slots_reordered_unranked_preserved(self):
         self.write()
@@ -30,7 +30,7 @@ class BenchlmTriageTests(unittest.TestCase):
 
     def test_default_invalid_stale_and_unsupported_fail_safe(self):
         self.assertEqual(benchlm.advise(self.routes, None, 'Coding'), self.routes)
-        self.path.write_text('{')
+        self.path.write_text('{', encoding="utf-8")
         self.assertEqual(benchlm.advise(self.routes, self.path, 'Coding'), self.routes)
         self.data['date'] = (date.today() - timedelta(days=91)).isoformat()
         self.write()
@@ -63,7 +63,7 @@ class BenchlmTriageTests(unittest.TestCase):
         self.data["date"] = (date.today() - timedelta(days=91)).isoformat()
         self.write()
         self.assertEqual(benchlm.main([str(self.path)]), 1)
-        self.path.write_text("{")
+        self.path.write_text("{", encoding="utf-8")
         self.assertEqual(benchlm.main([str(self.path)]), 1)
 
     def test_duplicate_evidence_rejected(self):
@@ -89,7 +89,7 @@ class BenchlmTriageTests(unittest.TestCase):
     def test_pipeline_passes_explicit_advice_to_router(self):
         from agents_inc import pipeline
         source = Path(self.tmp.name) / "source.txt"
-        source.write_text("Example source.")
+        source.write_text("Example source.", encoding="utf-8")
         with patch.object(pipeline, "pick_model", return_value=None) as pick, \
              patch.object(pipeline, "is_authorized", return_value=False), \
              patch.object(pipeline, "is_local_authorized", return_value=False):

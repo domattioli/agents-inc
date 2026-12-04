@@ -46,7 +46,7 @@ class SnapBase(unittest.TestCase):
         self.tmp.cleanup()
 
     def _run(self, *args: str):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.repo, capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
 
 
 class F1ClaimsTextIsNotControlTest(VerdictBase):
@@ -80,13 +80,14 @@ class F2FinalVerifyIsTheEvidenceTest(VerdictBase):
         self.assertEqual([i["kind"] for i in spec["claims"]["items"]], ["file-changed"])
 
 
+@unittest.skipIf(os.name == "nt", 'POSIX file modes are not enforced on Windows (chmod 0 file stays readable)')
 class F3UnreadableTest(SnapBase):
     def _prepare(self):
         (self.repo / "a.py").write_text("v2\n", encoding="utf-8")  # dirty before launch: hashed
         self.assertEqual(self._run("capture", str(self.snap)).returncode, 0)
         os.chmod(self.repo / "a.py", 0)
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads every file")
     def test_unreadable_allowed_file_is_not_a_change(self):
         self._prepare()
         res = self._run("verify", str(self.snap), "--scope-aware", "--allow", "a.py")
@@ -94,7 +95,7 @@ class F3UnreadableTest(SnapBase):
         self.assertNotIn("CHANGED a.py", res.stdout.splitlines())
         self.assertEqual(res.returncode, 0)
 
-    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads every file")
     def test_legacy_default_output_is_unchanged(self):
         self._prepare()
         res = self._run("verify", str(self.snap), "--allow", "a.py")
@@ -113,7 +114,7 @@ class F3UnreadableTest(SnapBase):
 class F4EveryAttemptedRunEndsWithAReturnRowTest(VerdictBase):
     def _ledger(self):
         path = self.root / ".local/state/agents-inc/host-ledger/.workerbees/ledger.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()] if path.is_file() else []
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.is_file() else []
 
     def test_cancel_during_render_writes_a_complete_return_row(self):
         with mock.patch.object(dispatch, "render", side_effect=dispatch.Cancelled("SIGTERM")):
@@ -247,7 +248,7 @@ class F8FenceScanTest(unittest.TestCase):
 class F9ExitCodeIsWhatTheProcessReturnsTest(VerdictBase):
     def _ledger(self):
         path = self.root / ".local/state/agents-inc/host-ledger/.workerbees/ledger.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
     def test_free_precheck_refusal_records_exit_two(self):
         model = next(iter(free_launch.FREE_MODELS))
@@ -293,7 +294,7 @@ class F10ReasonRankTest(unittest.TestCase):
 class F11ResumeRowsTest(VerdictBase):
     def _ledger(self):
         path = self.root / ".local/state/agents-inc/host-ledger/.workerbees/ledger.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+        return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
     def _first_turn(self):
         self._go([{"argv": PASS}])

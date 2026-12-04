@@ -16,13 +16,13 @@ class LegacyRoutesTest(unittest.TestCase):
 
     def test_default_is_off_and_unreadable_reads_off(self):
         self.assertFalse(hook.legacy_routes(self.paths))
-        self.paths.settings.parent.mkdir(parents=True); self.paths.settings.write_text("{bad")
+        self.paths.settings.parent.mkdir(parents=True); self.paths.settings.write_text("{bad", encoding="utf-8")
         self.assertFalse(hook.legacy_routes(self.paths))
 
     def test_write_keeps_other_keys(self):
         hook.write_agent_gate(self.paths, "enforce")
         hook.write_legacy_routes(self.paths, True)
-        data = json.loads(self.paths.settings.read_text())
+        data = json.loads(self.paths.settings.read_text(encoding="utf-8"))
         self.assertEqual((data["agent_gate"], data["legacy_routes"]), ("enforce", "on"))
         hook.write_legacy_routes(self.paths, False)
         self.assertFalse(hook.legacy_routes(self.paths))
