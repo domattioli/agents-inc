@@ -873,7 +873,7 @@ def lead_roster(model: str, slots: dict, fan_out: dict | None, scripts: Path = S
         return []
     rungs = _load("dispatch_rungs", scripts)
     text = _affirmative_allowlist(_slot_str("ALLOWLIST", slots.get("ALLOWLIST", "")))
-    named = [m for m in (*CODEX_SLUGS, *CLAUDE_MODELS) if re.search(rf"\b{m}\b", text)]
+    named = [m for m in (*CODEX_SLUGS, *CLAUDE_MODELS) if m in text]
     mine = rungs.LADDER.index(rungs.MODEL_RUNG[model])
 
     def allowed(m: str) -> bool:
@@ -885,17 +885,25 @@ def lead_roster(model: str, slots: dict, fan_out: dict | None, scripts: Path = S
     return [m for m in named if m in rungs.MODEL_RUNG and allowed(m)]
 
 
-_ALLOWLIST_NEG_RE = re.compile(r"\b(?:never|not|no|none|except|excluding|exclude[sd]?|forbidden|forbid|without|avoid|deny|denied|disallowed?|don't)\b")
+_ALLOWLIST_NEG_RE = re.compile(r"\b(?:never|not|no|none|nor|except|excluding|exclude[sd]?|forbid(?:den)?|without|avoid|"
+                               r"den(?:y|ied)|disallow(?:ed)?|ban(?:ned)?|block(?:ed)?|prohibit(?:ed)?|don't|can't|cannot|mustn't)\b")
+_ALLOWLIST_FILLER = {"only", "grunt", "workhorse", "orchestrator", "executive", "rung"}
 
 
-def _affirmative_allowlist(text: str) -> str:
-    """Allowlist text with negative prose removed: each clause (split on ';', newline, sentence end) is cut at its first
-    negation word, so `NEVER: opus, sol` or `not haiku` grants nothing."""
-    keep = []
-    for clause in re.split(r"[;\n]|\.(?:\s|$)", text.lower()):
-        m = _ALLOWLIST_NEG_RE.search(clause)
-        keep.append(clause[:m.start()] if m else clause)
-    return " ; ".join(keep)
+def _affirmative_allowlist(text: str) -> set[str]:
+    """Fail-closed ALLOWLIST grammar: split into sentences (';', newline, sentence end); a sentence with any negation or
+    forbid word grants nothing; split the rest into items (',', '/', 'and'); an item grants only when, after dropping
+    `only`, a rung label, parentheses, dashes and colons, exactly one model nickname is left. Any other prose grants nothing."""
+    granted = set()
+    for sentence in re.split(r"[;\n]|\.(?:\s|$)", text.lower()):
+        if _ALLOWLIST_NEG_RE.search(sentence):
+            continue
+        for item in re.split(r",|/|\band\b", sentence):
+            words = [w.strip("-") for w in re.split(r"[\s():]+", item)]
+            words = [w for w in words if w and w not in _ALLOWLIST_FILLER]
+            if len(words) == 1:
+                granted.add(words[0])
+    return granted
 
 
 def lead_grants(lead_dir) -> tuple[list, list]:

@@ -454,7 +454,12 @@ class DispatchCliTest(CliBase):
                               "(opus/sonnet/fable/haiku included), any Codex-account model (astra/sol/terra/luna)."}
         self.assertEqual(dispatch.lead_roster("terra", never, fan), [])
         self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "luna; not haiku; astra"}, fan), ["astra", "luna"])
-        self.assertEqual(dispatch.lead_roster("astra", {"ALLOWLIST": "luna, except opus"}, fan), ["luna"])
+        self.assertEqual(dispatch.lead_roster("astra", {"ALLOWLIST": "luna, except opus"}, fan), [])  # fail-closed sentence
+        for bad in ("luna only. Opus is forbidden.", "luna. Opus excluded.", "luna; opus not allowed", "luna\nOpus excluded"):
+            self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": bad}, fan), ["luna"], bad)
+        self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": "opus is fine too"}, fan), [])  # prose grants nothing
+        self.assertEqual(dispatch.lead_roster("astra", {"ALLOWLIST": "luna (grunt), sol only, haiku and opus -- ONLY"}, fan),
+                         ["sol", "luna", "opus", "haiku"])
 
     def test_codex_dispatch_with_fan_out_runs_as_lead(self):
         seen = {}
