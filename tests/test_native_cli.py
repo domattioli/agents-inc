@@ -93,7 +93,7 @@ class NativeCli(unittest.TestCase):
 
     def test_on_off_switch(self):
         self.key(); self.probe()
-        self.assertEqual(run(["native", "off", "gemini-flash"])[1], "gemini-flash type: off\n")
+        self.assertEqual(run(["native", "off", "gemini-flash"])[1], f"gemini-flash type: off ({native.NEW_SESSIONS_NOTE})\n")
         self.assertFalse(self.status()["offered"])
         run(["native", "on", "gemini-flash"])
         self.assertTrue(self.status()["offered"])
@@ -214,7 +214,8 @@ class NativeCli(unittest.TestCase):
     def test_allow_refuses_codex_and_unknown(self):
         self.assertEqual(run(["native", "allow", "codex", "--workspace", str(self.ws)])[0], 2)
 
-    def test_codex_nicknames_listed_off_by_default_with_roster_slug(self):
+    def test_codex_nicknames_listed_with_stored_switch_and_roster_slug(self):
+        for nick in ("sol", "terra", "astra"): native.write_switch(self.paths, nick, "off")
         from agents_inc.install.runtime import load_model_map
         with mock.patch("urllib.request.urlopen", side_effect=AssertionError("network")), \
              mock.patch("subprocess.Popen", side_effect=AssertionError("child")):
@@ -231,7 +232,8 @@ class NativeCli(unittest.TestCase):
         self.assertEqual(rows["luna"]["switch"], "on")
 
     def test_codex_nickname_switch_is_its_own(self):
-        self.assertEqual(run(["native", "on", "sol"])[1], "sol type: on\n")
+        native.write_switch(self.paths, "terra", "off"); native.write_switch(self.paths, "astra", "off")
+        self.assertEqual(run(["native", "on", "sol"])[1], f"sol type: on ({native.NEW_SESSIONS_NOTE})\n")
         self.assertEqual(native.read_switch(self.paths, "sol"), "on")
         self.assertEqual(native.read_switch(self.paths, "terra"), "off")
         self.assertEqual(native.read_switch(self.paths, "luna"), "on")
@@ -259,8 +261,8 @@ class NativeCli(unittest.TestCase):
         luna = json.loads(a[1]); nat = json.loads(b[1])
         self.assertEqual({k: nat[k] for k in luna}, luna)
         self.assertEqual(run(["luna", "status"])[1], run(["native", "--model", "luna", "status"])[1])
-        self.assertEqual(run(["luna", "off"])[1], "luna type: off\n")
-        self.assertEqual(run(["native", "on", "luna"])[1], "luna type: on\n")
+        self.assertEqual(run(["luna", "off"])[1], f"luna type: off ({native.NEW_SESSIONS_NOTE})\n")
+        self.assertEqual(run(["native", "on", "luna"])[1], f"luna type: on ({native.NEW_SESSIONS_NOTE})\n")
 
 
 if __name__ == "__main__":
