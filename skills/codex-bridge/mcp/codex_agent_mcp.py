@@ -252,8 +252,44 @@ def _timeout_msg(limit, effort, thread_id=""):
 
 
 def _last_line(text):
+    """#263: the last line that is not a conversation id and not MCP server startup noise (rmcp lines)."""
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip() and not ln.startswith("CONVERSATION_ID=")]
-    return lines[-1] if lines else ""
+    quiet = [ln for ln in lines if not MCP_NOISE_RE.search(ln)]
+    return (quiet or lines)[-1] if lines else ""
+
+
+# #263: a Codex/ChatGPT usage limit. Codex may print it only in the session's error event, and MCP startup noise can
+# print after it, so it is looked for on every stderr line and then in the session log.
+QUOTA_RE = re.compile(r"hit your (?:session |usage )?limit|usage limit|quota exceeded|rate limit exceeded|too many requests",
+                      re.IGNORECASE)
+QUOTA_HINT = ("WB_QUOTA_PAUSED: Codex usage limit reached. Treat this as a quota pause: do not retry now, report it to the "
+              "operator, and count it as one failed attempt")
+
+
+def _quota_line(text):
+    for ln in (text or "").splitlines():
+        if QUOTA_RE.search(ln) and not MCP_NOISE_RE.search(ln):
+            return ln.strip()
+    return ""
+
+
+def _session_error(codex_home, thread_id, max_bytes=262144):
+    """The error message of a Codex session log (~/.codex/sessions/**/*<thread id>*.jsonl), or "". Best effort."""
+    if not thread_id or not re.fullmatch(r"[A-Za-z0-9-]{8,80}", thread_id):
+        return ""
+    import glob
+    for path in sorted(glob.glob(os.path.join(codex_home, "sessions", "**", "*%s*.jsonl" % thread_id), recursive=True))[-1:]:
+        try:
+            with open(path, "rb") as fh:
+                fh.seek(max(0, os.path.getsize(path) - max_bytes))
+                tail = fh.read().decode("utf-8", "replace")
+        except OSError:
+            return ""
+        for ln in reversed(tail.splitlines()):
+            m = re.search(r'"error"\s*:\s*\{[^{}]*"message"\s*:\s*"((?:[^"\\]|\\.)*)"', ln)
+            if m:
+                return m.group(1)
+    return ""
 
 
 def _result(req_id, text, is_error=False):
@@ -378,6 +414,9 @@ def handle_tools_call(req_id, params):
             msg = "Error: codex exited %d" % proc.returncode
         else:
             msg = "Error: empty result from codex (exit 0)"
+        quota = _quota_line(stderr) or _quota_line(_session_error(codex_home, _thread_id(stderr)))
+        if quota:
+            return _result(req_id, "%s (%s). %s" % (QUOTA_HINT, quota, msg), True)
         if last:
             msg += ": " + last
         if _codex_model_rejected(proc.returncode, stderr):

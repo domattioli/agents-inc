@@ -15,6 +15,7 @@ This patch release fixes native delegates that stopped on the first classifier n
 - Native delegates continue after transient classifier no-verdict errors and stop after three consecutive affected tool-result turns (#262).
 - The SessionStart hook follows `agents-inc native status`. Codex rungs offered as agent types go through the Agent tool. DelegateAgent covers the rest and read-only second opinions (#259).
 - `native on` and `native off` say the change applies to new sessions. Install sets each Codex guest type's switch while you configure providers, so `sol`, `terra` and `astra` no longer start off. `--guest-type NICK=on|off` answers without a prompt; a non-interactive install switches each type on. Install never overwrites a stored switch (#260).
+- DelegateAgent reports a Codex usage limit first, as `WB_QUOTA_PAUSED`, even when MCP server startup noise prints after it. It also reads the limit from the Codex session log. The error line skips `rmcp` noise (#263).
 
 ## [0.9.0] — 2026-12-03
 
