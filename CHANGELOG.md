@@ -6,6 +6,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-09
+
+This patch release fixes native delegates that stopped on the first classifier no-verdict error.
+
 ### Fixed
 
 - Native delegates continue after transient classifier no-verdict errors and stop after three consecutive affected tool-result turns (#262).
