@@ -852,6 +852,10 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     const never = () => new Promise<never>(() => {})
 
     // One run: stderr progress lines become thinking chunks as they arrive; stdout is the reply.
+    // #264: the host's effort for this step (turn.step `effort`, a level), else the agent's own (definition or call) from
+    // the agent list. A number or nothing leaves it to the adapter's rung default.
+    const effort = typeof e.effort === 'string' ? e.effort
+      : await $.agent.list().then(l => { const v = l.find(a => a.id === id)?.effort; return typeof v === 'string' ? v : undefined }, () => undefined)
     const ask = async function* (prompt: string, thread: string, allowed: ReadonlySet<string>): AsyncGenerator<Thinking, Outcome> {
       const timer = new AbortController()
       const started = await $.clock.now()
@@ -861,7 +865,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
         $.clock.sleep((flag ? limitS + STEP_GRACE_S + (adapter.kind === 'stateless' ? RETRY_WAIT_S : 0) : limitS) * 1000, { signal: timer.signal }).then(() => STOP, never),
       ])
       const stream = $.process.spawn({
-        argv: adapter.argv({ nickname: S.agent, provider: adapter.provider, slug: S.slug }, { thread, cwd: S.cwd, timeoutS: flag ? limitS : null, session: S.sessionId, agent: id }),
+        argv: adapter.argv({ nickname: S.agent, provider: adapter.provider, slug: S.slug }, { thread, cwd: S.cwd, timeoutS: flag ? limitS : null, session: S.sessionId, agent: id, ...(effort ? { effort } : {}) }),
         cwd: S.cwd || undefined,
         input: prompt,
       })

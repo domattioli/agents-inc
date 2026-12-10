@@ -79,13 +79,13 @@ function harness(adapter: Adapter, o: { replies?: Run[]; task?: string; agents?:
   if (o.also) registerLoops(on as never, [adapter, ...o.also])
   else registerLoop(on as never, adapter)
   let placeholder = 0
-  const step = async (agentId: string, signal = new AbortController().signal) => {
+  const step = async (agentId: string, signal = new AbortController().signal, effort?: string | number) => {
     const next = Object.assign(function* () {
       placeholder++
       yield { kind: 'text', index: 0, text: 'placeholder' }
       return { answer: 'placeholder', toolUses: [], stopReason: 'end_turn', usage: null }
     }, { signal })
-    const gen = hooks['turn.step']($, { agentId, turnId: 't1', index: 0 }, next) as AsyncGenerator<Chunk, Record<string, unknown>>
+    const gen = hooks['turn.step']($, { agentId, turnId: 't1', index: 0, ...(effort !== undefined ? { effort } : {}) }, next) as AsyncGenerator<Chunk, Record<string, unknown>>
     const chunks: Chunk[] = []
     for (;;) {
       const n = await gen.next()
@@ -168,6 +168,25 @@ test('the prompt carries the adapter fragments and the run uses the adapter argv
   expect(h.runs[0].input).toContain('TOOL-HOME. Example')
   expect(h.runs[0].input).toContain('You are fake (fake-1).\nOWN-TOOLS. Your reply')
   expect(result.toolUses).toEqual([{ name: 'Bash', input: { command: 'wc -l a.txt' } }])
+})
+
+test('#264: the host effort reaches the adapter: turn.step first, else the agent list, else none', async () => {
+  const a = fakeAdapter({ argv: (_m, o) => ['fake-run', '--effort', o.effort ?? 'none'] })
+  const viaStep = harness(a, { replies: [{ out: BASH }], agents: [{ id: 'e1', type: 'agents-inc:fake', effort: 'low' }] })
+  await registerAgent(viaStep.$ as never, a, { cwd: '/w' })
+  await viaStep.spawn('e1')
+  await viaStep.step('e1', undefined, 'high')
+  expect(viaStep.runs[0].argv).toEqual(['fake-run', '--effort', 'high'])
+  const viaList = harness(a, { replies: [{ out: BASH }], agents: [{ id: 'e2', type: 'agents-inc:fake', effort: 'xhigh' }] })
+  await registerAgent(viaList.$ as never, a, { cwd: '/w' })
+  await viaList.spawn('e2')
+  await viaList.step('e2', undefined, 7)
+  expect(viaList.runs[0].argv).toEqual(['fake-run', '--effort', 'xhigh'])
+  const none = harness(a, { replies: [{ out: BASH }] })
+  await registerAgent(none.$ as never, a, { cwd: '/w' })
+  await none.spawn('e3')
+  await none.step('e3')
+  expect(none.runs[0].argv).toEqual(['fake-run', '--effort', 'none'])
 })
 
 test('an unparsable reply gets one correction, and a second one ends the step', async () => {

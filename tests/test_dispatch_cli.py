@@ -532,6 +532,32 @@ class DispatchCliTest(CliBase):
             self.assertIn(f"effort {effort} not allowed for haiku", err)
             self.assertFalse(self.runs.exists())
 
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
+    def test_264_slot_effort_drives_launch_and_leaves_the_model_prompt(self):
+        calls = {}
+
+        def fake(kind, model_, effort, cwd, prompt, run_dir, permission_mode="acceptEdits", **_):
+            calls.update(effort=effort, prompt=prompt)
+            return {"rc": 0, "stdout": GOOD_REPORT, "stderr": "", "argv": ["run_codex", model_], "session_id": None}
+        with mock.patch.object(dispatch, "launch", side_effect=fake):
+            rc, out, _ = self._main("--slots", str(self._slots(EFFORT="high")), "--model", "sol", "--cwd", str(self.repo),
+                                    "--run-dir", str(self.runs))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(calls["effort"], "high")
+        self.assertNotIn("\nEFFORT:", calls["prompt"])
+        self.assertIn("EFFORT: high", (self._run_dir() / "prompt.md").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))["effort"], "high")
+
+    def test_264_flag_and_slot_conflict_is_refused(self):
+        rc, _, err = self._main("--slots", str(self._slots(EFFORT="high")), "--model", "sol", "--effort", "low",
+                                "--cwd", str(self.repo), "--run-dir", str(self.runs))
+        self.assertEqual(rc, 2)
+        self.assertIn("effort-conflict", err)
+        self.assertFalse(self.runs.exists())
+        rc, _, err = self._main("--slots", str(self._slots(EFFORT="high")), "--model", "haiku", "--effort", "high",
+                                "--cwd", str(self.repo), "--run-dir", str(self.runs), "--dry-run")
+        self.assertNotIn("effort-conflict", err)
+
     def test_resume_codex_without_thread_exits_2(self):
         self._launch("terra")
         run = self._run_dir()

@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 import { classifyHttp, geminiFlash } from './http'
 import { ADAPTERS, readNativeStatus, registerNativeAgents } from './registry'
-import { CODEX_ADAPTERS, codexAdapter } from './codex'
+import { CODEX_ADAPTERS, codexAdapter, codexEffort } from './codex'
 
 test('the gemini adapter is stateless, key-store, and steps through agents-inc native step', () => {
   expect(geminiFlash.kind).toBe('stateless')
@@ -26,6 +26,16 @@ test('mistral and openrouter adapters step through agents-inc native step under 
     .toEqual(['agents-inc', 'native', 'step', '--model', 'gemini-flash', '--cwd', '/w', '--session', 's1', '--agent', 'a1'])
 })
 
+test('#264: Codex guest effort follows the host level, maps max to xhigh, else the rung default', () => {
+  expect(codexEffort('sol', 'high')).toBe('high')
+  expect(codexEffort('luna', 'max')).toBe('xhigh')
+  expect(codexEffort('luna')).toBe('low')
+  expect(codexEffort('astra')).toBe('medium')
+  expect(codexEffort('terra', 'banana')).toBe('medium')
+  expect(codexAdapter.argv({} as never, { thread: '/t', cwd: '/w', timeoutS: null, effort: 'high' })).toContain('high')
+  expect(codexAdapter.argv({} as never, { thread: '/t', cwd: '/w', timeoutS: null })[5]).toBe('low')
+})
+
 test('sol, terra and astra are thread types through agents-inc run under their own name; luna is unchanged', () => {
   expect(CODEX_ADAPTERS[0]).toBe(codexAdapter)
   for (const nick of ['sol', 'terra', 'astra']) {
@@ -34,7 +44,7 @@ test('sol, terra and astra are thread types through agents-inc run under their o
     expect(a?.kind).toBe('thread')
     expect(a?.auth).toBe('cli-login')
     expect(a?.cli).toEqual(['agents-inc', 'native', '--model', nick])
-    expect(a?.argv({} as never, { thread: '/t', cwd: '/w', timeoutS: 30 })).toEqual(['agents-inc', 'run', '--model', nick, '--effort', 'low',
+    expect(a?.argv({} as never, { thread: '/t', cwd: '/w', timeoutS: 30 })).toEqual(['agents-inc', 'run', '--model', nick, '--effort', nick === 'luna' ? 'low' : 'medium',
       '--no-tools', '--host-tools', '--timeout', '30', '--cwd', '/w', '--thread', '/t'])
     expect(a?.identity('slug-x')).toContain(`You are ${nick}`)
     expect(a?.classify(124, '', 'why', 9)?.fail).toContain(`${nick} failed: timeout`)

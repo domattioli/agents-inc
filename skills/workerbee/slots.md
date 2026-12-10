@@ -57,7 +57,7 @@ NOTES (path under the dispatch scratchpad, or none; rewrite whole per milestone,
 SUB-DELEGATE MODEL ALLOWLIST: none -- do all work yourself
 FAN_OUT: width 0, total 0, depth 0
 CLASSIFICATION: internal (repo source, non-secret)
-EFFORT: effort control unavailable on this transport; intended level = low
+EFFORT: as set by the transport; medium when unset
 SECOND-OPINION JUSTIFICATION: not applicable -- grunt rung, no escalation trigger fired
 PLAN CONTRACT: not applicable -- deliverable is not a plan.
 ```
@@ -82,7 +82,7 @@ Defaults: when ALLOWLIST, CLASSIFICATION, EFFORT, SECOND_OPINION or PLAN_CONTRAC
 | ALLOWLIST | 7 | array of string, or text | models the delegate may spawn, or `none — do all work yourself`. With a FAN_OUT total and depth above 0, a Codex delegate (astra, sol, terra) or a Claude delegate (fable, opus, sonnet) runs as a broker Lead with the rung-allowed models from this list (D57, D60). A Worker's FAN_OUT must be zero |
 | FAN_OUT | D48 | `{width,total,depth}` ints, or text | `width <n>, total <n>, depth <n>`; optional: the renderer fills the rung default from a `RUNG` or `MODEL` slot, else Orchestrator (`width 3, total 6, depth 2`); Workhorse `2, 4, 1`; Grunt `0, 0, 0`; a free-model slug (gemini-*, ministral-*, codestral-*, OpenRouter `vendor/name:free`) is always `0, 0, 0` |
 | CLASSIFICATION | 8 | text, first word public, internal or confidential | public, internal, or confidential, with the reason |
-| EFFORT | 9 | text naming low, medium, high, xhigh or max (ultra: Codex only) | intended effort level, and whether the transport can set it |
+| EFFORT | 9 | text naming low, medium, high, xhigh or max (ultra: Codex only) | level dispatch applies as the real `--effort` (#264); a different `--effort` is refused `effort-conflict`; the line stays in prompt.md and the lint, not in the prompt the model sees; the default text leaves it to the transport |
 | SECOND_OPINION | 10 | text | why this rung, or `not applicable` with the reason |
 | PLAN_CONTRACT | 11 | text | plan deliverable rules, or `not applicable — deliverable is not a plan.` |
 | PERMISSION_MODE | optional | text | `default`, `acceptEdits` (default), `plan`, `bypassPermissions` or `auto`; passed to `claude -p --permission-mode`, and Codex write access follows it. Headless `claude -p` with `auto` behaved like `acceptEdits` for grants in the 2026-10-15 probe: unlisted Bash is still denied. Broker-owned: a broker request may not set it |

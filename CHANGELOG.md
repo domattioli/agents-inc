@@ -24,6 +24,7 @@ This patch release fixes native delegates that stopped on the first classifier n
 ### Changed
 
 - A lower rung may call a higher rung, as far as the host allows, for example an advisor call or a speckit clarify or analyze call (D102, amends D46.3 and D92). A governed Lead's broker roster now holds every model named in its allowlist except itself. The dispatch lint accepts a reporting-chain clause marked `(upward call)`. The depth cap is unchanged. Grunts still never lead under `agents-inc dispatch` (#258).
+- Slot `EFFORT` now sets the real `--effort` of a dispatch. A `--effort` flag that differs from the slot is refused as `effort-conflict`. The model no longer sees the `EFFORT` line; `prompt.md` and the lint keep it. Guest agent types no longer run at a fixed `low`: they take the host's effort for the step, else the agent's own, else a rung default (luna `low`; terra, sol and astra `medium`). A higher level and a higher rung spend more of the Codex subscription per step (#264).
 
 ## [0.9.0] — 2026-12-03
 

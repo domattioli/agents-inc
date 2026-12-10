@@ -2049,6 +2049,25 @@ def _record_lead(spec: dict, lead_dir: Path) -> None:
     spec["children"] = children
 
 
+DEFAULT_EFFORT_SLOT = "as set by the transport; medium when unset"  # render_dispatch SLOT_DEFAULTS["EFFORT"]
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max", "ultra")
+_EFFORT_LINE_RE = re.compile(r"^EFFORT:[^\n]*\n?", re.M)
+
+
+def slot_effort(slots: dict) -> str | None:
+    """#264: the level the EFFORT slot names (its first level word), else None. The slot drives the real --effort."""
+    text = slots.get("EFFORT") if isinstance(slots, dict) else None
+    if not isinstance(text, str) or text.strip() == DEFAULT_EFFORT_SLOT: return None  # the transport decides
+    m = re.search(r"\b(%s)\b" % "|".join(EFFORT_LEVELS), text.lower())
+    return m.group(1) if m else None
+
+
+def model_prompt(prompt: str) -> str:
+    """#264: the prompt the model sees. The EFFORT line is a setting, not an instruction: dispatch applies it as --effort,
+    so the line is dropped here. prompt.md and the lint keep it (element 9)."""
+    return _EFFORT_LINE_RE.sub("", prompt)
+
+
 def run(args) -> int:
     if getattr(args, "resume", None):
         return resume(args)
@@ -2060,17 +2079,23 @@ def run(args) -> int:
     if kind is None:
         print(f"dispatch: {model} not supported, use agent.sh")
         return EXIT_USAGE
-    # Claude without --effort keeps the claude CLI default (operator settings); record null, not a guess.
-    effort = args.effort or (None if kind in ("claude", "free") else "medium")
-    if kind == "claude" and effort is not None and effort not in _efforts_for(model):
-        print(f"dispatch: effort {effort} not allowed for {model}, use one of: {' '.join(_efforts_for(model))}",
-              file=sys.stderr)
-        return EXIT_USAGE
     slots_path = Path(args.slots).resolve()
     try:
         slots = json.loads(slots_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"dispatch: cannot read slots: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    # #264: slot EFFORT drives the real setting. --effort and a slot level that differ are refused, never guessed.
+    from_slot = slot_effort(slots) if kind != "free" else None  # free models take no effort setting
+    if args.effort and from_slot and args.effort != from_slot:
+        print(f"dispatch: effort-conflict: --effort {args.effort} and slot EFFORT {from_slot} differ; set one, or make them equal",
+              file=sys.stderr)
+        return EXIT_USAGE
+    # Claude with no level keeps the claude CLI default (operator settings); record null, not a guess.
+    effort = args.effort or from_slot or (None if kind in ("claude", "free") else "medium")
+    if kind == "claude" and effort is not None and effort not in _efforts_for(model):
+        print(f"dispatch: effort {effort} not allowed for {model}, use one of: {' '.join(_efforts_for(model))}",
+              file=sys.stderr)
         return EXIT_USAGE
     if not isinstance(slots, dict):
         print(f"dispatch: slots must be a JSON object, got {type(slots).__name__}: {slots_path}", file=sys.stderr)
@@ -2459,7 +2484,7 @@ def _run_dir_phase(args, model, kind, effort, slots, slots_path, cwd, run_id, ru
     _LAUNCHES += 1
     live_events.CHILD_START = lambda pid: _record_child(spec, run_dir, pid)
     try:
-        result = launch(kind, model, effort, cwd, prompt, run_dir, spec["permission_mode"],
+        result = launch(kind, model, effort, cwd, model_prompt(prompt), run_dir, spec["permission_mode"],
                         **({"codex_write": True} if spec["codex_write"] else {}),
                         **({"codex_network": True} if spec["codex_network"] else {}),
                         **({"lead_dir": lead_dir} if lead_dir is not None else {}),
