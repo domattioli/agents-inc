@@ -6,6 +6,26 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-09
+
+This release lets a lower rung call a higher rung, and makes slot `EFFORT` set the real effort. Install now sets the guest agent type switches, and DelegateAgent saves each reply to a file and reports a usage limit first. It also fixes native delegates that stopped on the first classifier no-verdict error.
+
+### Fixed
+
+- Native delegates continue after transient classifier no-verdict errors and stop after three consecutive affected tool-result turns (#262).
+- The SessionStart hook follows `agents-inc native status`. Codex rungs offered as agent types go through the Agent tool. DelegateAgent covers the rest and read-only second opinions (#259).
+- `native on` and `native off` say the change applies to new sessions. Install sets each Codex guest type's switch while you configure providers, so `sol`, `terra` and `astra` no longer start off. `--guest-type NICK=on|off` answers without a prompt; a non-interactive install switches each type on. Install never overwrites a stored switch (#260).
+- DelegateAgent reports a Codex usage limit first, as `WB_QUOTA_PAUSED`, even when MCP server startup noise prints after it. It also reads the limit from the Codex session log. The error line skips `rmcp` noise (#263).
+
+### Added
+
+- DelegateAgent saves each reply to a new mode-0600 file under `~/.local/state/agents-inc/delegate-replies` and returns its path as `reply_file`. `AGENTS_INC_REPLY_DIR` moves the folder (#261).
+
+### Changed
+
+- A lower rung may call a higher rung, as far as the host allows, for example an advisor call or a speckit clarify or analyze call (D102, amends D46.3 and D92). A governed Lead's broker roster holds the higher-rung models named in its allowlist, plus the lower rungs D46.3 allows; never its own rung. Only plain entries count: a sentence with any other wording grants nothing. The dispatch lint accepts a reporting link marked `(upward call)`. The depth cap is unchanged. Grunts still never lead under `agents-inc dispatch` (#258).
+- Slot `EFFORT` now sets the real `--effort` of a dispatch when its value starts with a level (`high`, or `high -- reason`). A `--effort` flag that differs from the slot is refused as `effort-conflict`. Under the broker, the request's effort replaces the Worker slot. The model no longer sees the slot's `EFFORT` line; `prompt.md` and the lint keep it. The slot no longer accepts `xhigh`, which no model takes. Guest agent types no longer run at a fixed `low`: they take the host's effort for the step, else the agent's own, else a rung default (luna `low`; terra, sol and astra `medium`). The host's `xhigh` and `max` run as Codex `max`. A higher level and a higher rung spend more of the Codex subscription per step (#264).
+
 ## [0.9.0] — 2026-12-03
 
 This release adds guest-agent defaults at install, scout requests for DelegateAgent delegates, and wider reads for Codex delegates. It also cleans up the governance rulings and narrows the sandbox exclusion.

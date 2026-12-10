@@ -435,11 +435,33 @@ class DispatchCliTest(CliBase):
         fan = {"width": 1, "total": 2, "depth": 1}
         allow = {"ALLOWLIST": "sol, luna, haiku, sonnet"}
         self.assertEqual(dispatch.lead_roster("astra", allow, fan), ["sol", "luna", "sonnet", "haiku"])
-        self.assertEqual(dispatch.lead_roster("terra", allow, fan), ["luna", "haiku"])  # Workhorse: Grunt only
+        # D102: a named higher rung is allowed (upward call); Grunts still never lead. D46.2: a same-rung peer (sonnet for
+        # terra) is never a nested grant; the operator names peers at kickoff.
+        self.assertEqual(dispatch.lead_roster("terra", allow, fan), ["sol", "luna", "haiku"])
+        self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": "astra, terra, opus"}, fan), ["astra", "opus"])
+        self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "opus, terra"}, fan), ["terra"])
+        self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "astra, fable"}, fan), ["astra", "fable"])
+        self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": "luna"}, fan), ["luna"])
         self.assertEqual(dispatch.lead_roster("luna", allow, fan), [])
+        self.assertEqual(dispatch.lead_roster("haiku", {"ALLOWLIST": "opus"}, fan), [])
         self.assertEqual(dispatch.lead_roster("sol", allow, {"width": 0, "total": 0, "depth": 0}), [])
         self.assertEqual(dispatch.lead_roster("sol", allow, None), [])
         self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "none -- do all work yourself"}, fan), [])
+
+    def test_lead_roster_ignores_negative_allowlist_prose(self):
+        fan = {"width": 1, "total": 2, "depth": 1}
+        never = {"ALLOWLIST": "gpt-5.4-mini, OpenRouter free-tier -- ONLY. NEVER: any Agent-tool Claude model "
+                              "(opus/sonnet/fable/haiku included), any Codex-account model (astra/sol/terra/luna)."}
+        self.assertEqual(dispatch.lead_roster("terra", never, fan), [])
+        self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "luna; not haiku; astra"}, fan), ["astra", "luna"])
+        self.assertEqual(dispatch.lead_roster("astra", {"ALLOWLIST": "luna, except opus"}, fan), [])  # fail-closed sentence
+        for bad in ("luna only. Opus is forbidden.", "luna. Opus excluded.", "luna; opus not allowed", "luna\nOpus excluded"):
+            self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": bad}, fan), ["luna"], bad)
+        for skip in ("luna only. Skip opus and sol.", "luna only. Skip opus, sol"):
+            self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": skip}, fan), ["luna"], skip)
+        self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": "opus is fine too"}, fan), [])  # prose grants nothing
+        self.assertEqual(dispatch.lead_roster("astra", {"ALLOWLIST": "luna (grunt), sol only, haiku and opus -- ONLY"}, fan),
+                         ["sol", "luna", "opus", "haiku"])
 
     def test_codex_dispatch_with_fan_out_runs_as_lead(self):
         seen = {}
@@ -526,6 +548,32 @@ class DispatchCliTest(CliBase):
             self.assertEqual(rc, 2)
             self.assertIn(f"effort {effort} not allowed for haiku", err)
             self.assertFalse(self.runs.exists())
+
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX paths and sandbox support")
+    def test_264_slot_effort_drives_launch_and_leaves_the_model_prompt(self):
+        calls = {}
+
+        def fake(kind, model_, effort, cwd, prompt, run_dir, permission_mode="acceptEdits", **_):
+            calls.update(effort=effort, prompt=prompt)
+            return {"rc": 0, "stdout": GOOD_REPORT, "stderr": "", "argv": ["run_codex", model_], "session_id": None}
+        with mock.patch.object(dispatch, "launch", side_effect=fake):
+            rc, out, _ = self._main("--slots", str(self._slots(EFFORT="high")), "--model", "sol", "--cwd", str(self.repo),
+                                    "--run-dir", str(self.runs))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(calls["effort"], "high")
+        self.assertNotIn("\nEFFORT:", calls["prompt"])
+        self.assertIn("EFFORT: high", (self._run_dir() / "prompt.md").read_text(encoding="utf-8"))
+        self.assertEqual(json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))["effort"], "high")
+
+    def test_264_flag_and_slot_conflict_is_refused(self):
+        rc, _, err = self._main("--slots", str(self._slots(EFFORT="high")), "--model", "sol", "--effort", "low",
+                                "--cwd", str(self.repo), "--run-dir", str(self.runs))
+        self.assertEqual(rc, 2)
+        self.assertIn("effort-conflict", err)
+        self.assertFalse(self.runs.exists())
+        rc, _, err = self._main("--slots", str(self._slots(EFFORT="high")), "--model", "haiku", "--effort", "high",
+                                "--cwd", str(self.repo), "--run-dir", str(self.runs), "--dry-run")
+        self.assertNotIn("effort-conflict", err)
 
     def test_resume_codex_without_thread_exits_2(self):
         self._launch("terra")

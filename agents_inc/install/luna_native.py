@@ -174,7 +174,7 @@ def run_record(paths: InstallPaths, verb: str, session: str, agent: str, cwd: st
 def run(paths: InstallPaths, verb: str, as_json: bool = False) -> int:
     if verb in SWITCH_MODES:
         write_switch(paths, verb)
-        print(f"luna type: {verb}")
+        print(f"luna type: {verb} (applies to new sessions; a running session keeps the agent types it started with)")  # #260
         return 0
     report = status(paths)
     if as_json: print(json.dumps(report))

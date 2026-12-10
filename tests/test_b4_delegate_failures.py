@@ -6,6 +6,8 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+import os as _os, tempfile as _tempfile
+_os.environ["AGENTS_INC_REPLY_DIR"] = _tempfile.mkdtemp(prefix="agents-inc-replies-")  # #261: never the real home
 
 from agents_inc.install import doctor
 from tests import test_install_runtime
@@ -25,7 +27,7 @@ class DelegateFailuresTest(unittest.TestCase):
     def test_native_source_guards_and_prompt(self):
         text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
         for expected in ('export function noVerdict(', 'auto mode classifier gave no verdict',
-                         'the host auto-mode classifier gave no verdict', 'this run stops at the first no-verdict',
+                         'the host auto-mode classifier gave no verdict', 'this run stops after three no-verdict turns',
                          'STEP_TIMEOUT_S = 300', 'Start steps for a guest agent: apply caveman ultra wording',
                          'skip any session-resume or session-start script',
                          'A target file that does not exist yet is not a blocker', 'handback({ say: text, tools: [] }, hand)'):

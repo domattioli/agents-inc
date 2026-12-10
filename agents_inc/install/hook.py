@@ -73,9 +73,7 @@ def session_start(paths: InstallPaths, host: str) -> str:
         text += (" The Codex CLI is missing (WB_CLI_NOT_FOUND). This affects the CLI route; check native availability in the host."
                  if warning == "WB_CLI_NOT_FOUND" else f" WARNING: {warning}.")
     if host == "claude" and "WB_CLI_NOT_FOUND" not in report.warnings:
-        text += (" Codex rungs astra, sol, terra and luna run through the DelegateAgent MCP tool (deferred: load it with"
-                 " ToolSearch \"DelegateAgent\"), not as agent types; it is read-only (no file writes, no network, no"
-                 " `agents-inc dispatch`), so use `agents-inc dispatch` for Codex write work.")
+        text += codex_route_text(paths)
     if "INSTALL_STALE" in report.warnings:
         text += (" INSTALL_STALE means the installed bundle differs from the source checkout (after a clean git install:"
                  " HEAD moved to a commit with different bundle files; uncommitted edits do not count), so launcher and docs may"
@@ -89,6 +87,35 @@ def session_start(paths: InstallPaths, host: str) -> str:
     if update: text += " " + update + " Tell the operator once; do not update without their go-ahead."
     if host == "claude":
         return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
+    return text
+
+def offered_codex_rungs(paths: InstallPaths) -> tuple[list[str], list[str]]:
+    """#259: (offered, not offered) Codex rungs, as `agents-inc native status` reports them. Files only; a status error
+    counts the rung as not offered, so the text never claims an agent type the mod did not register."""
+    from . import native  # native imports this module
+    offered, other = [], []
+    for nick in native_names.CODEX_NICKS:
+        try: ok = bool(native.status_one(paths, nick).get("offered"))
+        except Exception: ok = False
+        (offered if ok else other).append(nick)
+    return offered, other
+
+def codex_route_text(paths: InstallPaths) -> str:
+    """#259: the Codex route line follows native status. Offered rungs are agent types; DelegateAgent covers the rest
+    and read-only second opinions."""
+    offered, other = offered_codex_rungs(paths)
+    deferred = ' (deferred: load it with ToolSearch "DelegateAgent")'
+    readonly = ("it is read-only (no file writes, no network, no `agents-inc dispatch`), so use `agents-inc dispatch` for"
+                " Codex write work there.")
+    text = ""
+    if offered:
+        text += (f" Codex rungs {', '.join(offered)} are offered as agent types (`agents-inc native status`): use the Agent tool"
+                 f" with subagent_type {', '.join('agents-inc:' + n for n in offered)}.")
+    if other:
+        text += (f" Codex rungs {', '.join(other)} are not offered as agent types in this session; reach them through the"
+                 f" DelegateAgent MCP tool{deferred}; {readonly}")
+    else:
+        text += f" Use the DelegateAgent MCP tool{deferred} only for a read-only second opinion."
     return text
 
 def _session(payload: dict) -> str:

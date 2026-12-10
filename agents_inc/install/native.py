@@ -36,10 +36,12 @@ def _free_nicknames() -> dict[str, dict]:
 
 
 # T042: the Codex nicknames, reached through the operator's Codex CLI login (D69: no authorization record). The slug
-# comes from the roster at run time (load_model_map). sol, terra and astra start switched off: they spend more of the
-# operator's paid Codex subscription than luna; `agents-inc native on <nick>` turns one on.
+# comes from the roster at run time (load_model_map). #260 (operator ruling 2026-12-09): install sets each Codex type's
+# switch while the user configures providers (`install_switches`), so no hard-coded off list remains. A type with no
+# stored switch reads as on; an install never overwrites a stored switch.
 CODEX_NICKS = native_names.CODEX_NICKS
-DEFAULT_OFF = frozenset({"sol", "terra", "astra"})
+INSTALL_SWITCH_DEFAULT = "on"  # a non-interactive install with no --guest-type choice
+NEW_SESSIONS_NOTE = "applies to new sessions; a running session keeps the agent types it started with"
 # Nickname -> provider and slug.
 NATIVE_MODELS: dict[str, dict] = {**{n: {"provider": "codex", "slug": None} for n in CODEX_NICKS}, **_free_nicknames()}
 ALLOW_FILE = "native-allow.json"
@@ -73,7 +75,7 @@ def _switch_key(nick: str) -> str: return f"native_type_{nick}"
 
 def read_switch(paths: InstallPaths, nick: str) -> str:
     if nick == "luna": return luna_native.read_switch(paths)
-    default = "off" if nick in DEFAULT_OFF else "on"
+    default = "on"
     try:
         data = json.loads(paths.settings.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -86,6 +88,27 @@ def write_switch(paths: InstallPaths, nick: str, mode: str) -> None:
     if mode not in SWITCH_MODES: raise ValueError(f"switch must be one of {', '.join(SWITCH_MODES)}: {mode!r}")
     if nick == "luna": luna_native.write_switch(paths, mode)
     else: write_setting(paths, _switch_key(nick), mode)
+
+
+def switch_stored(paths: InstallPaths, nick: str) -> bool:
+    """True when settings.json holds a valid on/off switch for the type (the user or an earlier install chose it)."""
+    key = luna_native.SWITCH_KEY if nick == "luna" else _switch_key(nick)
+    try: data = json.loads(paths.settings.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    return isinstance(data, dict) and data.get(key) in SWITCH_MODES
+
+
+def install_switches(paths: InstallPaths, choices: dict[str, str], ask=None) -> dict[str, str]:
+    """#260: set each Codex guest type's switch at install. A stored switch is never overwritten. `choices` (from
+    --guest-type) wins; otherwise `ask(nick)` answers on a TTY; otherwise INSTALL_SWITCH_DEFAULT. Returns what it wrote."""
+    written = {}
+    for nick in CODEX_NICKS:
+        if switch_stored(paths, nick): continue
+        mode = choices.get(nick) or (ask(nick) if ask else None)
+        mode = mode if mode in SWITCH_MODES else INSTALL_SWITCH_DEFAULT
+        write_switch(paths, nick, mode)
+        written[nick] = mode
+    return written
 
 
 def _read_json(path: Path) -> dict:
@@ -472,7 +495,7 @@ def run_cli(paths: InstallPaths, args) -> int:
             if not target: raise ValueError(f"native {verb} needs a nickname or all")
             for nick in (NATIVE_MODELS if target == "all" else [model(target)["nickname"]]):
                 write_switch(paths, nick, verb)
-                print(f"{nick} type: {verb}")
+                print(f"{nick} type: {verb} ({NEW_SESSIONS_NOTE})")
             return 0
         if verb == "default":
             provider = args.target or args.provider

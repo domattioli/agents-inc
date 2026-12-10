@@ -858,24 +858,59 @@ LEAD_NOTE_CLAUDE = ("\nWORKERS (D60): you may run Workers ({roster}) with the `a
                     "slot a Worker request needs. A Worker runs one at a time and never leads: send its FAN_OUT as "
                     "'width 0, total 0, depth 0'. The Agent tool is not a route (D59); `agents-inc` is not a Bash command "
                     "for you.\n")
-LEAD_RUNGS = ("astra", "sol", "terra", "fable", "opus", "sonnet")  # models that may lead; luna and haiku are Grunts and never delegate
+LEAD_RUNGS = ("astra", "sol", "terra", "fable", "opus", "sonnet")  # models that may lead; luna and haiku never lead (D102 item 3)
 LEAD_TOOLS = tuple(f"mcp__agents_inc__{t}" for t in ("dispatch", "status", "wait", "resume", "answer"))
 
 
 def lead_roster(model: str, slots: dict, fan_out: dict | None, scripts: Path = SCRIPTS) -> list[str]:
     """#68 (D57, D60): a Codex or Claude delegate gets the broker on the same terms as a Claude delegate gets subagents: a FAN_OUT
-    total above 0 (and, for Claude, depth above 0) and models named in SUB-DELEGATE MODEL ALLOWLIST. Keep only models the
-    D46.3 rung rule allows: any lower rung, and a Workhorse only the Grunt rung. Empty list: no broker."""
+    total above 0 (and, for Claude, depth above 0) and models named in SUB-DELEGATE MODEL ALLOWLIST. D102 (amends D46.3):
+    affirmative allowlist entries only; higher rungs (upward call) plus D46.3 lower rungs (Workhorse: Grunt only); never the
+    Lead's own rung (a peer needs the operator's kickoff choice, D46.2). Empty list: no broker."""
     if model not in LEAD_RUNGS or not fan_out or fan_out.get("total", 0) <= 0:
         return []
     if _kind(model) == "claude" and fan_out.get("depth", 0) <= 0:
         return []
     rungs = _load("dispatch_rungs", scripts)
-    text = _slot_str("ALLOWLIST", slots.get("ALLOWLIST", "")).lower()
+    text = _affirmative_allowlist(_slot_str("ALLOWLIST", slots.get("ALLOWLIST", "")))
+    named = [m for m in (*CODEX_SLUGS, *CLAUDE_MODELS) if m in text]
     mine = rungs.LADDER.index(rungs.MODEL_RUNG[model])
-    named = [m for m in (*CODEX_SLUGS, *CLAUDE_MODELS) if re.search(rf"\b{m}\b", text)]
-    return [m for m in named if rungs.LADDER.index(rungs.MODEL_RUNG[m]) < mine
-            and (rungs.MODEL_RUNG[model] != "workhorse" or rungs.MODEL_RUNG[m] == "grunt")]
+
+    def allowed(m: str) -> bool:
+        theirs = rungs.LADDER.index(rungs.MODEL_RUNG[m])
+        if theirs > mine:  # D102 upward call
+            return True
+        # D46.3 downward; a same-rung peer is a kickoff choice for the operator (D46.2), never a nested grant
+        return theirs < mine and (rungs.MODEL_RUNG[model] != "workhorse" or rungs.MODEL_RUNG[m] == "grunt")
+    return [m for m in named if m in rungs.MODEL_RUNG and allowed(m)]
+
+
+_ALLOWLIST_NEG_RE = re.compile(r"\b(?:never|not|no|none|nor|except|excluding|exclude[sd]?|forbid(?:den)?|without|avoid|"
+                               r"den(?:y|ied)|disallow(?:ed)?|ban(?:ned)?|block(?:ed)?|prohibit(?:ed)?|don't|can't|cannot|mustn't)\b")
+_ALLOWLIST_FILLER = {"only", "grunt", "workhorse", "orchestrator", "executive", "rung"}
+
+
+def _affirmative_allowlist(text: str) -> set[str]:
+    """Fail-closed ALLOWLIST grammar: split into sentences (';', newline, sentence end); a sentence with any negation or
+    forbid word grants nothing; split the rest into items (',', '/', 'and'); after dropping `only`, a rung label,
+    parentheses, dashes and colons, every non-empty item must be exactly one model nickname, else the whole sentence grants
+    nothing (so "skip opus and sol" never grants sol)."""
+    granted = set()
+    for sentence in re.split(r"[;\n]|\.(?:\s|$)", text.lower()):
+        if _ALLOWLIST_NEG_RE.search(sentence):
+            continue
+        names = []
+        for item in re.split(r",|/|\band\b", sentence):
+            words = [w.strip("-") for w in re.split(r"[\s():]+", item)]
+            words = [w for w in words if w and w not in _ALLOWLIST_FILLER]
+            if not words:
+                continue
+            if len(words) != 1 or (words[0] not in CODEX_SLUGS and words[0] not in CLAUDE_MODELS):
+                break
+            names.append(words[0])
+        else:
+            granted.update(names)
+    return granted
 
 
 def lead_grants(lead_dir) -> tuple[list, list]:
@@ -2051,6 +2086,29 @@ def _record_lead(spec: dict, lead_dir: Path) -> None:
     spec["children"] = children
 
 
+DEFAULT_EFFORT_SLOT = "as set by the transport; medium when unset"  # render_dispatch SLOT_DEFAULTS["EFFORT"]
+EFFORT_LEVELS = ("low", "medium", "high", "max", "ultra")
+# The slot line sits between CLASSIFICATION and SECOND-OPINION JUSTIFICATION in slots.md; an EFFORT: line elsewhere (the TASK
+# text) is the author's and stays.
+_EFFORT_LINE_RE = re.compile(r"^(CLASSIFICATION:[^\n]*\n)EFFORT:[^\n]*\n(?=SECOND-OPINION JUSTIFICATION:)", re.M)
+_EFFORT_VALUE_RE = re.compile(r"\s*(%s)\s*(?:(?:--|\u2014|;|:|,|\.)(?:\s.*)?)?" % "|".join(EFFORT_LEVELS), re.S)
+
+
+def slot_effort(slots: dict) -> str | None:
+    """#264: the level the EFFORT slot value starts with, as a whole value ("high", "high.", "high -- why"), else None.
+    "not high; use low" names no level this way and leaves the effort to the transport. The slot drives the real --effort."""
+    text = slots.get("EFFORT") if isinstance(slots, dict) else None
+    if not isinstance(text, str) or text.strip() == DEFAULT_EFFORT_SLOT: return None  # the transport decides
+    m = _EFFORT_VALUE_RE.fullmatch(text.lower())
+    return m.group(1) if m else None
+
+
+def model_prompt(prompt: str) -> str:
+    """#264: the prompt the model sees. The EFFORT line is a setting, not an instruction: dispatch applies it as --effort,
+    so the line is dropped here. prompt.md and the lint keep it (element 9)."""
+    return _EFFORT_LINE_RE.sub(r"\1", prompt, count=1)
+
+
 def run(args) -> int:
     if getattr(args, "resume", None):
         return resume(args)
@@ -2062,17 +2120,23 @@ def run(args) -> int:
     if kind is None:
         print(f"dispatch: {model} not supported, use agent.sh")
         return EXIT_USAGE
-    # Claude without --effort keeps the claude CLI default (operator settings); record null, not a guess.
-    effort = args.effort or (None if kind in ("claude", "free") else "medium")
-    if kind == "claude" and effort is not None and effort not in _efforts_for(model):
-        print(f"dispatch: effort {effort} not allowed for {model}, use one of: {' '.join(_efforts_for(model))}",
-              file=sys.stderr)
-        return EXIT_USAGE
     slots_path = Path(args.slots).resolve()
     try:
         slots = json.loads(slots_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"dispatch: cannot read slots: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    # #264: slot EFFORT drives the real setting. --effort and a slot level that differ are refused, never guessed.
+    from_slot = slot_effort(slots) if kind != "free" else None  # free models take no effort setting
+    if args.effort and from_slot and args.effort != from_slot:
+        print(f"dispatch: effort-conflict: --effort {args.effort} and slot EFFORT {from_slot} differ; set one, or make them equal",
+              file=sys.stderr)
+        return EXIT_USAGE
+    # Claude with no level keeps the claude CLI default (operator settings); record null, not a guess.
+    effort = args.effort or from_slot or (None if kind in ("claude", "free") else "medium")
+    if kind == "claude" and effort is not None and effort not in _efforts_for(model):
+        print(f"dispatch: effort {effort} not allowed for {model}, use one of: {' '.join(_efforts_for(model))}",
+              file=sys.stderr)
         return EXIT_USAGE
     if not isinstance(slots, dict):
         print(f"dispatch: slots must be a JSON object, got {type(slots).__name__}: {slots_path}", file=sys.stderr)
@@ -2461,7 +2525,7 @@ def _run_dir_phase(args, model, kind, effort, slots, slots_path, cwd, run_id, ru
     _LAUNCHES += 1
     live_events.CHILD_START = lambda pid: _record_child(spec, run_dir, pid)
     try:
-        result = launch(kind, model, effort, cwd, prompt, run_dir, spec["permission_mode"],
+        result = launch(kind, model, effort, cwd, model_prompt(prompt), run_dir, spec["permission_mode"],
                         **({"codex_write": True} if spec["codex_write"] else {}),
                         **({"codex_network": True} if spec["codex_network"] else {}),
                         **({"lead_dir": lead_dir} if lead_dir is not None else {}),
@@ -3318,6 +3382,7 @@ def _process_request(run_dir: Path, rid: str, req: dict, spec: dict, home_repo: 
     slots = dict(req["slots"])
     slots.setdefault("FAN_OUT", "width 0, total 0, depth 0")  # D60: render would fill the rung default, which leads
     slots.pop("PRE_EXISTING_CHANGES", None)  # broker-owned: render fills the Worker's own snapshot line, never the Lead's
+    slots["EFFORT"] = req["effort"]  # #264: broker-owned; the request's effort is the setting, so the slot never conflicts
     slots["PERMISSION_MODE"] = "default" if slots.get("TASK_ACCESS") == "read" else spec.get("permission_mode", DEFAULT_PERMISSION_MODE)
     slots_path = wdir / "slots.json"
     _atomic_write_json(slots_path, slots)

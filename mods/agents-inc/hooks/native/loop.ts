@@ -263,12 +263,23 @@ function resultText(content: unknown): string {
 }
 
 export function noVerdict(messages: readonly Msg[]): string | null {
-  const last = [...messages].reverse().find(m => m.role === 'user')
-  const result = (last?.content ?? []).find(b => b.type === 'tool_result' && /auto mode classifier gave no verdict/i.test(resultText(b.content)))
-  if (!result) return null
-  const call = messages.flatMap(m => m.content ?? []).find(b => b.type === 'tool_use' && b.id === result.tool_use_id)
+  let count = 0
+  let latest: Block | undefined
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.role !== 'user') continue
+    const results = (message.content ?? []).filter(b => b.type === 'tool_result')
+    // A user message with no tool result is a new instruction (follow-up, compaction summary): older refusals no longer count.
+    if (results.length === 0) break
+    const result = results.find(b => b.is_error === true && /^\s*The server-side auto mode classifier gave no verdict/i.test(resultText(b.content)))
+    if (!result) return null
+    latest ??= result
+    if (++count === 3) break
+  }
+  if (count < 3 || !latest) return null
+  const call = messages.flatMap(m => m.content ?? []).find(b => b.type === 'tool_use' && b.id === latest.tool_use_id)
   const name = typeof call?.name === 'string' ? ` for ${call.name}` : ''
-  return `the host auto-mode classifier gave no verdict${name} ("${resultText(result.content).slice(0, 200)}"). The host refused the call; this run stops at the first no-verdict. Retry later or use a Claude rung.`
+  return `the host auto-mode classifier gave no verdict${name} ("${resultText(latest.content).slice(0, 200)}"). The host refused calls in three consecutive tool-result turns; this run stops after three no-verdict turns. Retry later or use a Claude rung.`
 }
 
 // Every message in order, every block kept: text as written, calls as name + JSON, results capped.
@@ -841,6 +852,10 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     const never = () => new Promise<never>(() => {})
 
     // One run: stderr progress lines become thinking chunks as they arrive; stdout is the reply.
+    // #264: the host's effort for this step (turn.step `effort`, a level), else the agent's own (definition or call) from
+    // the agent list. A number or nothing leaves it to the adapter's rung default.
+    const effort = typeof e.effort === 'string' ? e.effort
+      : await $.agent.list().then(l => { const v = l.find(a => a.id === id)?.effort; return typeof v === 'string' ? v : undefined }, () => undefined)
     const ask = async function* (prompt: string, thread: string, allowed: ReadonlySet<string>): AsyncGenerator<Thinking, Outcome> {
       const timer = new AbortController()
       const started = await $.clock.now()
@@ -850,7 +865,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
         $.clock.sleep((flag ? limitS + STEP_GRACE_S + (adapter.kind === 'stateless' ? RETRY_WAIT_S : 0) : limitS) * 1000, { signal: timer.signal }).then(() => STOP, never),
       ])
       const stream = $.process.spawn({
-        argv: adapter.argv({ nickname: S.agent, provider: adapter.provider, slug: S.slug }, { thread, cwd: S.cwd, timeoutS: flag ? limitS : null, session: S.sessionId, agent: id }),
+        argv: adapter.argv({ nickname: S.agent, provider: adapter.provider, slug: S.slug }, { thread, cwd: S.cwd, timeoutS: flag ? limitS : null, session: S.sessionId, agent: id, ...(effort ? { effort } : {}) }),
         cwd: S.cwd || undefined,
         input: prompt,
       })

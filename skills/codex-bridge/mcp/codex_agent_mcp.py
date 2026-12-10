@@ -23,7 +23,7 @@ SEAT_TIERS = {"luna": "grunt", "terra": "workhorse", "sol": "orchestrator", "ast
 TIMEOUT_BY_EFFORT = {"high": 900, "xhigh": 1800}
 DEFAULT_TIMEOUT = 300
 EFFORTS = ["low", "medium", "high", "xhigh"]
-SCOUT_NOTE = ("Scouts: you cannot start a subagent. To ask your supervisor for a Grunt read-only scout, put all requests in one block at the very end of your reply, one per line, nothing after them, with a blank line before the block when prose comes first (requests that follow prose directly are ignored; a reply of only scout lines is valid): SCOUT REQUEST: <one-sentence read-only question>. Requests count only when this conversation has a valid resumable conversation id; without one they are dropped. Older MCP clients (before 2025-06-18) get the requests as text only, no structured field. Then stop and wait; the supervisor grants, trims or refuses each request and resumes this conversation with the results. A Workhorse or higher rung may ask; a Grunt (luna) may not.")
+SCOUT_NOTE = ("Scouts: you cannot start a subagent. To ask your supervisor for a read-only scout (a Grunt by default; a higher rung when the question needs judgment), put all requests in one block at the very end of your reply, one per line, nothing after them, with a blank line before the block when prose comes first (requests that follow prose directly are ignored; a reply of only scout lines is valid): SCOUT REQUEST: <one-sentence read-only question>. Requests count only when this conversation has a valid resumable conversation id; without one they are dropped. Older MCP clients (before 2025-06-18) get the requests as text only, no structured field. Then stop and wait; the supervisor grants, trims or refuses each request and resumes this conversation with the results. A Workhorse or higher rung may ask; a Grunt (luna) may not.")
 
 
 def _pinned_seats(path=ROUTING, fallback="gpt-6-luna"):
@@ -170,6 +170,7 @@ def handle_tools_list(req_id):
                                     "low/medium, %ds high, %ds xhigh; overall deadline is the limit plus 30s. "
                                     "Preflight checks Codex login and enabled MCP bearer token environment variables; "
                                     "after a timeout, resume with conversation_id. "
+                                    "Each reply is also saved to a mode-0600 file outside the repository; the result names it as reply_file. "
                                     "Scouts: the delegate may reply with SCOUT REQUEST lines; the supervisor grants, trims or refuses each and resumes with scout_decisions."
                                     % (", ".join(models), DEFAULT_TIMEOUT, TIMEOUT_BY_EFFORT["high"],
                                        TIMEOUT_BY_EFFORT["xhigh"])),
@@ -252,8 +253,72 @@ def _timeout_msg(limit, effort, thread_id=""):
 
 
 def _last_line(text):
+    """#263: the last line that is not a conversation id and not MCP server startup noise (rmcp lines)."""
     lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip() and not ln.startswith("CONVERSATION_ID=")]
-    return lines[-1] if lines else ""
+    quiet = [ln for ln in lines if not MCP_NOISE_RE.search(ln)]
+    return (quiet or lines)[-1] if lines else ""
+
+
+# #263: a Codex/ChatGPT usage limit. Codex may print it only in the session's error event, and MCP startup noise can
+# print after it, so it is looked for on every stderr line and then in the session log.
+QUOTA_RE = re.compile(r"hit your (?:session |usage )?limit|usage limit|quota exceeded|rate limit exceeded|too many requests",
+                      re.IGNORECASE)
+QUOTA_HINT = ("WB_QUOTA_PAUSED: Codex usage limit reached. Treat this as a quota pause: do not retry now, report it to the "
+              "operator, and count it as one failed attempt")
+
+
+def _quota_line(text):
+    for ln in (text or "").splitlines():
+        if QUOTA_RE.search(ln) and not MCP_NOISE_RE.search(ln):
+            return ln.strip()
+    return ""
+
+
+def _session_error(codex_home, thread_id, max_bytes=262144):
+    """The error message of a Codex session log (~/.codex/sessions/**/*<thread id>*.jsonl), or "". Best effort."""
+    if not thread_id or not re.fullmatch(r"[A-Za-z0-9-]{8,80}", thread_id):
+        return ""
+    import glob
+    for path in sorted(glob.glob(os.path.join(codex_home, "sessions", "**", "*%s*.jsonl" % thread_id), recursive=True))[-1:]:
+        try:
+            with open(path, "rb") as fh:
+                fh.seek(max(0, os.path.getsize(path) - max_bytes))
+                tail = fh.read().decode("utf-8", "replace")
+        except OSError:
+            return ""
+        for ln in reversed(tail.splitlines()):
+            m = re.search(r'"error"\s*:\s*\{[^{}]*"message"\s*:\s*"((?:[^"\\]|\\.)*)"', ln)
+            if m:
+                return m.group(1)
+    return ""
+
+
+def reply_dir(env=None):
+    """#261: where replies are saved: $AGENTS_INC_REPLY_DIR, else ~/.local/state/agents-inc/delegate-replies."""
+    env = os.environ if env is None else env
+    override = env.get("AGENTS_INC_REPLY_DIR")
+    if override:
+        return os.path.expanduser(override)
+    return os.path.join(env.get("HOME") or os.path.expanduser("~"), ".local", "state", "agents-inc", "delegate-replies")
+
+
+def save_reply(text, conversation_id="", env=None):
+    """#261: write one reply to a new mode-0600 file (directory 0700) and return its path, or "" on any failure."""
+    import secrets
+    import time
+    folder = reply_dir(env)
+    tag = re.sub(r"[^A-Za-z0-9-]", "", conversation_id or "")[:80] or "noid"
+    name = "%s-%s-%s.md" % (time.strftime("%Y%m%dT%H%M%S"), tag, secrets.token_hex(4))
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        path = os.path.join(folder, name)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(path, 0o600)
+        return path
+    except OSError:
+        return ""
 
 
 def _result(req_id, text, is_error=False):
@@ -378,6 +443,9 @@ def handle_tools_call(req_id, params):
             msg = "Error: codex exited %d" % proc.returncode
         else:
             msg = "Error: empty result from codex (exit 0)"
+        quota = _quota_line(stderr) or _quota_line(_session_error(codex_home, _thread_id(stderr)))
+        if quota:
+            return _result(req_id, "%s (%s). %s" % (QUOTA_HINT, quota, msg), True)
         if last:
             msg += ": " + last
         if _codex_model_rejected(proc.returncode, stderr):
@@ -393,12 +461,14 @@ def handle_tools_call(req_id, params):
             cid = line.split("=", 1)[1].strip()
             content.append({"type": "text", "text": "conversation_id: " + cid})
             resumable = resumable or valid_conversation_id(cid)
+    saved = save_reply(stdout, _thread_id(stderr), env)
+    content.append({"type": "text", "text": ("reply_file: " + saved) if saved else "reply_file: not saved (write failed)"})
     requests = parse_scout_requests(stdout) if eligible else []
     if requests and not resumable:
         content.append({"type": "text", "text": "scout requests dropped: no resumable conversation_id"})
         requests = []
     if requests:
-        content.append({"type": "text", "text": "scout_requests (supervisor decides each; grant, trim or refuse; run each granted one as a Grunt read task under the routing table, then resume with conversation_id and pass scout_decisions): " + json.dumps(requests)})
+        content.append({"type": "text", "text": "scout_requests (supervisor decides each; grant, trim or refuse; run each granted one as a read task, by default a Grunt under the routing table, or a higher rung when the question needs judgment (D102.7), then resume with conversation_id and pass scout_decisions): " + json.dumps(requests)})
     result = {"content": content}
     if requests and NEGOTIATED_VERSION in STRUCTURED_VERSIONS:
         result["structuredContent"] = {"scout_requests": requests}

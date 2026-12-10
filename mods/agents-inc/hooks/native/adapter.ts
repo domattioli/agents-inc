@@ -31,7 +31,8 @@ export interface Adapter {
   timeoutText(limitS: number): string
   // Spawn argv for one run; the prompt goes on stdin. `timeoutS` null: the runtime has no run timeout flag.
   // `session` and `agent` name the agent's run directory (FR-015 events.jsonl); a stateless adapter passes them on.
-  argv(model: NativeModel, o: { thread: string; cwd: string; timeoutS: number | null; session?: string; agent?: string }): string[]
+  // `effort`: the host's level for this agent (#264), absent when the host sent none; a thread adapter then takes its rung default.
+  argv(model: NativeModel, o: { thread: string; cwd: string; timeoutS: number | null; session?: string; agent?: string; effort?: string }): string[]
   // True when a run failed only because the installed runtime rejected the timeout flag: the loop runs again without it.
   rejectsTimeout(code: number | null, stderr: string): boolean
   // Exit-code mapping; null = generic failure (`<nickname> failed: run exited <code>: <stderr>`).

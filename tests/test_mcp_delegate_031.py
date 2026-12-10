@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+import os as _os, tempfile as _tempfile
+_os.environ["AGENTS_INC_REPLY_DIR"] = _tempfile.mkdtemp(prefix="agents-inc-replies-")  # #261: never the real home
 
 ROOT = Path(__file__).resolve().parent.parent
 MCP = ROOT / "skills/codex-bridge/mcp/codex_agent_mcp.py"

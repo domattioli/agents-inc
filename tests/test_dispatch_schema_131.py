@@ -122,12 +122,12 @@ class ValidateTest(unittest.TestCase):
             self.assertTrue(any("CLASSIFICATION" in e and "public, internal, confidential" in e for e in errors), bad)
 
     def test_effort_enum(self):
-        for good in ("low", "medium.", "xhigh", "max", "as set by the transport; medium when unset",
+        for good in ("low", "medium.", "max", "as set by the transport; medium when unset",
                      "effort control unavailable on this transport; intended level = low"):
             self.assertEqual(ds.validate_record(example(EFFORT=good)), [], good)
-        for bad in ("fast", "extra", 2):
+        for bad in ("fast", "extra", 2, "xhigh"):  # #264: no model takes xhigh
             errors = ds.validate_record(example(EFFORT=bad))
-            self.assertTrue(any(e.startswith("EFFORT must name one of low, medium, high, xhigh, max") for e in errors), bad)
+            self.assertTrue(any(e.startswith("EFFORT must name one of low, medium, high, max") for e in errors), bad)
 
     def test_ultra_only_for_codex(self):
         self.assertTrue(any("ultra is for a codex model only" in e

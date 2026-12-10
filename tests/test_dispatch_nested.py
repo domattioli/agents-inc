@@ -95,7 +95,7 @@ class LeadSetupTest(NestedBase):
         allow = {"ALLOWLIST": "opus, sonnet, haiku"}
         self.assertEqual(sorted(dispatch.lead_roster("fable", allow, fan)), ["haiku", "opus", "sonnet"])
         self.assertEqual(sorted(dispatch.lead_roster("opus", allow, fan)), ["haiku", "sonnet"])
-        self.assertEqual(dispatch.lead_roster("sonnet", allow, fan), ["haiku"])  # Workhorse: Grunt only
+        self.assertEqual(dispatch.lead_roster("sonnet", allow, fan), ["opus", "haiku"])  # D102: a named higher rung is allowed
         self.assertEqual(dispatch.lead_roster("haiku", allow, fan), [])
         self.assertEqual(dispatch.lead_roster("opus", allow, dict(fan, depth=0)), [])
         self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "luna, haiku"}, dict(fan, depth=0)),
