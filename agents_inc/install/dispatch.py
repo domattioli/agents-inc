@@ -858,24 +858,22 @@ LEAD_NOTE_CLAUDE = ("\nWORKERS (D60): you may run Workers ({roster}) with the `a
                     "slot a Worker request needs. A Worker runs one at a time and never leads: send its FAN_OUT as "
                     "'width 0, total 0, depth 0'. The Agent tool is not a route (D59); `agents-inc` is not a Bash command "
                     "for you.\n")
-LEAD_RUNGS = ("astra", "sol", "terra", "fable", "opus", "sonnet")  # models that may lead; luna and haiku are Grunts and never delegate
+LEAD_RUNGS = ("astra", "sol", "terra", "fable", "opus", "sonnet")  # models that may lead; luna and haiku never lead (D102 item 3)
 LEAD_TOOLS = tuple(f"mcp__agents_inc__{t}" for t in ("dispatch", "status", "wait", "resume", "answer"))
 
 
 def lead_roster(model: str, slots: dict, fan_out: dict | None, scripts: Path = SCRIPTS) -> list[str]:
     """#68 (D57, D60): a Codex or Claude delegate gets the broker on the same terms as a Claude delegate gets subagents: a FAN_OUT
-    total above 0 (and, for Claude, depth above 0) and models named in SUB-DELEGATE MODEL ALLOWLIST. Keep only models the
-    D46.3 rung rule allows: any lower rung, and a Workhorse only the Grunt rung. Empty list: no broker."""
+    total above 0 (and, for Claude, depth above 0) and models named in SUB-DELEGATE MODEL ALLOWLIST. D102 (amends D46.3):
+    every named model except the Lead itself, higher rungs included; the enumerated allowlist is the lock. Empty list: no broker."""
     if model not in LEAD_RUNGS or not fan_out or fan_out.get("total", 0) <= 0:
         return []
     if _kind(model) == "claude" and fan_out.get("depth", 0) <= 0:
         return []
     rungs = _load("dispatch_rungs", scripts)
     text = _slot_str("ALLOWLIST", slots.get("ALLOWLIST", "")).lower()
-    mine = rungs.LADDER.index(rungs.MODEL_RUNG[model])
     named = [m for m in (*CODEX_SLUGS, *CLAUDE_MODELS) if re.search(rf"\b{m}\b", text)]
-    return [m for m in named if rungs.LADDER.index(rungs.MODEL_RUNG[m]) < mine
-            and (rungs.MODEL_RUNG[model] != "workhorse" or rungs.MODEL_RUNG[m] == "grunt")]
+    return [m for m in named if m != model and m in rungs.MODEL_RUNG]
 
 
 def lead_grants(lead_dir) -> tuple[list, list]:

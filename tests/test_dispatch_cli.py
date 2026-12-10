@@ -435,8 +435,13 @@ class DispatchCliTest(CliBase):
         fan = {"width": 1, "total": 2, "depth": 1}
         allow = {"ALLOWLIST": "sol, luna, haiku, sonnet"}
         self.assertEqual(dispatch.lead_roster("astra", allow, fan), ["sol", "luna", "sonnet", "haiku"])
-        self.assertEqual(dispatch.lead_roster("terra", allow, fan), ["luna", "haiku"])  # Workhorse: Grunt only
+        # D102: a named higher rung is allowed (upward call); the Lead never lists itself; Grunts still never lead.
+        self.assertEqual(dispatch.lead_roster("terra", allow, fan), ["sol", "luna", "sonnet", "haiku"])
+        self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": "astra, terra, opus"}, fan), ["astra", "opus"])
+        self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "astra, fable"}, fan), ["astra", "fable"])
+        self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": "luna"}, fan), ["luna"])
         self.assertEqual(dispatch.lead_roster("luna", allow, fan), [])
+        self.assertEqual(dispatch.lead_roster("haiku", {"ALLOWLIST": "opus"}, fan), [])
         self.assertEqual(dispatch.lead_roster("sol", allow, {"width": 0, "total": 0, "depth": 0}), [])
         self.assertEqual(dispatch.lead_roster("sol", allow, None), [])
         self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "none -- do all work yourself"}, fan), [])

@@ -138,6 +138,8 @@ def reporting_chain_inverted(lower: str, delegate_rank: int | None = None) -> bo
         if not ln.startswith("reporting chain:"):
             continue
         for clause in ln[len("reporting chain:"):].split(";"):
+            if "(upward call" in clause:  # D102: a marked upward call reports to its lower-rung caller
+                continue
             segs = _REPORTS_TO_RE.split(clause)
             if len(segs) < 2:
                 continue

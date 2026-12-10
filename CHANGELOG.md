@@ -21,6 +21,10 @@ This patch release fixes native delegates that stopped on the first classifier n
 
 - DelegateAgent saves each reply to a new mode-0600 file under `~/.local/state/agents-inc/delegate-replies` and returns its path as `reply_file`. `AGENTS_INC_REPLY_DIR` moves the folder (#261).
 
+### Changed
+
+- A lower rung may call a higher rung, as far as the host allows, for example an advisor call or a speckit clarify or analyze call (D102, amends D46.3 and D92). A governed Lead's broker roster now holds every model named in its allowlist except itself. The dispatch lint accepts a reporting-chain clause marked `(upward call)`. The depth cap is unchanged. Grunts still never lead under `agents-inc dispatch` (#258).
+
 ## [0.9.0] — 2026-12-03
 
 This release adds guest-agent defaults at install, scout requests for DelegateAgent delegates, and wider reads for Codex delegates. It also cleans up the governance rulings and narrows the sandbox exclusion.

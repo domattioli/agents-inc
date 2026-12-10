@@ -286,6 +286,13 @@ class TestReportingChain(unittest.TestCase):
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn("reporting-chain-inverted", res.stdout)
 
+    def test_d102_marked_upward_call_passes_unmarked_still_flagged(self):
+        marked = self._p("fable reports to sonnet (upward call); sonnet reports to the operator")
+        self.assertNotIn("reporting-chain-inverted", cdp.check(marked))
+        self.assertNotIn("reporting-chain-inverted", cdp.check(self._p("sol reports to terra (Upward Call, D102)")))
+        mixed = self._p("sol reports to terra (upward call); opus reports to haiku")
+        self.assertIn("reporting-chain-inverted", cdp.check(mixed))
+
     def test_issue45_literal_flagged(self):
         text = "MODEL: opus\n" + self._p("you report to Sonnet supervisor, who reports to operator domattioli.")
         self.assertIn("reporting-chain-inverted", cdp.check(text))

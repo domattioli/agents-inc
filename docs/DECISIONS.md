@@ -499,6 +499,7 @@ Source: a two-round design debate between fable and astra, who reached consensus
 
 Source: operator grill of 2026-10-03 (operator as CEO, the fable session as CoS).
 Amended by D91 (2026-12-01 back-note): Board Memo from operator to native Worker; chain unchanged.
+Amended by D102 (2026-12-09 back-note: D46.3 now lets any rung call a higher rung, as far as the host allows).
 
 1. **Hierarchy recitation dropped.** The mandatory line "Executive is above Supervisor" before dispatch is removed from `QUICKREF.md` and `SKILL.md` Step 1. The ladder gives rank; the operator never types it.
 2. **Order resolution.** When the operator names two or more models, the ladder (`docs/governance/ROUTING-RANKING.md`) decides who manages: the higher rung manages and the lower reports to it. At the same rung, the CoS asks the operator one interactive question to name the Lead, recommended answer first. The CoS states the resolved chain in one line only when the result is surprising, with a discrete justification.
@@ -1117,6 +1118,8 @@ The different-vendor review was done once by sol on 2026-11-23 (needs-fixes, the
 
 ## D92 — Scout requests from a DelegateAgent delegate (2026-12-01, status: accepted by operator ruling 2026-12-01, confirmed 2026-12-02; spec 046 slice 1)
 
+Amended by D102 (2026-12-09 back-note: the D46.3 limits quoted here now allow upward calls; a scout grant may go to a higher rung).
+
 A Codex delegate inside DelegateAgent gets Grunt scout work done on the same terms as a native Anthropic subagent. Native case today: a Claude subagent may start a nested subagent with the Agent tool (DELEGATION-MODEL, Agent-tool subagents nest; chain Opus to Sonnet to Haiku verified). That is a harness capability; whether a given call is permitted follows D89 (host policy, agent gate) and D59 (a governed Lead never uses the Agent tool). Where it is permitted, the host permission flow approves or denies each call, the supervisor sees the nested agent and its transcript under the session `subagents/` directory, and `host_ledger` records the Agent call from its PostToolUse payload when the agents-inc hooks are wired. Rung limits come from D46.3: a Workhorse sub-delegates only to the Grunt rung, from an enumerated allowlist, within the mandate's depth cap; a Grunt never sub-delegates.
 
 A DelegateAgent delegate runs Codex read-only with no shell network (Codex MCP servers in the operator config are a separate path) and cannot start a subagent. So the request goes up instead:
@@ -1207,3 +1210,13 @@ Worktree isolation comes from the host; agents-inc builds no worktree manager. L
 4. Constitution. The constitution is advisory, stored with the specs, and not binding canon. `docs/DECISIONS.md` is the binding source. No repo text requires a file contributors cannot see: "amends P-n" and P-n citations are replaced by the plain rule, and later entries do not cite P-n. D69 stands (sandbox, isolation and gate code stays); "becoming a mod" is a roadmap direction, not a ruling.
 5. Back-notes. An entry that amends, extends, narrows, refines, qualifies or supersedes Dx puts one "Amended by Dnn (what changed)" line on Dx. Old text stays as history. `tests/test_decisions_backnotes.py` fails when a header names Dx and Dx has no back-note.
 6. Terms. The old repository name is gone from live text. "Promotion" reads Capability Escalation. `AGENTS.md` says "delegate" where the rule covers every delegate. `tier` in the Node definition is the schema field name, not a rung noun.
+
+## D102 — A lower rung may call a higher rung (2026-12-09, status: accepted 2026-12-09 by operator ruling, amends D46.3 and D92; issue #258)
+
+1. Rule. Any rung may call a higher rung, as far as the host (Claude Code, Codex) natively allows the call. Downward calls stay the usual flow; an upward call is the exception and is fine. Use cases: an advisor call, and a speckit clarify or analyze call. D46.3 no longer says "Grunt never delegates" or "Workhorse delegates only to the Grunt rung"; it now reads: every rung delegates downward as before, and any rung may also call upward.
+2. Native route. A subagent that the host lets start a nested agent may name a higher-rung model. The host permission flow, the agent gate (D61, D89) and D59 (a governed Lead never uses the Agent tool) still decide each call. Where the host offers no nested agent, there is no upward call.
+3. Governed route. A Lead's broker roster is every model named in SUB-DELEGATE MODEL ALLOWLIST except the Lead itself, higher rungs included. The allowlist stays opt-in and enumerated: an upward model must be named. Unchanged: only Workhorse rung and above lead (`LEAD_RUNGS`), the Grunt FAN_OUT ceiling stays 0, and a Worker never leads, so a Grunt makes upward calls only on the native route.
+4. Depth cap. Unchanged: 3 below the CoS. An upward call counts toward depth and the FAN_OUT total like any other call. The called model reports to its caller and does not call back to its caller's rung in the same chain.
+5. Chain. The called model reports to its caller, so a reporting chain names a higher seat reporting to a lower one. The dispatch lint accepts that clause only when it is marked `(upward call)`, for example `reporting chain: sol reports to terra (upward call)`. An unmarked inversion stays `reporting-chain-inverted`.
+6. Quota cost. A higher rung spends more of the plan per call: sol and astra use more of the Codex subscription than terra or luna, and opus or fable more of the Claude plan than sonnet or haiku. The supervisor states the expected cost in the brief and keeps an upward call to the question that needs it. Incremental spend stays $0. A quota pause on an upward call counts as one failed attempt; there is no paid API fallback.
+7. D92. A scout grant may go to a higher rung when the question needs judgment, under the limits of items 2 to 4. The default scout stays a Grunt read task on the model the routing table gives.

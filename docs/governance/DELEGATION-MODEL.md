@@ -24,11 +24,11 @@ Fixed nouns (D46.4): CEO, CoS. Every other role = reporting chain, not title. Pr
 
 Rungs (Executive, Orchestrator, Workhorse, Grunt) = model classes, never a role. A rung sets ladder order for Lead choice (D46.2), delegation rights (D46.3) and default duties (D78, D80); it grants no Task Authority. Ladder (`ROUTING-RANKING.md`) picks the Lead among named models: higher rung manages; same rung → CoS asks the operator one interactive question naming the Lead, recommended answer first. CoS states resolved chain in one line only when surprising, with a discrete justification (D46.2). Example: opus (Orchestrator rung) = Lead, haiku (Grunt rung) = Worker.
 
-## Delegation by rung (D46.3, D48)
+## Delegation by rung (D46.3, D48, D102)
 
 - Executive, Orchestrator → any lower rung.
-- Workhorse → Grunt only, enumerated allowlist.
-- Grunt → never delegates.
+- Workhorse → Grunt, enumerated allowlist.
+- Any rung → a higher rung, as far as the host natively allows (D102): advisor, speckit clarify/analyze. Exception, not the usual flow. Upward model must be named in the allowlist; costs more quota per call; brief states it. Governed: Grunt never leads, so Grunt calls up only natively.
 - Depth cap 3 below CoS. Per-mandate budget: `FAN_OUT: width <n>, total <n>, depth <n>`; rung defaults + ceilings in D48; Lead reports `WORKERS SPAWNED: n`.
 
 ## Chains (D46.11)

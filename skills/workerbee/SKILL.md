@@ -478,6 +478,11 @@ then reported "no files outside scope touched".
    allowlist is a top-level assignment (downward within Claude is free),
    not an implied allowlist; do not read the format below as the general
    case for every named model.
+   **Upward calls (D102).** Any rung may call a higher rung as far as host
+   natively allows (advisor, speckit clarify/analyze). Not usual flow. Name
+   upward model in allowlist; state its quota cost in brief; mark chain
+   clause `(upward call)`; counts toward depth cap (3 below CoS) + FAN_OUT
+   total. Governed: Grunt never leads, so Grunt calls up natively only.
    **Free/cheap-only sub-delegation MUST be an enumerated allowlist, never
    bare prose.** "Use a free/cheap model" alone is not enforceable — round
    through to a paid tier silently (observed: nested `Agent` call ran on
