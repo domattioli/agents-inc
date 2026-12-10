@@ -2050,22 +2050,26 @@ def _record_lead(spec: dict, lead_dir: Path) -> None:
 
 
 DEFAULT_EFFORT_SLOT = "as set by the transport; medium when unset"  # render_dispatch SLOT_DEFAULTS["EFFORT"]
-EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max", "ultra")
-_EFFORT_LINE_RE = re.compile(r"^EFFORT:[^\n]*\n?", re.M)
+EFFORT_LEVELS = ("low", "medium", "high", "max", "ultra")
+# The slot line sits between CLASSIFICATION and SECOND-OPINION JUSTIFICATION in slots.md; an EFFORT: line elsewhere (the TASK
+# text) is the author's and stays.
+_EFFORT_LINE_RE = re.compile(r"^(CLASSIFICATION:[^\n]*\n)EFFORT:[^\n]*\n(?=SECOND-OPINION JUSTIFICATION:)", re.M)
+_EFFORT_VALUE_RE = re.compile(r"\s*(%s)\s*(?:(?:--|\u2014|;|:|,|\.)(?:\s.*)?)?" % "|".join(EFFORT_LEVELS), re.S)
 
 
 def slot_effort(slots: dict) -> str | None:
-    """#264: the level the EFFORT slot names (its first level word), else None. The slot drives the real --effort."""
+    """#264: the level the EFFORT slot value starts with, as a whole value ("high", "high.", "high -- why"), else None.
+    "not high; use low" names no level this way and leaves the effort to the transport. The slot drives the real --effort."""
     text = slots.get("EFFORT") if isinstance(slots, dict) else None
     if not isinstance(text, str) or text.strip() == DEFAULT_EFFORT_SLOT: return None  # the transport decides
-    m = re.search(r"\b(%s)\b" % "|".join(EFFORT_LEVELS), text.lower())
+    m = _EFFORT_VALUE_RE.fullmatch(text.lower())
     return m.group(1) if m else None
 
 
 def model_prompt(prompt: str) -> str:
     """#264: the prompt the model sees. The EFFORT line is a setting, not an instruction: dispatch applies it as --effort,
     so the line is dropped here. prompt.md and the lint keep it (element 9)."""
-    return _EFFORT_LINE_RE.sub("", prompt)
+    return _EFFORT_LINE_RE.sub(r"\1", prompt, count=1)
 
 
 def run(args) -> int:
@@ -3341,6 +3345,7 @@ def _process_request(run_dir: Path, rid: str, req: dict, spec: dict, home_repo: 
     slots = dict(req["slots"])
     slots.setdefault("FAN_OUT", "width 0, total 0, depth 0")  # D60: render would fill the rung default, which leads
     slots.pop("PRE_EXISTING_CHANGES", None)  # broker-owned: render fills the Worker's own snapshot line, never the Lead's
+    slots["EFFORT"] = req["effort"]  # #264: broker-owned; the request's effort is the setting, so the slot never conflicts
     slots["PERMISSION_MODE"] = "default" if slots.get("TASK_ACCESS") == "read" else spec.get("permission_mode", DEFAULT_PERMISSION_MODE)
     slots_path = wdir / "slots.json"
     _atomic_write_json(slots_path, slots)

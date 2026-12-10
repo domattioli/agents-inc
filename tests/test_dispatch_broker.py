@@ -521,6 +521,19 @@ class BrokerTest(unittest.TestCase):
         self.assertEqual(self._result("e1")["reason"], "bad-effort")
         self.assertEqual(self._result("e2")["reason"], "bad-effort")
 
+    @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
+    def test_264_request_effort_replaces_a_differing_worker_slot(self):
+        seen = []
+
+        def fake(kind, model, effort, cwd, prompt, run_dir, *_, **__):
+            seen.append(effort)
+            return {"rc": 0, "stdout": GOOD_REPORT, "stderr": "", "argv": ["claude"], "session_id": "s"}
+        self._manifest()
+        self._request("f1", slots={**self._slots(), "EFFORT": "high -- the Lead's own note"})
+        self._serve(launch=fake)
+        self.assertNotEqual(self._result("f1").get("reason"), "effort-conflict", self._result("f1"))
+        self.assertEqual(seen, ["low"], self._result("f1"))
+
     # --- D51 round two (sol 4, 7, 9, 10) ---------------------------------------------
     def test_worker_env_marks_worker(self):
         self.assertEqual(dispatch.worker_env("/x/claude", {})["AGENTS_INC_WORKER"], "1")

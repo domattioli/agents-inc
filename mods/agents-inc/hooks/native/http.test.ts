@@ -26,9 +26,10 @@ test('mistral and openrouter adapters step through agents-inc native step under 
     .toEqual(['agents-inc', 'native', 'step', '--model', 'gemini-flash', '--cwd', '/w', '--session', 's1', '--agent', 'a1'])
 })
 
-test('#264: Codex guest effort follows the host level, maps max to xhigh, else the rung default', () => {
+test('#264: Codex guest effort follows the host level, maps xhigh to max, else the rung default', () => {
   expect(codexEffort('sol', 'high')).toBe('high')
-  expect(codexEffort('luna', 'max')).toBe('xhigh')
+  expect(codexEffort('luna', 'max')).toBe('max')
+  expect(codexEffort('luna', 'xhigh')).toBe('max')
   expect(codexEffort('luna')).toBe('low')
   expect(codexEffort('astra')).toBe('medium')
   expect(codexEffort('terra', 'banana')).toBe('medium')

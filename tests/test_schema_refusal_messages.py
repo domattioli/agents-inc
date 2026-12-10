@@ -15,7 +15,7 @@ CASES = [
     ({}, []),
     ([], ["record must be a JSON object, got list"]),
     ({"CLASSIFICATION": "secret"}, ["CLASSIFICATION must start with one of public, internal, confidential"]),
-    ({"EFFORT": "ultra"}, ["EFFORT must name one of low, medium, high, xhigh, max (ultra is for a codex model only)"]),
+    ({"EFFORT": "ultra"}, ["EFFORT must name one of low, medium, high, max (ultra is for a codex model only)"]),
     ({"FILES_IN_SCOPE": 5}, ["FILES_IN_SCOPE must be a non-empty array of strings or the string form"]),
     ({"FAN_OUT": "x"}, ["FAN_OUT string must read 'width <n>, total <n>, depth <n>'"]),
     ({"schema_version": 2}, ["schema_version 2 is not supported; this validator reads 1"]),

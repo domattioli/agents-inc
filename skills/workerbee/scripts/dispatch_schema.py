@@ -12,7 +12,7 @@ Structured types:
   FAN_OUT: {"width": int, "total": int, "depth": int}, each >= 0.
 Enums:
   CLASSIFICATION: first word is public, internal or confidential.
-  EFFORT: a whole word low, medium, high, xhigh or max (ultra only for a codex model).
+  EFFORT: a whole word low, medium, high or max (ultra only for a codex model); no model takes xhigh (#264).
   schema_version: absent means 1; any other value is an error.
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ import re
 
 SCHEMA_VERSION = 1
 CLASSIFICATIONS = ("public", "internal", "confidential")
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+EFFORTS = ("low", "medium", "high", "max")
 CODEX_ALIASES = ("astra", "sol", "terra", "luna")
 _FAN_OUT_RE = re.compile(r"width\s+(\d+)\s*,\s*total\s+(\d+)\s*,\s*depth\s+(\d+)")
 _FAN_OUT_KEYS = ("width", "total", "depth")

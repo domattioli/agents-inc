@@ -137,14 +137,14 @@ decide whether a substitute meets the task.
 
 #### Step 1c: Reasoning effort is an operator cost decision, not a model default
 
-Effort (`low|medium|high|xhigh|max|ultra` for Codex models) is a **separate
+Effort (`low|medium|high|max|ultra` for Codex models) is a **separate
 axis from model/tier choice** and is never inferred by the orchestrator.
 Distinct failure closed here: told explicitly "I do NOT want it on ultra
 effort," the orchestrator had already dispatched at `ultra` unprompted —
 same session, immediately after the astra/luna misidentification.
 
 - Default effort when the operator hasn't stated one: `medium`. Do not
-  round up "hard-sounding" tasks to `high`/`xhigh`/`max` without being told.
+  round up "hard-sounding" tasks to `high`/`max` without being told.
 - `ultra` effort is a hard opt-in, not a tier default, because on models
   that support it (astra/sol/terra — not luna, which caps at `max`) it
   means **"maximum reasoning with automatic task delegation"**: the model
@@ -504,10 +504,10 @@ then reported "no files outside scope touched".
    reasoning effort always — not only above medium (raises Step 1c's old bar
    to unconditional). **Default = medium, every vendor**, unless operator
    names a different level for that specific dispatch; a prior dispatch's
-   level is not standing consent. Codex: `low|medium|high|xhigh|max|ultra`
+   level is not standing consent. Codex: `low|medium|high|max|ultra`
    (Step 1c; `ultra` Codex-only, self-delegates, opt-in, never default;
    luna floor = `max`, no `ultra`). Claude/Anthropic:
-   `low|medium|high|xhigh|max` — no `ultra` this vendor. `Agent`-tool
+   `low|medium|high|max` — no `ultra` this vendor. `Agent`-tool
    transport has no per-dispatch effort param → prompt says so, never
    silently skips: `EFFORT: effort control unavailable on this transport;
    intended level = medium (or <operator-named level>)`. Delegate
