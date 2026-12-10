@@ -51,7 +51,7 @@ class SlotEffort(unittest.TestCase):
         with tempfile.TemporaryDirectory() as cwd:
             for nick, default in rung.items():
                 for level in levels | {default}:
-                    argv = runtime.build_codex_argv(Path("/usr/bin/true"), nick, level, Path(cwd), efforts, model_map)
+                    argv = runtime.build_codex_argv(Path(cwd) / "codex", nick, level, Path(cwd), efforts, model_map)
                     self.assertTrue(argv, (nick, level))
 
 
