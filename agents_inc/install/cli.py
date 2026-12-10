@@ -245,7 +245,14 @@ def _install_defaults(paths, args):
     scopes = args.allow_scope or []
     for provider, scope in zip(providers, scopes):
         native.write_default(paths, provider, scope)
-    if not (sys.stdin.isatty() and sys.stdout.isatty()): return
+    tty = sys.stdin.isatty() and sys.stdout.isatty()
+    choices = dict(item.split("=", 1) for item in (getattr(args, "guest_type", None) or []))
+    def ask(nick):
+        print(f"Offer the {nick} guest agent type? It runs on your Codex subscription and uses its quota. on / off "
+              f"[{native.INSTALL_SWITCH_DEFAULT}]: ", end="", flush=True)
+        return sys.stdin.readline().strip().lower()
+    native.install_switches(paths, choices, ask if tty else None)
+    if not tty: return
     stored = native._read_json(paths.state / native.DEFAULTS_FILE)
     for provider in native.FREE_PROVIDERS:
         if provider in stored or provider in providers: continue
@@ -470,6 +477,7 @@ def main(argv=None):
     subs = parser.add_subparsers(dest="command", required=True)
     p = subs.add_parser("install"); p.add_argument("--source"); p.add_argument("--yes", action="store_true", help="write ~/.claude/settings.json without asking"); p.add_argument("--no-sandbox-exclude", action="store_true", help="add no sandbox.excludedCommands entries"); p.add_argument("--adopt-existing-workerbee", action="store_true"); p.add_argument("--without-codex", action="store_true"); p.add_argument("--no-host-wiring", action="store_true"); p.add_argument("--no-mod", action="store_true"); p.add_argument("--agent-gate", choices=host_hook.AGENT_GATE_MODES); p.add_argument("--role", action="append", metavar="KEY=VALUE", help="store one roles item in the agents-inc settings file (VALUE default removes it); `agents-inc doctor` shows the effective values (D80)");p.add_argument("--legacy-routes", action=argparse.BooleanOptionalAction, default=None, help="keep the relay agent, mcp__agents-inc__run and @alias routes (off by default; the choice persists across repair)")
     p.add_argument("--allow-provider", action="append", choices=("gemini", "mistral", "openrouter")); p.add_argument("--allow-scope", action="append", choices=("all", "ask", "none"))
+    p.add_argument("--guest-type", action="append", metavar="NICK=on|off", help="switch a Codex guest agent type on or off at install without a prompt; a switch already stored is kept (#260)")
     p = subs.add_parser("run"); p.add_argument("--model", required=True); p.add_argument("--effort", default="medium"); p.add_argument("--cwd", required=True); p.add_argument("--tools", action="store_true"); p.add_argument("--no-tools", action="store_true"); p.add_argument("--host-tools", action="store_true", help="tools off; the caller's host runs the tools the model names (the agents-inc:luna type)"); p.add_argument("--write", action="store_true"); p.add_argument("--network", action="store_true"); p.add_argument("--run-dir"); p.add_argument("--lead", metavar="RUN_DIR"); p.add_argument("--home-repo"); p.add_argument("--thread", metavar="FILE", help="keep one Codex thread in FILE: start it when missing or empty, resume it otherwise"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="kill Codex after SECONDS and exit 124 (the agents-inc:luna step limit)")
     p = subs.add_parser("mcp", help="workspace-bound MCP server"); p.add_argument("--cwd", required=True); p.add_argument("--allow-writes", action="store_true", help="permit write tasks and host gate commands")
     p = subs.add_parser("dispatch"); p.add_argument("--rules", action="store_true", help="list every refusal rule id and statement"); p.add_argument("--print-template", action="store_true", help="print a worked slots file"); p.add_argument("--slots"); p.add_argument("--model"); p.add_argument("--effort"); p.add_argument("--cwd"); p.add_argument("--tier", choices=("grunt",)); p.add_argument("--run-dir"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--resume"); p.add_argument("--message"); p.add_argument("--home-repo"); p.add_argument("--serve", metavar="RUN_DIR"); p.add_argument("--poll-interval", type=float, default=1.0); p.add_argument("--idle-timeout", type=float, default=600.0); p.add_argument("--cancel", metavar="RUN_DIR"); p.add_argument("--wait", nargs=2, metavar=("RUN_DIR", "REQUEST_ID")); p.add_argument("--timeout", type=float, default=600.0)
@@ -498,6 +506,10 @@ def main(argv=None):
             return public_mcp.serve(Path(args.cwd), args.allow_writes, sys.stdin, sys.stdout)
         if args.command == "install":
             if len(args.allow_provider or []) != len(args.allow_scope or []): parser.error("--allow-provider and --allow-scope must be paired")
+            from .native import CODEX_NICKS
+            for item in args.guest_type or []:
+                nick, _, mode = item.partition("=")
+                if nick not in CODEX_NICKS or mode not in ("on", "off"): parser.error(f"--guest-type needs NICK=on|off with NICK one of {', '.join(CODEX_NICKS)}: {item!r}")
             code = install(args)
             if code == 0: _install_defaults(paths, args)
             return code

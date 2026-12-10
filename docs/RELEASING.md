@@ -1,6 +1,6 @@
 # Releasing agents-inc
 
-This runbook covers release 0.9.0: a GitHub tag and release, a Zenodo archive, and the PyPI upload of the `agents-inc` package (import name `agents_inc`). 0.2.0 was the first PyPI upload; 0.3.0 is the first release that installs from pip alone, with no `--source` checkout. Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which tests, builds, publishes to PyPI, and then creates the GitHub release. The workflow then deposits the release on Zenodo under the concept DOI with the `ZENODO_TOKEN` repository secret (step 8 below).
+This runbook covers release 0.10.0: a GitHub tag and release, a Zenodo archive, and the PyPI upload of the `agents-inc` package (import name `agents_inc`). 0.2.0 was the first PyPI upload; 0.3.0 is the first release that installs from pip alone, with no `--source` checkout. Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which tests, builds, publishes to PyPI, and then creates the GitHub release. The workflow then deposits the release on Zenodo under the concept DOI with the `ZENODO_TOKEN` repository secret (step 8 below).
 
 ## Decisions
 
@@ -57,7 +57,7 @@ D55 in `docs/DECISIONS.md` records this.
 
 ## CoS steps (cutting the release)
 
-Order for 0.9.0: merge the feature pull requests into `development`, finish the governance cleanup and this docs update, run the full suite and the live checks from merged `development`, then open the release pull request from `development` to `main`. A failed live check blocks the tag. The version number changes only in the release-preparation commit `chore: prepare release 0.9.0` on `development`, before the release pull request to `main`.
+Order for 0.10.0: merge the feature pull requests into `development`, finish the governance cleanup and this docs update, run the full suite and the live checks from merged `development`, then open the release pull request from `development` to `main`. A failed live check blocks the tag. The version number changes only in the release-preparation commit `chore: prepare release 0.10.0` on `development`, before the release pull request to `main`.
 
 Before cleaning the local `.scratch` directory, run `python3 scripts/clear_scratch.py` to print the pre-checks and a dry-run manifest. Review the manifest and add any paths to keep to a keep-list file passed with `--keep-file`, then rerun with `--delete`. Entries with a file newer than seven days and git repositories with unsaved work are never deleted.
 
@@ -70,12 +70,12 @@ Before cleaning the local `.scratch` directory, run `python3 scripts/clear_scrat
    - Nothing else is open.
    - The date in `CHANGELOG.md` and `CITATION.cff` equals the tag day. If not, fix both before tagging.
    - `grep -c TODO-operator CITATION.cff .zenodo.json` prints 0 for both files.
-3. Check that `CHANGELOG.md` has a dated `[0.9.0]` section and that `agents_inc.__version__` is `0.9.0`. The mod's `mods/agents-inc/.claude-plugin/plugin.json` carries the same version (a test checks it); without a new version, `claude plugin update` keeps the old mod.
+3. Check that `CHANGELOG.md` has a dated `[0.10.0]` section and that `agents_inc.__version__` is `0.10.0`. The mod's `mods/agents-inc/.claude-plugin/plugin.json` carries the same version (a test checks it); without a new version, `claude plugin update` keeps the old mod.
 4. Merge `development` into `main` by pull request.
-5. On `main`, create the tag: `git tag -a v0.9.0 -m "agents-inc 0.9.0"`.
-6. Push the tag: `git push origin v0.9.0`.
+5. On `main`, create the tag: `git tag -a v0.10.0 -m "agents-inc 0.10.0"`.
+6. Push the tag: `git push origin v0.10.0`.
 7. Watch the `release` workflow in the Actions tab. The operator is the PyPI approver. The `publish` job waits for the operator to approve the `pypi` environment in the Actions tab.
-8. Confirm that https://pypi.org/project/agents-inc/0.9.0/ exists and that the GitHub release lists the wheel and the sdist. The release notes must open with the tagline as one italic line followed by a blank line; the workflow adds it. If you write notes by hand, paste this first:
+8. Confirm that https://pypi.org/project/agents-inc/0.10.0/ exists and that the GitHub release lists the wheel and the sdist. The release notes must open with the tagline as one italic line followed by a blank line; the workflow adds it. If you write notes by hand, paste this first:
 
    `*Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, a script checks every result, and a reviewer must accept it.*`
 9. Zenodo. The workflow's `zenodo-concept` job runs `tools/zenodo_deposit.py`: it publishes the built wheel and sdist as a new version of the newest record under the concept, with metadata from `.zenodo.json` at the tag, then `tools/check_zenodo_concept.py` confirms the record. It needs the repository secret `ZENODO_TOKEN` (a Zenodo personal access token with `deposit:write` and `deposit:actions`; Zenodo account settings, Applications). Without the secret the job goes red and the deposit falls back to hand: create a new version of the latest record as a draft in the Zenodo editor (or with the maintainer's Zenodo script), then review and publish the draft, then rerun the job with `gh run rerun <id> --failed`. Description edits made after the tag happen in the Zenodo editor; the next release carries them in `.zenodo.json`.

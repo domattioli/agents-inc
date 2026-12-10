@@ -64,15 +64,26 @@ export const codexAdapter: Adapter = {
   pushes: { refusal: PUSH, unfinished: CONTINUE, asked: ASKED_NOTE },
   timeoutEnv: TIMEOUT_ENV,
   timeoutText,
-  argv: (_model, o) => ['agents-inc', 'run', '--model', NICK, '--effort', 'low', '--no-tools', '--host-tools',
+  argv: (_model, o) => ['agents-inc', 'run', '--model', NICK, '--effort', codexEffort(NICK, o.effort), '--no-tools', '--host-tools',
     ...(o.timeoutS !== null ? ['--timeout', String(o.timeoutS)] : []), '--cwd', o.cwd, '--thread', o.thread],
   // An installed agents-inc older than this mod has no --timeout.
   rejectsTimeout: (code, stderr) => code === 2 && /unrecognized arguments:.*--timeout/.test(stderr),
   classify,
 }
 
+// #264: the effort a guest step runs at. The host's level wins (turn.step `effort`, else the agent's own from the agent
+// list). Codex models accept low, medium, high and max (agents_inc/models.json supported_efforts; runtime.py refuses
+// any other), so the host's xhigh and max run as max. With none, the rung default: luna low; terra, sol and astra medium.
+// Quota cost: a higher level spends more of the Codex subscription per step, and sol and astra cost more than luna at any level.
+export const RUNG_EFFORT: Readonly<Record<string, string>> = { luna: 'low', terra: 'medium', sol: 'medium', astra: 'medium' }
+export const CODEX_LEVELS: ReadonlySet<string> = new Set(['low', 'medium', 'high', 'max'])
+export function codexEffort(nick: string, host?: string): string {
+  const level = host === 'xhigh' ? 'max' : host
+  return level !== undefined && CODEX_LEVELS.has(level) ? level : (RUNG_EFFORT[nick] ?? 'low')
+}
+
 // T042: the other Codex nicknames, the same adapter under their own name. Their status|begin|end verbs are
-// `agents-inc native --model <nick> ...` (switch default off: they spend more of the Codex subscription than luna).
+// `agents-inc native --model <nick> ...` (switch set at install, #260; they spend more of the Codex subscription than luna).
 function codexNick(nick: string, vendorName: string): Adapter {
   return {
     ...codexAdapter,
@@ -81,7 +92,7 @@ function codexNick(nick: string, vendorName: string): Adapter {
     description: slug => `General-purpose agent whose reasoning is done by ${nick} (${slug}, run through Codex).`,
     identity: slug => `You are ${nick} (${vendorName}, model ${slug}, run through Codex).\n`,
     timeoutText: timeoutFor(nick),
-    argv: (_model, o) => ['agents-inc', 'run', '--model', nick, '--effort', 'low', '--no-tools', '--host-tools',
+    argv: (_model, o) => ['agents-inc', 'run', '--model', nick, '--effort', codexEffort(nick, o.effort), '--no-tools', '--host-tools',
       ...(o.timeoutS !== null ? ['--timeout', String(o.timeoutS)] : []), '--cwd', o.cwd, '--thread', o.thread],
     classify: (code, stderr, why, limitS) => classifyFor(nick, code, stderr, why, limitS),
   }

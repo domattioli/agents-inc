@@ -289,7 +289,8 @@ class MirrorPromptTest(DispatchBase):
         self.assertEqual(rc, 0, out)
         spec = self.spec()
         mirrored = home / "specs/consumers/repo/runs" / spec["run_id"]
-        self.assertEqual((mirrored / "prompt.md").read_text(encoding="utf-8"), seen["prompt"])
+        # #264: the mirror keeps the EFFORT line; the launched prompt is the same text without it.
+        self.assertEqual(dispatch.model_prompt((mirrored / "prompt.md").read_text(encoding="utf-8")), seen["prompt"])
         self.assertEqual(json.loads((mirrored / "run.json").read_text(encoding="utf-8"))["run_id"], spec["run_id"])
 
     @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX sandbox support")

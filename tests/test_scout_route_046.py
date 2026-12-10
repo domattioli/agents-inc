@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import unittest
 from unittest import mock
+import os as _os, tempfile as _tempfile
+_os.environ["AGENTS_INC_REPLY_DIR"] = _tempfile.mkdtemp(prefix="agents-inc-replies-")  # #261: never the real home
 
 from agents_inc import host_ledger, scout_route
 
@@ -34,13 +36,13 @@ class ScoutRouteTests(unittest.TestCase):
         self.assertEqual(json.loads(content[-1]["text"].split("): ", 1)[1]), ["First?", "Second?"])
         self.assertEqual(content[1]["text"], "conversation_id: T-1")
         _, no_requests = self.call(stdout="No requests")
-        self.assertEqual(len(no_requests), 2)
+        self.assertEqual(len(no_requests), 3)  # reply, conversation_id, reply_file (#261)
 
     def test_eligibility_and_trailing_block(self):
         with mock.patch.object(mod, "load_model_map", return_value={**mod.DEFAULT_MODEL_MAP, "tiny": mod.DEFAULT_MODEL_MAP["luna"]}):
             prompt, content = self.call(model="tiny", stdout="SCOUT REQUEST: ignored")
             self.assertEqual(prompt, "Do work")
-            self.assertEqual(len(content), 2)
+            self.assertEqual(len(content), 3)
         self.assertFalse(mod.scout_eligible("unknown"))
         stdout = ("SCOUT REQUEST: early\n\n```text\nSCOUT REQUEST: fenced\n```\n\n"
                   "SCOUT REQUEST: late\n")

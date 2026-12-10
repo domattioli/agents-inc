@@ -73,12 +73,36 @@ class SessionStartWarningsTest(unittest.TestCase):
         self.assertIn("dispatch-path", text)
         self.assertIn("agents-inc doctor", text)
 
-    def test_claude_text_names_delegateagent_for_codex_rungs(self):
-        text = self._text(())
-        self.assertIn("astra, sol, terra and luna run through the DelegateAgent MCP tool", text)
+    def _route(self, offered):
+        status = lambda paths, nick: {"offered": nick in offered}
+        with mock.patch("agents_inc.install.native.status_one", side_effect=status):
+            return self._text(())
+
+    def test_claude_text_names_delegateagent_for_rungs_not_offered(self):
+        text = self._route(())
+        self.assertIn("Codex rungs luna, sol, terra, astra are not offered as agent types", text)
+        self.assertIn("DelegateAgent MCP tool", text)
         self.assertIn("read-only", text)
         self.assertNotIn("DelegateAgent MCP tool", self._text(("WB_CLI_NOT_FOUND",)))
         self.assertNotIn("DelegateAgent MCP tool", self._text((), host="codex"))
+
+    def test_259_offered_rungs_use_the_agent_tool(self):
+        text = self._route(("luna", "sol"))
+        self.assertIn("Codex rungs luna, sol are offered as agent types", text)
+        self.assertIn("subagent_type agents-inc:luna, agents-inc:sol", text)
+        self.assertIn("Codex rungs terra, astra are not offered", text)
+        self.assertNotIn("not as agent types", text)
+
+    def test_259_all_offered_keeps_delegateagent_for_second_opinions_only(self):
+        text = self._route(("astra", "sol", "terra", "luna"))
+        self.assertNotIn("not offered", text)
+        self.assertIn("DelegateAgent MCP tool", text)
+        self.assertIn("only for a read-only second opinion", text)
+
+    def test_259_status_error_counts_as_not_offered(self):
+        with mock.patch("agents_inc.install.native.status_one", side_effect=RuntimeError("boom")):
+            text = self._text(())
+        self.assertIn("luna, sol, terra, astra are not offered", text)
 
     def test_nothing_stored_adds_no_mark(self):
         self.assertNotIn("not verified now", self._text(()))

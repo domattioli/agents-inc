@@ -156,7 +156,10 @@ def reporting_chain_inverted(lower: str, delegate_rank: int | None = None) -> bo
                         break
                 # D97: a model reports to the CoS or a supervisor (a role, not a rung); the two axes do not compare.
                 role_link = reporter_is_model and receiver_word in ("cos", "supervisor")
-                if reporter is not None and receiver is not None and reporter > receiver and not role_link:
+                # D102: only this link, marked exactly `(upward call)` right after its receiver, may invert.
+                head = re.split(r"\b(?:who|and)\b|,", seg)[0]
+                upward = re.search(r"\(upward call\)\s*$", head.strip()) is not None
+                if reporter is not None and receiver is not None and reporter > receiver and not role_link and not upward:
                     return True
                 reporter = receiver
                 reporter_is_model = receiver_word in MODEL_RUNG

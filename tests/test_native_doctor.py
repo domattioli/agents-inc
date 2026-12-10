@@ -71,8 +71,8 @@ class DoctorCli(unittest.TestCase):
         for nick in native.NATIVE_MODELS:
             if nick == "luna": continue  # luna keeps its own `luna type:` line
             self.assertEqual(sum(line.startswith(f"{nick} type: ") for line in out.splitlines()), 1, (nick, out))
-        for nick in ("sol", "terra", "astra"):
-            self.assertIn(f"{nick} type: not offered (switched off (agents-inc native on {nick}))", out)
+        for nick in ("sol", "terra", "astra"):  # #260: no hard-coded off; here Codex is missing
+            self.assertIn(f"{nick} type: not offered (", out)
         self.assertIn(f"WARNING: MOD_VERSION_MISMATCH: installed mod 0.2.0, package {__version__}", out)
         out = self.cli("doctor", FAKE_CLAUDE_PLUGIN_LIST=plugin_list(__version__)).stdout
         self.assertNotIn("MOD_VERSION_MISMATCH", out)

@@ -446,7 +446,7 @@ def _schema_fix(err: str):
     if err.startswith("CLASSIFICATION"):
         return "CLASSIFICATION: internal (allowed: public, internal, confidential)"
     if err.startswith("EFFORT"):
-        return "EFFORT: medium (allowed: low, medium, high, xhigh, max)"
+        return "EFFORT: medium (allowed: low, medium, high, max; ultra: Codex only)"
     return None
 
 def main() -> int:
