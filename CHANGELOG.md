@@ -13,6 +13,7 @@ This patch release fixes native delegates that stopped on the first classifier n
 ### Fixed
 
 - Native delegates continue after transient classifier no-verdict errors and stop after three consecutive affected tool-result turns (#262).
+- The SessionStart hook follows `agents-inc native status`. Codex rungs offered as agent types go through the Agent tool. DelegateAgent covers the rest and read-only second opinions (#259).
 
 ## [0.9.0] — 2026-12-03
 
