@@ -892,17 +892,24 @@ _ALLOWLIST_FILLER = {"only", "grunt", "workhorse", "orchestrator", "executive", 
 
 def _affirmative_allowlist(text: str) -> set[str]:
     """Fail-closed ALLOWLIST grammar: split into sentences (';', newline, sentence end); a sentence with any negation or
-    forbid word grants nothing; split the rest into items (',', '/', 'and'); an item grants only when, after dropping
-    `only`, a rung label, parentheses, dashes and colons, exactly one model nickname is left. Any other prose grants nothing."""
+    forbid word grants nothing; split the rest into items (',', '/', 'and'); after dropping `only`, a rung label,
+    parentheses, dashes and colons, every non-empty item must be exactly one model nickname, else the whole sentence grants
+    nothing (so "skip opus and sol" never grants sol)."""
     granted = set()
     for sentence in re.split(r"[;\n]|\.(?:\s|$)", text.lower()):
         if _ALLOWLIST_NEG_RE.search(sentence):
             continue
+        names = []
         for item in re.split(r",|/|\band\b", sentence):
             words = [w.strip("-") for w in re.split(r"[\s():]+", item)]
             words = [w for w in words if w and w not in _ALLOWLIST_FILLER]
-            if len(words) == 1:
-                granted.add(words[0])
+            if not words:
+                continue
+            if len(words) != 1 or (words[0] not in CODEX_SLUGS and words[0] not in CLAUDE_MODELS):
+                break
+            names.append(words[0])
+        else:
+            granted.update(names)
     return granted
 
 

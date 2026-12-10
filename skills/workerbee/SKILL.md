@@ -496,7 +496,7 @@ then reported "no files outside scope touched".
    confirm the chosen model against this allowlist and echo the match
    (`SUB-DELEGATE MODEL: <slug> — allowlist match: yes`) in its report; no
    confirmation line = non-compliant, treat as an unverified nested call.
-   Broker grammar (fail-closed): only bare nicknames split by `,` `;` `/` `and`, optional `only` or rung label; prose items and any sentence with a negation/forbid word grant nothing.
+   Broker grammar (fail-closed): only bare nicknames split by `,` `;` `/` `and`, optional `only` or rung label; a sentence with any prose item or negation/forbid word grants nothing.
    Audit broker and transcript evidence when a nested allowlist is in scope.
    `check_subdelegate_allowlist.py` checks a saved transcript for the model
    and confirmation line. The broker enforces the grants on governed runs.
