@@ -23,7 +23,7 @@ SEAT_TIERS = {"luna": "grunt", "terra": "workhorse", "sol": "orchestrator", "ast
 TIMEOUT_BY_EFFORT = {"high": 900, "xhigh": 1800}
 DEFAULT_TIMEOUT = 300
 EFFORTS = ["low", "medium", "high", "xhigh"]
-SCOUT_NOTE = ("Scouts: you cannot start a subagent. To ask your supervisor for a Grunt read-only scout, put all requests in one block at the very end of your reply, one per line, nothing after them, with a blank line before the block when prose comes first (requests that follow prose directly are ignored; a reply of only scout lines is valid): SCOUT REQUEST: <one-sentence read-only question>. Requests count only when this conversation has a valid resumable conversation id; without one they are dropped. Older MCP clients (before 2025-06-18) get the requests as text only, no structured field. Then stop and wait; the supervisor grants, trims or refuses each request and resumes this conversation with the results. A Workhorse or higher rung may ask; a Grunt (luna) may not.")
+SCOUT_NOTE = ("Scouts: you cannot start a subagent. To ask your supervisor for a read-only scout (a Grunt by default; a higher rung when the question needs judgment), put all requests in one block at the very end of your reply, one per line, nothing after them, with a blank line before the block when prose comes first (requests that follow prose directly are ignored; a reply of only scout lines is valid): SCOUT REQUEST: <one-sentence read-only question>. Requests count only when this conversation has a valid resumable conversation id; without one they are dropped. Older MCP clients (before 2025-06-18) get the requests as text only, no structured field. Then stop and wait; the supervisor grants, trims or refuses each request and resumes this conversation with the results. A Workhorse or higher rung may ask; a Grunt (luna) may not.")
 
 
 def _pinned_seats(path=ROUTING, fallback="gpt-6-luna"):
@@ -468,7 +468,7 @@ def handle_tools_call(req_id, params):
         content.append({"type": "text", "text": "scout requests dropped: no resumable conversation_id"})
         requests = []
     if requests:
-        content.append({"type": "text", "text": "scout_requests (supervisor decides each; grant, trim or refuse; run each granted one as a Grunt read task under the routing table, then resume with conversation_id and pass scout_decisions): " + json.dumps(requests)})
+        content.append({"type": "text", "text": "scout_requests (supervisor decides each; grant, trim or refuse; run each granted one as a read task, by default a Grunt under the routing table, or a higher rung when the question needs judgment (D102.7), then resume with conversation_id and pass scout_decisions): " + json.dumps(requests)})
     result = {"content": content}
     if requests and NEGOTIATED_VERSION in STRUCTURED_VERSIONS:
         result["structuredContent"] = {"scout_requests": requests}

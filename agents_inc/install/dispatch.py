@@ -865,15 +865,37 @@ LEAD_TOOLS = tuple(f"mcp__agents_inc__{t}" for t in ("dispatch", "status", "wait
 def lead_roster(model: str, slots: dict, fan_out: dict | None, scripts: Path = SCRIPTS) -> list[str]:
     """#68 (D57, D60): a Codex or Claude delegate gets the broker on the same terms as a Claude delegate gets subagents: a FAN_OUT
     total above 0 (and, for Claude, depth above 0) and models named in SUB-DELEGATE MODEL ALLOWLIST. D102 (amends D46.3):
-    every named model except the Lead itself, higher rungs included; the enumerated allowlist is the lock. Empty list: no broker."""
+    affirmative allowlist entries only; higher rungs (upward call) plus D46.3 lower rungs (Workhorse: Grunt only); never the
+    Lead's own rung (a peer needs the operator's kickoff choice, D46.2). Empty list: no broker."""
     if model not in LEAD_RUNGS or not fan_out or fan_out.get("total", 0) <= 0:
         return []
     if _kind(model) == "claude" and fan_out.get("depth", 0) <= 0:
         return []
     rungs = _load("dispatch_rungs", scripts)
-    text = _slot_str("ALLOWLIST", slots.get("ALLOWLIST", "")).lower()
+    text = _affirmative_allowlist(_slot_str("ALLOWLIST", slots.get("ALLOWLIST", "")))
     named = [m for m in (*CODEX_SLUGS, *CLAUDE_MODELS) if re.search(rf"\b{m}\b", text)]
-    return [m for m in named if m != model and m in rungs.MODEL_RUNG]
+    mine = rungs.LADDER.index(rungs.MODEL_RUNG[model])
+
+    def allowed(m: str) -> bool:
+        theirs = rungs.LADDER.index(rungs.MODEL_RUNG[m])
+        if theirs > mine:  # D102 upward call
+            return True
+        # D46.3 downward; a same-rung peer is a kickoff choice for the operator (D46.2), never a nested grant
+        return theirs < mine and (rungs.MODEL_RUNG[model] != "workhorse" or rungs.MODEL_RUNG[m] == "grunt")
+    return [m for m in named if m in rungs.MODEL_RUNG and allowed(m)]
+
+
+_ALLOWLIST_NEG_RE = re.compile(r"\b(?:never|not|no|none|except|excluding|exclude[sd]?|forbidden|forbid|without|avoid|deny|denied|disallowed?|don't)\b")
+
+
+def _affirmative_allowlist(text: str) -> str:
+    """Allowlist text with negative prose removed: each clause (split on ';', newline, sentence end) is cut at its first
+    negation word, so `NEVER: opus, sol` or `not haiku` grants nothing."""
+    keep = []
+    for clause in re.split(r"[;\n]|\.(?:\s|$)", text.lower()):
+        m = _ALLOWLIST_NEG_RE.search(clause)
+        keep.append(clause[:m.start()] if m else clause)
+    return " ; ".join(keep)
 
 
 def lead_grants(lead_dir) -> tuple[list, list]:

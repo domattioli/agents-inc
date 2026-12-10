@@ -435,9 +435,11 @@ class DispatchCliTest(CliBase):
         fan = {"width": 1, "total": 2, "depth": 1}
         allow = {"ALLOWLIST": "sol, luna, haiku, sonnet"}
         self.assertEqual(dispatch.lead_roster("astra", allow, fan), ["sol", "luna", "sonnet", "haiku"])
-        # D102: a named higher rung is allowed (upward call); the Lead never lists itself; Grunts still never lead.
-        self.assertEqual(dispatch.lead_roster("terra", allow, fan), ["sol", "luna", "sonnet", "haiku"])
+        # D102: a named higher rung is allowed (upward call); Grunts still never lead. D46.2: a same-rung peer (sonnet for
+        # terra) is never a nested grant; the operator names peers at kickoff.
+        self.assertEqual(dispatch.lead_roster("terra", allow, fan), ["sol", "luna", "haiku"])
         self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": "astra, terra, opus"}, fan), ["astra", "opus"])
+        self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "opus, terra"}, fan), ["terra"])
         self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "astra, fable"}, fan), ["astra", "fable"])
         self.assertEqual(dispatch.lead_roster("terra", {"ALLOWLIST": "luna"}, fan), ["luna"])
         self.assertEqual(dispatch.lead_roster("luna", allow, fan), [])
@@ -445,6 +447,14 @@ class DispatchCliTest(CliBase):
         self.assertEqual(dispatch.lead_roster("sol", allow, {"width": 0, "total": 0, "depth": 0}), [])
         self.assertEqual(dispatch.lead_roster("sol", allow, None), [])
         self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "none -- do all work yourself"}, fan), [])
+
+    def test_lead_roster_ignores_negative_allowlist_prose(self):
+        fan = {"width": 1, "total": 2, "depth": 1}
+        never = {"ALLOWLIST": "gpt-5.4-mini, OpenRouter free-tier -- ONLY. NEVER: any Agent-tool Claude model "
+                              "(opus/sonnet/fable/haiku included), any Codex-account model (astra/sol/terra/luna)."}
+        self.assertEqual(dispatch.lead_roster("terra", never, fan), [])
+        self.assertEqual(dispatch.lead_roster("sol", {"ALLOWLIST": "luna; not haiku; astra"}, fan), ["astra", "luna"])
+        self.assertEqual(dispatch.lead_roster("astra", {"ALLOWLIST": "luna, except opus"}, fan), ["luna"])
 
     def test_codex_dispatch_with_fan_out_runs_as_lead(self):
         seen = {}

@@ -480,8 +480,9 @@ then reported "no files outside scope touched".
    case for every named model.
    **Upward calls (D102).** Any rung may call a higher rung as far as host
    natively allows (advisor, speckit clarify/analyze). Not usual flow. Name
-   upward model in allowlist; state its quota cost in brief; mark chain
-   clause `(upward call)`; counts toward depth cap (3 below CoS) + FAN_OUT
+   upward model in allowlist; state its quota cost in brief; mark the exact
+   reporting link `(upward call)` (one marker, one link); no nested
+   same-rung peer (kickoff choice, D46.2); counts toward depth cap (3 below CoS) + FAN_OUT
    total. Governed: Grunt never leads, so Grunt calls up natively only.
    **Free/cheap-only sub-delegation MUST be an enumerated allowlist, never
    bare prose.** "Use a free/cheap model" alone is not enforceable — round
