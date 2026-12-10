@@ -2,7 +2,7 @@
 // The hooks are captured from registerLoop through a stand-in `on` and driven with a stand-in `$`.
 import { expect, test } from 'claude-code/testing'
 import type { Adapter } from './adapter'
-import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, guestTools, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
+import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, guestTools, noVerdict, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
 
 type Run = { out?: string; code?: number; hang?: boolean }
 type Chunk = { kind: string; [k: string]: unknown }
@@ -101,6 +101,61 @@ function harness(adapter: Adapter, o: { replies?: Run[]; task?: string; agents?:
 
 const BASH = JSON.stringify({ say: '', tools: [{ name: 'Bash', input: { command: 'wc -l a.txt' } }] })
 const message = (r: Record<string, unknown>) => String(((r.toolUses as { input: { message?: string } }[])[0]?.input)?.message ?? r.answer)
+
+const NO_VERDICT = 'The server-side auto mode classifier gave no verdict'
+const resultTurn = (content: unknown, is_error: unknown = true) => ({
+  role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: 'call', is_error, content }],
+})
+const noVerdictTurn = () => resultTurn(NO_VERDICT)
+const userText = { role: 'user' as const, content: [{ type: 'text', text: 'Continue.' }] }
+
+test('no-verdict counts only matching error results at the start of text', () => {
+  const triples = (turn: ReturnType<typeof resultTurn>) => [turn, turn, turn]
+  expect(noVerdict(triples(resultTurn(NO_VERDICT, false)))).toBeNull()
+  expect(noVerdict(triples(resultTurn(`Exit code 1\n${NO_VERDICT}`)))).toBeNull()
+  expect(noVerdict(triples(resultTurn('Permission denied')))).toBeNull()
+  expect(noVerdict(triples(resultTurn(NO_VERDICT, 'true')))).toBeNull()
+  expect(noVerdict(triples(resultTurn(` \n${NO_VERDICT.toLowerCase()}`)))).toContain('three no-verdict turns')
+  expect(noVerdict(triples(resultTurn([{ type: 'text', text: NO_VERDICT }])))).toContain('three no-verdict turns')
+  expect(noVerdict(triples(resultTurn([{ type: 'text', text: 'Exit code 1' }, { type: 'text', text: NO_VERDICT }])))).toBeNull()
+})
+
+test('no-verdict counts result turns and resets on a clean turn or plain user text', () => {
+  const bad = noVerdictTurn()
+  const good = resultTurn('ok', false)
+  const parallel = { role: 'user' as const, content: [...good.content, ...bad.content] }
+  expect(noVerdict([bad])).toBeNull()
+  expect(noVerdict([bad, userText, bad])).toBeNull()
+  expect(noVerdict([bad, parallel, bad])).toContain('three no-verdict turns')
+  expect(noVerdict([bad, bad, bad, userText])).toBeNull()
+  expect(noVerdict([bad, bad, userText, bad])).toBeNull()
+  expect(noVerdict([bad, bad, bad, { role: 'assistant' as const, content: [{ type: 'text', text: 'stopped' }] }, userText])).toBeNull()
+  expect(noVerdict([bad, bad, good, bad, bad])).toBeNull()
+  expect(noVerdict([bad, bad, good, bad, bad, bad])).toContain('three no-verdict turns')
+  expect(noVerdict([{ role: 'user', content: [...bad.content, ...bad.content, ...bad.content] }])).toBeNull()
+})
+
+test('step sends one and two no-verdict errors to the model; three hand back', async () => {
+  const a = fakeAdapter()
+  const messages = [noVerdictTurn()]
+  const h = harness(a, { replies: [{ out: BASH }, { out: BASH }], messages })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('verdict')
+  const first = await h.step('verdict')
+  expect(first.result.toolUses).toEqual([{ name: 'Bash', input: { command: 'wc -l a.txt' } }])
+  expect(h.runs.length).toBe(1)
+  expect(h.runs[0].input).toContain(NO_VERDICT)
+  messages.push(noVerdictTurn())
+  const second = await h.step('verdict')
+  expect(second.result.toolUses).toEqual([{ name: 'Bash', input: { command: 'wc -l a.txt' } }])
+  expect(h.runs.length).toBe(2)
+  messages.push(noVerdictTurn())
+  const third = await h.step('verdict')
+  expect(h.runs.length).toBe(2)
+  expect(third.result.stopReason).toBe('tool_use')
+  expect(third.result.toolUses).toMatchObject([{ name: 'SubagentHandback' }])
+  expect(message(third.result)).toContain('three no-verdict turns')
+})
 
 test('the prompt carries the adapter fragments and the run uses the adapter argv', async () => {
   const a = fakeAdapter()

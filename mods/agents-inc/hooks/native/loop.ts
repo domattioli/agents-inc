@@ -263,12 +263,23 @@ function resultText(content: unknown): string {
 }
 
 export function noVerdict(messages: readonly Msg[]): string | null {
-  const last = [...messages].reverse().find(m => m.role === 'user')
-  const result = (last?.content ?? []).find(b => b.type === 'tool_result' && /auto mode classifier gave no verdict/i.test(resultText(b.content)))
-  if (!result) return null
-  const call = messages.flatMap(m => m.content ?? []).find(b => b.type === 'tool_use' && b.id === result.tool_use_id)
+  let count = 0
+  let latest: Block | undefined
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.role !== 'user') continue
+    const results = (message.content ?? []).filter(b => b.type === 'tool_result')
+    // A user message with no tool result is a new instruction (follow-up, compaction summary): older refusals no longer count.
+    if (results.length === 0) break
+    const result = results.find(b => b.is_error === true && /^\s*The server-side auto mode classifier gave no verdict/i.test(resultText(b.content)))
+    if (!result) return null
+    latest ??= result
+    if (++count === 3) break
+  }
+  if (count < 3 || !latest) return null
+  const call = messages.flatMap(m => m.content ?? []).find(b => b.type === 'tool_use' && b.id === latest.tool_use_id)
   const name = typeof call?.name === 'string' ? ` for ${call.name}` : ''
-  return `the host auto-mode classifier gave no verdict${name} ("${resultText(result.content).slice(0, 200)}"). The host refused the call; this run stops at the first no-verdict. Retry later or use a Claude rung.`
+  return `the host auto-mode classifier gave no verdict${name} ("${resultText(latest.content).slice(0, 200)}"). The host refused calls in three consecutive tool-result turns; this run stops after three no-verdict turns. Retry later or use a Claude rung.`
 }
 
 // Every message in order, every block kept: text as written, calls as name + JSON, results capped.

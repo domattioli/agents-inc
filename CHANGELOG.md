@@ -6,6 +6,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Native delegates continue after transient classifier no-verdict errors and stop after three consecutive affected tool-result turns (#262).
+
 ## [0.9.0] — 2026-12-03
 
 This release adds guest-agent defaults at install, scout requests for DelegateAgent delegates, and wider reads for Codex delegates. It also cleans up the governance rulings and narrows the sandbox exclusion.

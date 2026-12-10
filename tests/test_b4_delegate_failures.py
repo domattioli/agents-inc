@@ -25,7 +25,7 @@ class DelegateFailuresTest(unittest.TestCase):
     def test_native_source_guards_and_prompt(self):
         text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
         for expected in ('export function noVerdict(', 'auto mode classifier gave no verdict',
-                         'the host auto-mode classifier gave no verdict', 'this run stops at the first no-verdict',
+                         'the host auto-mode classifier gave no verdict', 'this run stops after three no-verdict turns',
                          'STEP_TIMEOUT_S = 300', 'Start steps for a guest agent: apply caveman ultra wording',
                          'skip any session-resume or session-start script',
                          'A target file that does not exist yet is not a blocker', 'handback({ say: text, tools: [] }, hand)'):
