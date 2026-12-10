@@ -6,6 +6,8 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+import os as _os, tempfile as _tempfile
+_os.environ["AGENTS_INC_REPLY_DIR"] = _tempfile.mkdtemp(prefix="agents-inc-replies-")  # #261: never the real home
 
 from agents_inc.install import doctor
 from tests import test_install_runtime

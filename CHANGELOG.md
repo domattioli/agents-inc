@@ -17,6 +17,10 @@ This patch release fixes native delegates that stopped on the first classifier n
 - `native on` and `native off` say the change applies to new sessions. Install sets each Codex guest type's switch while you configure providers, so `sol`, `terra` and `astra` no longer start off. `--guest-type NICK=on|off` answers without a prompt; a non-interactive install switches each type on. Install never overwrites a stored switch (#260).
 - DelegateAgent reports a Codex usage limit first, as `WB_QUOTA_PAUSED`, even when MCP server startup noise prints after it. It also reads the limit from the Codex session log. The error line skips `rmcp` noise (#263).
 
+### Added
+
+- DelegateAgent saves each reply to a new mode-0600 file under `~/.local/state/agents-inc/delegate-replies` and returns its path as `reply_file`. `AGENTS_INC_REPLY_DIR` moves the folder (#261).
+
 ## [0.9.0] — 2026-12-03
 
 This release adds guest-agent defaults at install, scout requests for DelegateAgent delegates, and wider reads for Codex delegates. It also cleans up the governance rulings and narrows the sandbox exclusion.

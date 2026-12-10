@@ -32,6 +32,7 @@ Each per-user default location has one environment override. The override is a f
 | Key store `~/.config/workerbees/.env` | `AGENTS_INC_KEY_STORE` | `agents_inc/keys.py`, `agents_inc/install/native_http.py` |
 | Shared env file `~/Projects/.env` | `AGENTS_INC_PROJECTS_ENV` | the same two modules and `skills/codex-bridge/scripts/gask.sh`, `mask.sh`, `oask.sh` |
 | Statusline config `scripts/statusline.d/config.json` | `AGENTS_INC_STATUSLINE_CONFIG` (the `--config` flag wins) | `scripts/statusline.d/collect_usage.py` |
+| DelegateAgent reply files `~/.local/state/agents-inc/delegate-replies` | `AGENTS_INC_REPLY_DIR` | `skills/codex-bridge/mcp/codex_agent_mcp.py` |
 
 Tests for the overrides use temporary files and never read a real key file: `tests/test_path_overrides.py`. Statusline details: [scripts/statusline.d/SPEC.md](../scripts/statusline.d/SPEC.md).
 

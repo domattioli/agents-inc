@@ -170,6 +170,7 @@ def handle_tools_list(req_id):
                                     "low/medium, %ds high, %ds xhigh; overall deadline is the limit plus 30s. "
                                     "Preflight checks Codex login and enabled MCP bearer token environment variables; "
                                     "after a timeout, resume with conversation_id. "
+                                    "Each reply is also saved to a mode-0600 file outside the repository; the result names it as reply_file. "
                                     "Scouts: the delegate may reply with SCOUT REQUEST lines; the supervisor grants, trims or refuses each and resumes with scout_decisions."
                                     % (", ".join(models), DEFAULT_TIMEOUT, TIMEOUT_BY_EFFORT["high"],
                                        TIMEOUT_BY_EFFORT["xhigh"])),
@@ -290,6 +291,34 @@ def _session_error(codex_home, thread_id, max_bytes=262144):
             if m:
                 return m.group(1)
     return ""
+
+
+def reply_dir(env=None):
+    """#261: where replies are saved: $AGENTS_INC_REPLY_DIR, else ~/.local/state/agents-inc/delegate-replies."""
+    env = os.environ if env is None else env
+    override = env.get("AGENTS_INC_REPLY_DIR")
+    if override:
+        return os.path.expanduser(override)
+    return os.path.join(env.get("HOME") or os.path.expanduser("~"), ".local", "state", "agents-inc", "delegate-replies")
+
+
+def save_reply(text, conversation_id="", env=None):
+    """#261: write one reply to a new mode-0600 file (directory 0700) and return its path, or "" on any failure."""
+    import secrets
+    import time
+    folder = reply_dir(env)
+    tag = re.sub(r"[^A-Za-z0-9-]", "", conversation_id or "")[:80] or "noid"
+    name = "%s-%s-%s.md" % (time.strftime("%Y%m%dT%H%M%S"), tag, secrets.token_hex(4))
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        path = os.path.join(folder, name)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(path, 0o600)
+        return path
+    except OSError:
+        return ""
 
 
 def _result(req_id, text, is_error=False):
@@ -432,6 +461,8 @@ def handle_tools_call(req_id, params):
             cid = line.split("=", 1)[1].strip()
             content.append({"type": "text", "text": "conversation_id: " + cid})
             resumable = resumable or valid_conversation_id(cid)
+    saved = save_reply(stdout, _thread_id(stderr), env)
+    content.append({"type": "text", "text": ("reply_file: " + saved) if saved else "reply_file: not saved (write failed)"})
     requests = parse_scout_requests(stdout) if eligible else []
     if requests and not resumable:
         content.append({"type": "text", "text": "scout requests dropped: no resumable conversation_id"})
