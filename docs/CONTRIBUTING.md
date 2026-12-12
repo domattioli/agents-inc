@@ -36,6 +36,27 @@ Each per-user default location has one environment override. The override is a f
 
 Tests for the overrides use temporary files and never read a real key file: `tests/test_path_overrides.py`. Statusline details: [scripts/statusline.d/SPEC.md](../scripts/statusline.d/SPEC.md).
 
+## Demo, submit, and bridge commands
+
+Run the local demo without provider keys:
+
+```bash
+PYTHONPATH=. python3 tools/governance_demo.py --fake
+```
+
+Submit a Codex job after provider setup:
+
+```bash
+skills/codex-bridge/scripts/agent.sh submit --backend codex --wait "your prompt"
+```
+
+Run the HTTP bridge:
+
+```bash
+export CODEX_BRIDGE_TOKEN=$(openssl rand -hex 32)
+python3 bridge.py --port 8787
+```
+
 ## Pull requests
 
 Work on a feature branch. Open the PR against `development`. Never push to `main` or force-push.
