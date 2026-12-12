@@ -2,7 +2,7 @@
 // The hooks are captured from registerLoop through a stand-in `on` and driven with a stand-in `$`.
 import { expect, test } from 'claude-code/testing'
 import type { Adapter } from './adapter'
-import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, guestTools, noVerdict, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
+import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, guestTools, noVerdict, salvage, SALVAGE_CAP, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
 
 type Run = { out?: string; code?: number; hang?: boolean }
 type Chunk = { kind: string; [k: string]: unknown }
@@ -118,6 +118,23 @@ test('no-verdict counts only matching error results at the start of text', () =>
   expect(noVerdict(triples(resultTurn(` \n${NO_VERDICT.toLowerCase()}`)))).toContain('three no-verdict turns')
   expect(noVerdict(triples(resultTurn([{ type: 'text', text: NO_VERDICT }])))).toContain('three no-verdict turns')
   expect(noVerdict(triples(resultTurn([{ type: 'text', text: 'Exit code 1' }, { type: 'text', text: NO_VERDICT }])))).toBeNull()
+})
+
+test('salvage keeps refused Write and Edit calls and caps the block', () => {
+  const call = (id: string, name: string, input: Record<string, unknown>) => ({ role: 'assistant' as const, content: [{ type: 'tool_use', id, name, input }] })
+  const refuse = (id: string) => ({ role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: NO_VERDICT }] })
+  const ok = { role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: 'w0', is_error: false, content: 'done' }] }
+  const msgs = [call('w0', 'Write', { file_path: '/a', content: 'landed' }), ok, call('w1', 'Write', { file_path: '/b.md', content: 'DRAFT' }), refuse('w1'), call('e1', 'Edit', { file_path: '/c', new_string: 'NEW' }), refuse('e1'), call('r1', 'Read', { file_path: '/d' }), refuse('r1')]
+  const text = salvage(msgs as never)
+  expect(text).toContain('SALVAGE')
+  expect(text).toContain('--- /b.md\nDRAFT')
+  expect(text).toContain('--- /c\nNEW')
+  expect(text).not.toContain('landed')
+  expect(text).not.toContain('/d')
+  expect(salvage([call('r1', 'Read', {}), refuse('r1')] as never)).toBe('')
+  const big = salvage([call('w1', 'Write', { file_path: '/big', content: 'x'.repeat(SALVAGE_CAP * 2) }), refuse('w1')] as never)
+  expect(Buffer.byteLength(big)).toBeLessThan(SALVAGE_CAP + 200)
+  expect(big).toContain('truncated at 20 KB cap')
 })
 
 test('no-verdict counts result turns and resets on a clean turn or plain user text', () => {

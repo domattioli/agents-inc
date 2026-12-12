@@ -282,6 +282,34 @@ export function noVerdict(messages: readonly Msg[]): string | null {
   return `the host auto-mode classifier gave no verdict${name} ("${resultText(latest.content).slice(0, 200)}"). The host refused calls in three consecutive tool-result turns; this run stops after three no-verdict turns. Retry later or use a Claude rung.`
 }
 
+// Circuit breaker (agents_inc/install/no_verdict.py): Write/Edit calls whose result was a no-verdict refusal keep their
+// path and content, so the hand-back can carry the work the host never let land. Capped at SALVAGE_CAP bytes in total.
+export const SALVAGE_CAP = 20 * 1024
+const NO_VERDICT_RE = /^\s*The server-side auto mode classifier gave no verdict/i
+export function salvage(messages: readonly Msg[]): string {
+  const refused = new Set<unknown>()
+  for (const m of messages) {
+    if (m.role !== 'user') continue
+    for (const b of m.content ?? []) if (b.type === 'tool_result' && b.is_error === true && NO_VERDICT_RE.test(resultText(b.content))) refused.add(b.tool_use_id)
+  }
+  const out = ['SALVAGE (Write/Edit calls that got no verdict; review, then land them):']
+  let used = 0
+  for (const b of messages.flatMap(m => m.content ?? [])) {
+    if (b.type !== 'tool_use' || (b.name !== 'Write' && b.name !== 'Edit') || !refused.has(b.id)) continue
+    const input = (b.input ?? {}) as Record<string, unknown>
+    const file = String(input.file_path ?? input.path ?? '')
+    const body = String(input.content ?? input.new_string ?? '')
+    const head = `--- ${file}\n`
+    const room = SALVAGE_CAP - used - Buffer.byteLength(head)
+    if (room <= 0) { out.push('--- (further files dropped: 20 KB cap)'); break }
+    const bytes = Buffer.from(body)
+    if (bytes.length > room) { out.push(`${head}${bytes.subarray(0, room).toString()}\n[truncated at 20 KB cap]`); used = SALVAGE_CAP; continue }
+    out.push(head + body)
+    used += Buffer.byteLength(head) + bytes.length
+  }
+  return out.length > 1 ? out.join('\n') : ''
+}
+
 // Every message in order, every block kept: text as written, calls as name + JSON, results capped.
 export function render(messages: readonly Msg[]): string {
   const out: string[] = []
@@ -473,6 +501,7 @@ type LoopState = {
   warned: boolean // one handle-store warning per session
 }
 const states = new Map<Adapter, LoopState>()
+const gated = new Set<string>() // agents already checked by the circuit-breaker gate
 function stateFor(adapter: Adapter): LoopState {
   let S = states.get(adapter)
   if (!S) {
@@ -832,6 +861,19 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       return { turnId: e.turnId, index: e.index, answer: text, toolUses: [], stopReason: 'end_turn', usage: null }
     }
 
+    // Circuit breaker: while the Codex rungs are degraded, a write task is refused with the Claude rung to use; a
+    // read-only task (no write directories) runs. One gate call per agent; a failed call lets the step run.
+    if (adapter.provider === 'codex' && !gated.has(id)) {
+      gated.add(id)
+      const write = (S.dirs.get(id) ?? S.writeDirs).length > 0
+      const g = await verbCli($, adapter, ['gate', '--model', S.agent, ...(write ? ['--write'] : [])]).then(r => (r.code === 0 ? JSON.parse(r.out) as { action?: string; text?: string } : null), () => null)
+      if (g?.action === 'reroute' && g.text) {
+        const text = `${S.log} ${g.text} Step not sent.`
+        yield { kind: 'text', index: 0, text }
+        yield { kind: 'stop', stopReason: 'end_turn', usage: null }
+        return { turnId: e.turnId, index: e.index, answer: text, toolUses: [], stopReason: 'end_turn', usage: null }
+      }
+    }
     const t0 = await $.clock.now()
     // Shown live, not recorded: the window has something to show while luna works.
     yield { kind: 'thinking', index: 0, text: `${S.agent} is working on step ${e.index}…` }
@@ -973,7 +1015,13 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     const hand = tools.some(t => t.name === HANDBACK) || JSON.stringify(messages).includes(HANDBACK_CUE)
     const verdict = noVerdict(messages)
     if (verdict !== null) {
-      const text = `${S.agent} failed: ${verdict}`
+      const lost = salvage(messages)
+      const text = `${S.agent} failed: ${verdict}${lost ? `\n${lost}` : ''}`
+      if (adapter.provider === 'codex') {
+        // Best effort: two stops in one session within 60 minutes mark the Codex rungs degraded for 30 minutes.
+        const tool = /for (\w+) \(/.exec(verdict)?.[1] ?? ''
+        await verbCli($, adapter, ['no-verdict', '--model', S.agent, '--session', S.sessionId, '--tool', tool]).catch(() => undefined)
+      }
       const out = handback({ say: text, tools: [] }, hand)
       S.ran.set(id, { outcome: 'failed', usage: S.ran.get(id)?.usage ?? ZERO })
       yield { kind: 'text', index: 0, text }

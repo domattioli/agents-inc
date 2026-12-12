@@ -74,6 +74,11 @@ def session_start(paths: InstallPaths, host: str) -> str:
                  if warning == "WB_CLI_NOT_FOUND" else f" WARNING: {warning}.")
     if host == "claude" and "WB_CLI_NOT_FOUND" not in report.warnings:
         text += codex_route_text(paths)
+        try:
+            from . import no_verdict
+            if no_verdict.state(paths)["degraded"]:
+                text += f" {no_verdict.status_line(paths)}. Send write work to the Claude rung instead."
+        except Exception: pass
     if "INSTALL_STALE" in report.warnings:
         text += (" INSTALL_STALE means the installed bundle differs from the source checkout (after a clean git install:"
                  " HEAD moved to a commit with different bundle files; uncommitted edits do not count), so launcher and docs may"

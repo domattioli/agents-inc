@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- Codex-rung circuit breaker: the native loop records each no-verdict stop in `~/.local/state/agents-inc/no-verdict.jsonl`. Two stops in one session within 60 minutes mark the Codex rungs degraded for 30 minutes. While degraded, a write task for a Codex rung is refused with the Claude rung to use (terra to sonnet, sol and astra to opus, luna to haiku); read-only tasks still run. The stop hand-back carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap). `agents-inc native status` and the SessionStart reminder show the state.
+
 - The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
 
 ## [0.10.0] — 2026-12-09
