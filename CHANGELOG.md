@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
+
 ## [0.10.0] — 2026-12-09
 
 This release lets a lower rung call a higher rung, and makes slot `EFFORT` set the real effort. Install now sets the guest agent type switches, and DelegateAgent saves each reply to a file and reports a usage limit first. It also fixes native delegates that stopped on the first classifier no-verdict error.

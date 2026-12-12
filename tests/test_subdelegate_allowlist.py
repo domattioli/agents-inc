@@ -12,6 +12,7 @@ spec.loader.exec_module(mod)
 class AstraPinTest(unittest.TestCase):
     def test_current_pin_is_listed_explicitly(self):
         self.assertIn("gpt-6.2-astra", mod.FORBIDDEN)
+        self.assertIn("gpt-6.3-astra", mod.FORBIDDEN)
 
     def test_nested_call_to_new_pin_is_flagged(self):
         text = '"model": "gpt-6.2-astra"\nSUB-DELEGATE MODEL: gpt-6.2-astra — allowlist match: yes\n'
