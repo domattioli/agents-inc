@@ -144,7 +144,7 @@ for label in DSK RAM CPU GPU;do hasre "$base" "$label +([0-9][0-9]|--)" "$label 
 has "$base" 'EFF    HI' "EFF label + effort high = HI"
 has "$base" 'CTX    42' "CTX label + context 42"
 # Table labels: model names, sum rows, reset countdown (resets_at 0 is no data -> dash).
-for label in 'Fable 5.1' 'Opus 5.5' 'Sonnet 5.5' 'Haiku 4.5' 'GPT-6.2 Astra' 'GPT-6.2 Sol' 'GPT-6.1 Terra' 'GPT-6 Luna';do has "$base" "$label" "$label label";done
+for label in 'Fable 5.1' 'Opus 5.5' 'Sonnet 5.5' 'Haiku 4.5' 'GPT-6.3 Astra' 'GPT-6.2 Sol' 'GPT-6.1 Terra' 'GPT-6 Luna';do has "$base" "$label" "$label label";done
 has "$base" '5H —     Σ' "Claude 5H row: bar label, reset dash (resets_at 0), Σ"
 has "$base" '7D —     $' "Claude 7D row: bar label, reset dash (resets_at 0), \$"
 # Bar fill: 5 cells, n = (pct*5+50)/100, at least 1 when pct > 0. EFF high 60% = 3, Claude 5H 41% = 2,
@@ -163,7 +163,7 @@ has "$baseraw" $'\033[38;2;130;245;205mFable 5.1' "Fable 5.1 top-tier teal (raw)
 has "$baseraw" $'\033[38;2;112;213;186mOpus 5.5' "Opus 5.5 tier-2 teal (raw)"
 has "$baseraw" $'\033[38;2;95;182;167mSonnet 5.5' "Sonnet 5.5 tier-3 teal (raw)"
 has "$baseraw" $'\033[38;2;77;151;148mHaiku 4.5' "Haiku 4.5 tier-4 teal (raw)"
-has "$baseraw" $'\033[38;2;130;245;205mGPT-6.2 Astra' "GPT-6.2 Astra top-tier teal (raw)"
+has "$baseraw" $'\033[38;2;130;245;205mGPT-6.3 Astra' "GPT-6.3 Astra top-tier teal (raw)"
 has "$baseraw" $'\033[38;2;112;213;186mGPT-6.2 Sol' "GPT-6.2 Sol tier-2 teal (raw)"
 has "$baseraw" $'\033[38;2;95;182;167mGPT-6.1 Terra' "GPT-6.1 Terra tier-3 teal (raw)"
 has "$baseraw" $'\033[38;2;77;151;148mGPT-6 Luna' "GPT-6 Luna tier-4 teal (raw)"

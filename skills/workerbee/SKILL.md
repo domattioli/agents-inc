@@ -58,7 +58,7 @@ which model ids sit on each rung; edit `agents_inc/models.json` or
 | rung | provider | default (routing.json) | all ids (models.json) |
 |---|---|---|---|
 | executive | claude | `fable` | `fable` |
-| executive | codex | `gpt-6.2-astra` | `gpt-6-astra`, `gpt-6.2-astra` |
+| executive | codex | `gpt-6.3-astra` | `gpt-6-astra`, `gpt-6.2-astra`, `gpt-6.3-astra` |
 | orchestrator | claude | `opus` | `opus` |
 | orchestrator | codex | `gpt-6.2-sol` | `gpt-5.6-sol`, `gpt-6.1-sol`, `gpt-6.2-sol` |
 | workhorse | claude | `sonnet` | `sonnet` |
