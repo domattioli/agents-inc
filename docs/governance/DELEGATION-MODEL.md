@@ -31,6 +31,10 @@ Rungs (Executive, Orchestrator, Workhorse, Grunt) = model classes, never a role.
 - Any rung → a higher rung, as far as the host natively allows (D102): advisor, speckit clarify/analyze. Exception, not the usual flow. Upward model must be named in the allowlist; costs more quota per call; brief states it. Governed: Grunt never leads, so Grunt calls up only natively.
 - Depth cap 3 below CoS. Per-mandate budget: `FAN_OUT: width <n>, total <n>, depth <n>`; rung defaults + ceilings in D48; Lead reports `WORKERS SPAWNED: n`.
 
+## Failed checks and escalation
+
+A failed check means a supervisor verified returned output against the dispatch gate and found it red. Two failed checks for the same task and delegate trigger escalation by one rung with the same vendor. A quota pause counts as one failed attempt. A Lead may assign work with a recorded gate reason. A delegate's own result does not count.
+
 ## Chains (D46.11)
 
 - Grilling (bidirectional, before dispatch): operator ↔ CoS.
