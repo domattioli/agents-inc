@@ -9,7 +9,8 @@ from unittest import mock
 import os as _os, tempfile as _tempfile
 _os.environ["AGENTS_INC_REPLY_DIR"] = _tempfile.mkdtemp(prefix="agents-inc-replies-")  # #261: never the real home
 
-from agents_inc.install import doctor
+from agents_inc.install import doctor, no_verdict
+from agents_inc.install.paths import InstallPaths
 from tests import test_install_runtime
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -85,6 +86,58 @@ class DelegateFailuresTest(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 16)
             self.assertIn('overall DelegateAgent deadline 1s reached, process group killed', result['result']['content'][0]['text'])
             self.assertTrue(result['result']['isError'])
+
+
+class CircuitBreakerTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.paths = InstallPaths.for_home(Path(self._tmp.name))
+
+    def stop(self, ts, session='s1', rung='terra'):
+        no_verdict.record(self.paths, rung, 'Write', session, now=ts)
+
+    def test_trip_at_two_stops_only(self):
+        self.stop(1000)
+        self.assertFalse(no_verdict.state(self.paths, now=1001)['degraded'])
+        self.stop(1000 + 600)
+        s = no_verdict.state(self.paths, now=1700)
+        self.assertTrue(s['degraded'])
+        self.assertEqual(s['stops'], 2)
+        self.assertEqual(s['until'], 1600 + 30 * 60)
+
+    def test_stops_outside_window_or_other_session_do_not_trip(self):
+        self.stop(0)
+        self.stop(3601)
+        self.assertFalse(no_verdict.state(self.paths, now=3700)['degraded'])
+        self.stop(3700, session='other')
+        self.assertFalse(no_verdict.state(self.paths, now=3800)['degraded'])
+
+    def test_reset_after_thirty_minutes(self):
+        self.stop(0); self.stop(10)
+        self.assertTrue(no_verdict.state(self.paths, now=10 + 1799)['degraded'])
+        self.assertFalse(no_verdict.state(self.paths, now=10 + 1800)['degraded'])
+        self.assertIn('ok', no_verdict.status_line(self.paths, now=10 + 1800))
+
+    def test_reroute_mapping_and_read_only_allowed(self):
+        self.stop(0); self.stop(10)
+        for rung, claude in (('terra', 'sonnet'), ('sol', 'opus'), ('astra', 'opus'), ('luna', 'haiku')):
+            g = no_verdict.gate(self.paths, rung, True, now=20)
+            self.assertEqual((g['action'], g['to']), ('reroute', claude))
+            self.assertIn(claude, g['text'])
+            self.assertIn('2 no-verdict stops', g['text'])
+            self.assertEqual(no_verdict.gate(self.paths, rung, False, now=20)['action'], 'allow')
+        self.assertEqual(no_verdict.gate(self.paths, 'gemini', True, now=20)['action'], 'allow')
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, now=5000)['action'], 'allow')
+
+    def test_status_line_format(self):
+        self.stop(0); self.stop(10)
+        self.assertRegex(no_verdict.status_line(self.paths, now=20), r'^codex rungs: degraded until \d\d:\d\d \(2 no-verdict stops\)$')
+
+    def test_loop_records_gates_and_salvages(self):
+        text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
+        for expected in ('export function salvage(', 'SALVAGE_CAP = 20 * 1024', "['no-verdict', '--model'", "['gate', '--model'", "g?.action === 'reroute'"):
+            self.assertIn(expected, text)
 
 
 if __name__ == '__main__':
