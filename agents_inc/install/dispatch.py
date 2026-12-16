@@ -2159,6 +2159,16 @@ def run(args) -> int:
         print(f"dispatch: --run-dir {Path(args.run_dir).resolve()} is inside --cwd and not git-ignored; "
               "later snapshot verifies would see its files", file=sys.stderr)
         return EXIT_USAGE
+    jev_pick = None
+    if kind == "claude":  # optim-jev router port: Jev may move a Claude dispatch down the ladder, never up
+        from .. import jev_route
+        if jev_route.mode() != "off":
+            jev_pick = jev_route.route(model, slots, effort_set=effort is not None, allowed_efforts=_efforts_for)
+            if jev_pick.model != model:
+                print(f"agents-inc dispatch: jev-route {model} -> {jev_pick.model}", file=sys.stderr)
+                model = jev_pick.model
+            if jev_pick.effort and effort is None:
+                effort = jev_pick.effort
     run_id = new_run_id(model)
     run_dir = Path(args.run_dir or default_parent(cwd)).resolve() / run_id
     try:
@@ -2167,6 +2177,8 @@ def run(args) -> int:
         print(f"dispatch: cannot create run directory {run_dir}: {exc}", file=sys.stderr)
         return EXIT_USAGE
     print(f"agents-inc dispatch: run {run_id} dir {run_dir}", file=sys.stderr)  # 027 FR-007
+    if jev_pick is not None:
+        _write_json(run_dir / "jev_route.json", jev_pick.to_json())
     global _LIVE_SINK
     sink = _LIVE_SINK = EventSink(run_dir, safe_writes=_BROKER_SAFE_WRITES)
     sink.emit("agents-inc", {"type": "run.start", "run_id": run_id, "model": model, "kind": kind})

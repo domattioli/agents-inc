@@ -30,6 +30,12 @@ class TrialEnvTest(unittest.TestCase):
         self.assertEqual(out["HOME"], "/tmp/fake-home")
         self.assertTrue(out["PATH"].startswith("/tmp/fake-home/.local/bin:"))
 
+    def test_only_jev_arms_route(self):
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin", "AGENTS_INC_JEV_ROUTE": "apply"}, clear=True):
+            self.assertNotIn("AGENTS_INC_JEV_ROUTE", bench.trial_env(Path("/tmp/h"), "B"))
+            self.assertEqual(bench.trial_env(Path("/tmp/h"), "R")["AGENTS_INC_JEV_ROUTE"], "apply")
+            self.assertEqual(bench.trial_env(Path("/tmp/h"), "Radv")["AGENTS_INC_JEV_ROUTE"], "advise")
+
     def test_absent_auth_vars_are_not_invented(self):
         with mock.patch.dict(os.environ, {"PATH": "/usr/bin"}, clear=True):
             out = bench.trial_env(Path("/tmp/fake-home"))

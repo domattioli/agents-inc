@@ -6,6 +6,11 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Jev rung check for Claude dispatches, ported from optim-jev's router (`agents_inc/jev_route.py`). `AGENTS_INC_JEV_ROUTE=advise` asks Jev (TypeSafe System One, key in `TYPESAFE_API_KEY`) which model a dispatch needs and records the answer in the run's `jev_route.json`. `apply` also runs the dispatch on that model. Off by default. The requested model is the ceiling, so Jev can only move a dispatch down the ladder. Fable, Codex and free models are not routed, and neither is a dispatch whose slots set `RUNG`, `MODEL` or `FAN_OUT`. Any Jev failure keeps the requested model.
+- `tools/delegation_bench.py` arms `R` (B with the check applied) and `Radv` (B with the check recorded only). `tools/jev_route_replay.py` asks Jev about past dispatch run directories and re-prices their tokens at Jev's pick. That figure is an estimate with no quality check.
+
 ## [0.10.0] — 2026-12-09
 
 This release lets a lower rung call a higher rung, and makes slot `EFFORT` set the real effort. Install now sets the guest agent type switches, and DelegateAgent saves each reply to a file and reports a usage limit first. It also fixes native delegates that stopped on the first classifier no-verdict error.

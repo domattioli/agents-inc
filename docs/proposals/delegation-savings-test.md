@@ -120,3 +120,13 @@ Total about 5 working days plus quota time. The first PR (instrumentation) is in
 - Size S fixture: `fixtures/build-test-verify/S/`. The hidden judge scores 0/14 on an empty directory and 14/14 on a reference solution.
 - Harness: `tools/delegation_bench.py`. Per-arm isolated `HOME`, session env scrubbed, arms interleaved per rep, one JSON row per trial, `--rollup` prints the tables.
 - Linux limit: the broker refuses Claude Workers without macOS `sandbox-exec`, so on Linux the CoS dispatches to each rung directly and the nested Lead layer is not measured.
+
+## 10. Jev rung check (optim-jev router port)
+
+`agents_inc/jev_route.py` asks Jev, before a Claude dispatch launches, for the least capable model that will do the task. It uses the request format and question wording of optim-jev's router. The requested model is the ceiling, so Jev can only move a dispatch down. `AGENTS_INC_JEV_ROUTE=advise` records the pick in `jev_route.json`, `apply` also runs the dispatch on it, and `off` (the default) asks nothing.
+
+It is measured two ways:
+
+- **Live (the claim):** `tools/delegation_bench.py --arms B,R,Radv`. R minus B is what the check saves or costs end to end, against the same hidden acceptance cases. A run whose quality drops does not count toward any saving. Radv does the same work as B and logs Jev's pick per dispatch, so B's variance and Jev's counterfactual come from the same runs. The D10 rule holds: no percentage until n≥5 per cell.
+- **Retroactive (an estimate):** `tools/jev_route_replay.py --runs <dispatch-runs dirs>` asks Jev about dispatches that already ran, including earlier bench trials (`<out>/homes/*/.local/state/agents-inc/dispatch-runs`), and re-prices each run's recorded tokens at Jev's pick. It shows how often Jev would move work down and an upper bound on the saving. It cannot tell whether the cheaper model would have passed, so it is never reported as a saving. Runs made before `usage.json` existed get a pick but no price.
+

@@ -10,6 +10,9 @@ Arms
   C   agents-inc installed, agent gate enforce
   Acheap  as A0 but the session model is sonnet
   Bcheap  as B but the session model is sonnet (cheap supervisor, cheap delegates)
+  R   as B, plus the Jev rung check applied (AGENTS_INC_JEV_ROUTE=apply): Jev may move a Claude dispatch down
+  Radv  as B, Jev asked but not applied (advise): same work as B, plus Jev's counterfactual pick per dispatch
+  R and Radv need TYPESAFE_API_KEY in the calling environment (agents_inc/jev_route.py).
 
 Usage:
   python3 tools/delegation_bench.py --size S --arms A0,A1,B,C --n 1 --out <dir>
@@ -35,8 +38,9 @@ sys.path.insert(0, str(ROOT))
 from agents_inc.install.dispatch import claude_usage, CLAUDE_MODELS  # noqa: E402
 
 FIX = ROOT / "fixtures" / "build-test-verify"
-ARMS = ("A0", "A1", "B", "C", "Acheap", "Bcheap")
-AGENTS_INC_ARMS = ("B", "C", "Bcheap")
+ARMS = ("A0", "A1", "B", "C", "Acheap", "Bcheap", "R", "Radv")
+AGENTS_INC_ARMS = ("B", "C", "Bcheap", "R", "Radv")
+JEV_ARMS = {"R": "apply", "Radv": "advise"}
 SONNET_ARMS = ("Acheap", "Bcheap")
 SCRUB = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDECODE",
          "CLAUDE_PID", "CLAUDE_CODE_ENTRYPOINT", "SANDBOX_RUNTIME")
@@ -79,7 +83,7 @@ def arm_home(out: Path, arm: str) -> Path:
     return home
 
 
-def trial_env(home: Path) -> dict:
+def trial_env(home: Path, arm: str = "") -> dict:
     # Drop every CLAUDE_* variable: the calling host's flags (auto background tasks, effort, remote-session
     # wiring) otherwise leak into the trial and add ~25k tokens of host context. KEEP carries headless auth:
     # the fake HOME cannot see the macOS Keychain login.
@@ -87,6 +91,9 @@ def trial_env(home: Path) -> dict:
     env["HOME"] = str(home)
     env["PATH"] = f"{home / '.local/bin'}:{env.get('PATH', '')}"
     env.setdefault("AGENTS_INC_TURN_TIMEOUT_S", "1800")
+    env.pop("AGENTS_INC_JEV_ROUTE", None)   # only the Jev arms route, whatever the caller has set
+    if arm in JEV_ARMS:
+        env["AGENTS_INC_JEV_ROUTE"] = JEV_ARMS[arm]
     return env
 
 
@@ -148,6 +155,9 @@ def dispatch_usage(home: Path, since: float) -> list[dict]:
         if f.stat().st_mtime >= since:
             with_id = json.loads(f.read_text())
             with_id["run_id"] = f.parent.name
+            jr = f.parent / "jev_route.json"
+            if jr.is_file():
+                with_id["jev_route"] = json.loads(jr.read_text())
             rows.append(with_id)
     return rows
 
@@ -176,7 +186,7 @@ def run_trial(out: Path, size: str, arm: str, rep: int, timeout: int, auth_check
     version = subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip()
     t0 = time.time()
     try:
-        p = subprocess.run(argv, cwd=work, env=trial_env(home), capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(argv, cwd=work, env=trial_env(home, arm), capture_output=True, text=True, timeout=timeout)
         rc, stdout, stderr = p.returncode, p.stdout, p.stderr
     except subprocess.TimeoutExpired as e:
         rc, stdout, stderr = 124, e.stdout or "", "timeout"
@@ -230,6 +240,11 @@ def rollup(out: Path) -> str:
                      f"{a.get('traps_passed')}/{a.get('traps')} | {a.get('false_accept')} | {t['input_tokens']:,} | "
                      f"{t['output_tokens']:,} | {t['cache_read']:,} | {t['cache_write']:,} | {t['cost_usd']} | "
                      f"{r['seconds']} | {turns} | {len(r['delegate_usage'])} | {sub} |")
+    jev = [(r["trial"], d["jev_route"]) for r in rows for d in r["delegate_usage"] if d.get("jev_route")]
+    if jev:
+        lines += ["", "Jev rung checks (requested -> Jev's pick -> ran):", ""]
+        lines += [f"- {t}: {j['requested']} -> {j['jev_model'] or j['source']} -> {j['model']}"
+                  + (f" (failed: {j['failed']})" if j.get("failed") else "") for t, j in jev]
     lines += ["", "By model:", ""]
     for r in rows:
         bm = ", ".join(f"{m}: in {v['input_tokens']:,} out {v['output_tokens']:,} cr {v['cache_read']:,} cw {v['cache_write']:,}"
@@ -258,6 +273,8 @@ def main() -> None:
     bad = [x for x in arms if x not in ARMS]
     if bad:
         raise SystemExit(f"unknown arm(s): {bad}")
+    if any(x in JEV_ARMS for x in arms) and not os.environ.get("TYPESAFE_API_KEY"):
+        raise SystemExit("arms R/Radv need TYPESAFE_API_KEY: without it every dispatch falls back and the arm is just B")
     a.out.mkdir(parents=True, exist_ok=True)
     for rep in range(a.n):          # interleave arms within each rep
         for arm in arms:

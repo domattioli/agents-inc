@@ -2,3 +2,6 @@ agents-inc
 
 Required Notice: Copyright (c) 2026 Dominik Mattioli
 Required Notice: This software is also subject to the additional terms in LICENSE-AI.md (no AI training).
+
+agents_inc/jev_route.py follows the Jev request format and the routing question wording of optim-jev
+(https://github.com/Oqura-ai/optim-jev, src/optim_jev/tools/jev_router/policy.py), MIT License.
