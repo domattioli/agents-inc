@@ -1,5 +1,18 @@
 # Start here
 
+## Try it first
+
+```bash
+pipx install agents-inc
+agents-inc example
+```
+
+- The example needs no keys, no checkout and no model call.
+- It plants one defect in a temporary workspace, then runs one gate on it.
+- It writes nothing to global settings.
+- A red result is the expected success. The receipt names the defect and the gate.
+- Exit code 0 means the gate failed on the planted defect. Exit code 1 means something else went wrong.
+
 ## What this is
 
 agents-inc lets Claude Code hand work to other models. A supervising model (the Lead) splits a request among cheaper models (Workers) and checks what comes back. A stricter governed path adds a scripted check and a separate reviewer before a result counts. That path (`WORKERBEES_GOVERNANCE`) is off by default.
@@ -18,7 +31,7 @@ This page is for people who have not run it before. The other docs are written f
 ## Install (0.10.0)
 
 ```bash
-pip install agents-inc
+pipx install agents-inc
 agents-inc install
 agents-inc doctor      # the first line prints READY when the install works
 ```

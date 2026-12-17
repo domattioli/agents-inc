@@ -13,6 +13,19 @@ import uuid
 from pathlib import Path
 
 MAX_FRAME = 65536
+TRUSTED_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _child_env() -> dict:
+    """The environment of a dispatch child: the checkout-scripts opt-in removed, PYTHONPATH replaced (not prepended) by
+    the root of this installed package so a workspace cannot supply its own agents_inc."""
+    env = {k: v for k, v in os.environ.items() if k != "AGENTS_INC_CHECKOUT_SCRIPTS"}
+    env["PYTHONPATH"] = str(TRUSTED_ROOT)
+    return env
+
+
+def _dispatch_argv(*args: str) -> list[str]:
+    return [sys.executable, "-P", "-m", "agents_inc.install.cli", "dispatch", *args]
 TOOLS = [
     {"name": "submit", "description": "Start a governed dispatch in the configured workspace.",
      "inputSchema": {"type": "object", "required": ["model", "slots"], "properties": {
@@ -49,9 +62,8 @@ class Session:
         out = (job["dir"] / f"turn-{turn}.stdout").open("wb")
         err = (job["dir"] / f"turn-{turn}.stderr").open("wb")
         try:
-            job["process"] = subprocess.Popen([sys.executable, "-m", "agents_inc.install.cli", "dispatch", *args],
-                                              cwd=str(self.cwd), stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                              start_new_session=True)
+            job["process"] = subprocess.Popen(_dispatch_argv(*args), cwd=str(self.cwd), env=_child_env(),
+                                              stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True)
         finally:
             out.close()
             err.close()
@@ -140,8 +152,8 @@ class Session:
             # The subprocess is ours and has not produced a run directory yet.
             job["process"].terminate()
             return {"job_id": job_id, "status": "cancelling"}
-        proc = subprocess.run([sys.executable, "-m", "agents_inc.install.cli", "dispatch", "--cancel", str(run_dir)],
-                              cwd=str(self.cwd), capture_output=True, text=True, timeout=10, check=False, encoding="utf-8")
+        proc = subprocess.run(_dispatch_argv("--cancel", str(run_dir)), cwd=str(self.cwd), env=_child_env(),
+                              capture_output=True, text=True, timeout=20, check=False, encoding="utf-8")
         state = "cancel_requested" if proc.returncode == 0 and "cancelled group" in proc.stdout else "not_cancelled"
         return {"job_id": job_id, "status": state, "exit_code": proc.returncode, "detail": proc.stdout[-2000:]}
 

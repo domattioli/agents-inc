@@ -78,7 +78,8 @@ class FakeCliMixin:
 
 class GoldenTest(FakeCliMixin, CliBase):
     # spec 042 added tokens; goldens are pre-027 and frozen (fixtures/live-events/README.md)
-    ADDED = (re.compile(r" gates=\d+/\d+"), re.compile(r" claims=not-checked"))
+    AUDIT = r" sandbox=\S+ review=none accepted=not-recorded"  # spec 053: the sandbox value depends on the host
+    ADDED = (re.compile(r" gates=\d+/\d+"), re.compile(r" claims=not-checked"), re.compile(AUDIT))
     GATE_LINE = re.compile(r"^gate passed rc=0 cmd=.* last=.*\n?", re.M)  # the run prints `gate <state> rc=.. cmd=.. last=..`, no g<n> id
 
     def _strip_added(self, out: str) -> str:
@@ -102,6 +103,7 @@ class GoldenTest(FakeCliMixin, CliBase):
         # the stripped tokens and lines were really in the output
         self.assertEqual(len(re.findall(r" gates=1/1", out)), 1, out)
         self.assertEqual(len(re.findall(r" claims=not-checked", out)), 1, out)
+        self.assertEqual(len(re.findall(self.AUDIT, out)), 1, out)
         self.assertEqual(len(re.findall(r"^gate passed rc=0 cmd=", out, re.M)), 1, out)
 
     @unittest.skipIf(os.name == "nt", "dispatch fixtures require POSIX executables")

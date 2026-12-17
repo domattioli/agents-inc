@@ -49,7 +49,7 @@ class DoctorWarningsTest(unittest.TestCase):
         cache["client_version"] = "0.1.0"  # spec 047 D52.1: drift is claimed only from a catalog matching the installed codex
         cache["models"].append({"slug": "gpt-99-sol", "visibility": "list", "supported_in_api": True, "priority": 0,
                                 "supported_reasoning_levels": [{"effort": "low", "description": "x"}]})
-        self.codex_home = raw / "codex_home"; self.codex_home.mkdir()
+        self.codex_home = self.home / ".codex"; self.codex_home.mkdir()
         (self.codex_home / "models_cache.json").write_text(json.dumps(cache), encoding="utf-8")
         self.models = catalog.load(self.codex_home / "models_cache.json")
         self.drift = f"MODEL_DRIFT sol: pinned {MODEL_ALIASES['sol']}, newest gpt-99-sol"
@@ -95,7 +95,7 @@ class DoctorWarningsTest(unittest.TestCase):
         out = io.StringIO()
         stub_bin = Path(self.tmp.name) / "stub-bin"; stub_bin.mkdir()
         (stub_bin / "claude").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8"); (stub_bin / "claude").chmod(0o755)
-        env = {"CODEX_HOME": str(self.codex_home), "PATH": str(stub_bin) + os.pathsep + str(self.codex_bin) + os.pathsep + os.environ.get("PATH", "")}  # doctor needs a claude CLI; CI has none
+        env = {"PATH": str(stub_bin) + os.pathsep + str(self.codex_bin) + os.pathsep + os.environ.get("PATH", "")}  # doctor needs a claude CLI; CI has none
         with mock.patch.object(cli, "_paths", return_value=self.paths), mock.patch.dict(os.environ, env), mock.patch("agents_inc.install.doctor.dispatch_path_probe", return_value=True), contextlib.redirect_stdout(out):
             code = cli.main(["doctor"])
         lines = out.getvalue().splitlines()
@@ -106,7 +106,7 @@ class DoctorWarningsTest(unittest.TestCase):
 
     def test_cli_json_shape_unchanged(self):
         out = io.StringIO()
-        with mock.patch.object(cli, "_paths", return_value=self.paths), mock.patch.dict(os.environ, {"CODEX_HOME": str(CATALOG_DIR)}), mock.patch("agents_inc.install.doctor.dispatch_path_probe", return_value=True), contextlib.redirect_stdout(out):
+        with mock.patch.object(cli, "_paths", return_value=self.paths), mock.patch("agents_inc.install.doctor.dispatch_path_probe", return_value=True), contextlib.redirect_stdout(out):
             cli.main(["doctor", "--json"])
         self.assertEqual(set(json.loads(out.getvalue())), {"ready", "codes", "live", "warnings", "items"})
 

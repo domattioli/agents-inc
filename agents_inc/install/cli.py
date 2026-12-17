@@ -493,7 +493,7 @@ def main(argv=None):
     p = subs.add_parser("native", help="guest agent types: native subagent types answered by a non-Claude model (spec 038)"); p.add_argument("verb", choices=("status", "on", "off", "allow", "default", "deny", "begin", "end", "step", "no-verdict", "gate")); p.add_argument("target", nargs="?", help="nickname or all (on|off); provider (allow)"); p.add_argument("scope", nargs="?"); p.add_argument("--model"); p.add_argument("--provider"); p.add_argument("--workspace"); p.add_argument("--write-dir", action="append", help="a directory the free model may write (allow; repeatable; default .scratch)"); p.add_argument("--json", action="store_true"); p.add_argument("--session"); p.add_argument("--agent"); p.add_argument("--cwd", default="."); p.add_argument("--outcome", choices=("done", "failed", "quota-paused", "aborted")); p.add_argument("--usage"); p.add_argument("--task"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="step: give up on the provider after SECONDS (exit 124)"); p.add_argument("--thread", metavar="FILE", help="step: accepted and ignored; stateless models resend the whole conversation"); p.add_argument("--tool", help="no-verdict: the tool call that got no verdict"); p.add_argument("--write", action="store_true", help="gate: the task writes files")
     p = subs.add_parser("handles", help="list or retire persisted delegate handles (spec 048)"); p.add_argument("verb", choices=("list", "retire")); p.add_argument("id", nargs="?"); p.add_argument("--agent"); p.add_argument("--session"); p.add_argument("--cwd", default="."); p.add_argument("--json", action="store_true")
     p = subs.add_parser("narrate", help="speak a short digest of each new Claude Code assistant message (prototype)"); p.add_argument("verb", choices=("on", "off", "status", "run")); p.add_argument("--summarizer", choices=("luna", "local"), default="luna"); p.add_argument("--voice", default="Samantha"); p.add_argument("--transcript"); p.add_argument("--decide-only", action="store_true"); p.add_argument("--once", action="store_true"); p.add_argument("--dry-run", action="store_true")
-    subs.add_parser("rollback"); p = subs.add_parser("uninstall"); p.add_argument("--dry-run", action="store_true")
+    subs.add_parser("example", help="offline example: plant one defect in a temporary workspace and catch it with a gate"); subs.add_parser("rollback"); p = subs.add_parser("uninstall"); p.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv); paths = _paths()
     if args.command in OPERATOR_ONLY:
         from .dispatch import caller_sandbox  # lazy: dispatch imports from cli
@@ -530,6 +530,9 @@ def main(argv=None):
         if args.command == "narrate":
             from .. import narrate  # works before the receipt check: the flag file and watcher need no install receipt
             return narrate.run_cli(args, paths.home)
+        if args.command == "example":
+            from . import example  # reads nothing from HOME: works before the receipt check
+            return example.run()
         if args.command == "dispatch" and (args.rules or args.print_template):
             from . import rules  # reads nothing: works before the receipt check
             sys.stdout.write(rules.rules_listing() if args.rules else rules.slots_template()); return 0

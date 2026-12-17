@@ -9,6 +9,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from .paths import codex_home
 from .live_events import _stream_run
 from .read_denylist import DENY_PATHS_ENV, SECRET_READ_GLOBS, encode_deny_paths, override_deny_paths
 
@@ -188,7 +189,7 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     # copies its PNG into cwd. Codex skills (imagegen and others) are instruction files the model reads with
     # shell commands. Read only; the rest of ~/.codex (auth.json, config, sessions) stays unreadable.
     for name in CODEX_READABLE:
-        grants[_toml_key(Path(os.path.realpath(home)) / ".codex" / name)] = "read"
+        grants[_toml_key(codex_home(os.path.realpath(home)) / name)] = "read"
     for name in HARD_DENY:
         grants[f'"{os.path.realpath(home)}/{name}"'] = "none"
     for path in extra_read:  # e.g. the dispatch snapshot outside cwd; files only
@@ -200,9 +201,9 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     # Exact denies last so no later read/write grant (cwd, extra_read, extra_write) can reopen them (sol 0.9.0 #1, #2).
     if read_parity:
         custom_home = os.environ.get("CODEX_HOME")
-        auth_homes = [Path(os.path.realpath(home)) / ".codex"] + ([Path(os.path.realpath(custom_home))] if custom_home else [])
-        for codex_home in auth_homes:
-            grants[_toml_key(codex_home / "auth.json")] = "none"
+        auth_homes = [codex_home(os.path.realpath(home))] + ([Path(os.path.realpath(custom_home))] if custom_home else [])
+        for auth_home in auth_homes:
+            grants[_toml_key(auth_home / "auth.json")] = "none"
         for path in override_deny_paths():  # D99 overrides, plus paths a scrubbed broker env carries
             grants[_toml_key(path)] = "none"
     return grants
@@ -330,7 +331,7 @@ def lead_codex_home(slug: str) -> Path:
     """Isolated CODEX_HOME for a broker Lead: only auth.json and sessions (symlinks) and a one-line config.toml,
     so the operator's MCP servers and config never load. Never copies or reads auth.json. Caller removes it
     with shutil.rmtree (does not follow symlinks)."""
-    real = Path.home() / ".codex"
+    real = real_codex_home()
     auth = real / "auth.json"
     if not auth.is_file():
         raise FileNotFoundError(f"WB_CODEX_AUTH_MISSING: {auth} not found; log in to Codex first")
@@ -451,7 +452,7 @@ CATALOG_WARM_COMMAND = 'codex debug models > /dev/null'
 def real_codex_home() -> Path:
     """The operator's Codex home, the directory lead_codex_home links auth.json from. CODEX_HOME is not followed, so the
     catalog source and the credential source are always the same directory."""
-    return Path.home() / ".codex"
+    return codex_home(Path.home())
 
 
 def cache_entry(cache: dict, slug: str) -> dict | None:
@@ -731,6 +732,8 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
                 env = {**(os.environ if env is None else env), "CODEX_HOME": str(lead_home)}
             if not host_tools:  # a tool-free run has no tool to deny; the deny profile would replace `-s read-only`
                 deny += (lead_home,)
+        elif "CODEX_HOME" in (os.environ if env is None else env):  # D105: no isolated home, so no inherited profile
+            env = {k: v for k, v in (os.environ if env is None else env).items() if k != "CODEX_HOME"}
         prompt = prompt_stream.read()  # text, never the stream: StringIO has no fileno
         extra = {}
         if resume_thread is not None:

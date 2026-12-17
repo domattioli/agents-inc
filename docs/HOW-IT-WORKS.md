@@ -204,7 +204,7 @@ scripts/watch.sh <stderr>
   - **Review**
     - Use `--sandbox read-only` for review-only work.
   - **Caller sandbox**
-    - `agents-inc dispatch` refuses to start from inside the Claude Code Bash sandbox or a Codex sandbox, because that sandbox blocks the provider API. It exits 69 with `detail=caller-sandboxed`. A Codex Desktop caller is detected before checkout scripts are pinned and reports `caller-sandboxed-codex`; rerun it with host-approved elevation or in a normal terminal. In Claude Code, `agents-inc install` adds `"agents-inc dispatch *"` to `sandbox.excludedCommands` (D65), and repair replaces the older broad entry.
+    - `agents-inc dispatch` refuses to start inside a sandbox, because the sandbox blocks the provider API. It exits 69 with `detail=caller-sandboxed`. Inside a Codex sandbox it always refuses, with `caller-sandboxed-codex`. Inside the Claude Code Bash sandbox it refuses a Codex delegate, and a Claude delegate too unless the provider API is reachable. A Codex Desktop caller is detected before checkout scripts are pinned and reports `caller-sandboxed-codex`; rerun it with host-approved elevation or in a normal terminal. In Claude Code, `agents-inc install` adds `"agents-inc dispatch *"` to `sandbox.excludedCommands` (D65), and repair replaces the older broad entry.
 
 ## Irreversible actions
 
@@ -359,6 +359,61 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
   - A Codex Lead can request Workers without holding provider credentials. The CoS runs `agents-inc dispatch --serve <run-dir>`; the Lead drops JSON requests into `inbox/`, waits with `agents-inc dispatch --wait <run-dir> <request-id>`, and reads back each result and report (D51).
   - `agents-inc run --lead <run-dir>` starts an MCP server for the Lead, with no write access to the run directory and an isolated CODEX_HOME. The file inbox remains the fallback.
 
+### Gates, consent and cancel
+
+- Gate environment
+  - A gate gets a fixed list of variables and no others. Names: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `TZ`, `VIRTUAL_ENV`, `CONDA_PREFIX`, `CI`, `LANG`, `LC_ALL`, `LC_CTYPE`, `LC_COLLATE`, `LC_MESSAGES`, `LC_NUMERIC`, `LC_TIME`, `LC_MONETARY`, `CARGO_HOME`, `RUSTUP_HOME`, `GOPATH`, `GOROOT`, `JAVA_HOME`, `NVM_DIR`, `PYENV_ROOT`, `LD_LIBRARY_PATH`.
+  - On Windows, the list also has `SYSTEMROOT`, `WINDIR`, `COMSPEC`, `PATHEXT`, `TEMP`, `TMP` and `USERPROFILE`.
+  - Proxy variables are not in the list, because their values can hold credentials.
+  - `TMPDIR` is the sandbox's private directory when a sandbox runs. Otherwise it is yours.
+  - A name that contains `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL` (any case) never passes.
+  - The list limits names only. An allowed name passes with its value.
+  - The same environment applies with and without a sandbox.
+  - The environment filter does not restrict file access. A gate without a sandbox has your user's file access.
+- Passing one more value
+  - Set it in the gate's `argv` with `env`: `"argv": ["env", "NAME=value", "python3", "-m", "unittest", "tests.test_x"]`.
+  - The gate entry has no `env` key.
+  - A `NAME=value` whose name contains `KEY`, `TOKEN`, `SECRET` or `PASSWORD` refuses the gate (`gate-refused`).
+- Outcome line
+  - It states returned, checks, review and accepted as separate facts.
+  - `sandbox=sandbox-exec`: the gates ran in a sandbox.
+  - `sandbox=none`: the gates ran without a sandbox and without consent.
+  - `sandbox=none(consented)`: the gates ran without a sandbox, and consent is stored.
+  - `sandbox=not-run`: no gate ran.
+  - `review=none`: the dispatch route has no review step.
+  - `accepted=not-recorded`: dispatch does not record acceptance. Record the verdict with `agents-inc ledger append --run-id <run> --verdict pass|fail`.
+  - These tokens come before the resume hint, which stays last.
+- Reasons for `unverified`
+  - `gates-unsandboxed`: every gate passed, the gates ran without a sandbox, and there is no consent. Exit code 4.
+  - `consent-changed`: the settings file changed during unsandboxed gates. A file created during the run counts as changed. Exit code 4. A `red` result stays `red`.
+  - A failed gate gives `red` with exit code 1.
+- Consent
+  - Store `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Merge it into the existing content.
+  - Dispatch reads the file before each launch, resume included. It never reads consent from a flag, an environment variable, the slots file or `run.json`.
+  - Any other value gives no consent and one line on stderr.
+  - Consent labels the outcome line. It does not stop code from running as you.
+- Script source
+  - Dispatch and dry run load the installed checker scripts.
+  - A direct CLI call from a checkout loads that checkout's scripts only when `AGENTS_INC_CHECKOUT_SCRIPTS=1` is set. The outcome then shows `lint=checkout`. See [CONTRIBUTING](CONTRIBUTING.md#edit-the-checker-scripts).
+  - Delegates, broker Workers and the MCP server never use the variable.
+- Cancel
+  - `agents-inc dispatch --cancel <run-dir>` prints one line and exits with a code from this table.
+
+| Line | Exit code | Meaning |
+|---|---|---|
+| `nothing to cancel` | 0 | The run is finished and no resumed turn is active, or no delegate was recorded, or the group is already gone. |
+| `cancelled group <pgid>` | 0 | The group was confirmed gone after SIGTERM. |
+| `cancelled group <pgid> (killed)` | 0 | The group was confirmed gone after SIGKILL and a 2 second wait. |
+| `cancel-denied group <pgid>` | 1 | Permission was refused, and the leader is alive with the recorded start time. |
+| `cancel-unknown group <pgid>` | 1 | The leader's identity is not proven before the first signal. No signal is sent. |
+| `cancel-unknown group <pgid>` | 1 | Signals were sent, but the group is still there after SIGKILL, or the leader changed during the wait. The end is not proven. |
+
+  - A signal goes only to a group whose leader has the recorded start time. The run record is marked `cancelled` only when the group is confirmed gone.
+  - A cancelled run has `rc` 130.
+  - A cancel during a resumed turn stops that turn and keeps the older outcome. The resuming process writes the result of its turn.
+  - On Windows there is no process group to signal, so cancel prints `nothing to cancel`.
+  - In a container without an init process, a killed delegate can stay a zombie. Cancel then reports `cancel-unknown`. Start the container with `docker run --init`.
+
 ## Speckit pipeline and grilling
 
 - Binding
@@ -404,7 +459,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 
 - Pins (D52)
   - Each Codex alias is pinned to one versioned slug in `agents_inc/routing.json`. The runtime and the `@alias` router both read it. A pin never moves on its own.
-  - `agents-inc models` prints one line per alias: pin, newest slug of the same family, `DRIFT` or `ok`. It reads `$CODEX_HOME/models_cache.json` or `~/.codex/models_cache.json`, never the network. Only listed, API-supported slugs count; the highest version wins.
+  - `agents-inc models` prints one line per alias: pin, newest slug of the same family, `DRIFT` or `ok`. It reads `~/.codex/models_cache.json`; `CODEX_HOME` is ignored. It never uses the network. Only listed, API-supported slugs count; the highest version wins.
   - `agents-inc models bump <alias> [slug]` moves one pin, rewrites `routing.json`, adds a `models.json` entry, and records a manual pin so sync skips the alias; `--unpin` releases it. It refuses with exit 2 when the slug is not in the catalog or is already pinned, and never runs git. Run it from a checkout.
 - Sync (0.3.0, #57)
   - `python3 -m agents_inc.model_sync` promotes the newest Codex slug per persona into `routing.json` and `models.json`, never downgrades, and skips pinned aliases. `--apply` writes; without it the run only reports. `--openrouter` also refreshes the OpenRouter catalog.

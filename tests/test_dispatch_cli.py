@@ -26,6 +26,7 @@ STATUS_RE = re.compile(r"^dispatch \S+ \S+ rc=-?\d+ report=(COMPLIANT|NON-COMPLI
                        r"( reason=\S+)?( detail=\S+)?"
                        r"( gates=\d+/\d+( failed:\S+)?( not-checked:\S+)?)?( claims=(not-checked|checked:\d+ unsupported))?( omitted=\S+)?( weak=\S+)?( scope=not-checked:\S+ attribution=unknown)?"
                        r" out=\S+stdout(\.\d+)?\.md"
+                       r" sandbox=(not-run|sandbox-exec|none(\(consented\))?) review=\S+ accepted=not-recorded"
                        r"( \(resume with --resume /\S+\))?$")
 EXTRA_LINE_RE = re.compile(r"^(gate |report-fault )")  # 042: gate and report-fault lines follow the one status line
 
@@ -52,6 +53,14 @@ def tearDownModule():
     _ALLOW.stop()
 
 
+def write_gate_consent(home: Path) -> None:
+    """053: green outcomes need unsandboxed-gate consent in the fake HOME's settings file; it also holds with a sandbox."""
+    path = Path(home) / ".config/agents-inc/settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"gates": {"unsandboxed": "allow"}}), encoding="utf-8")
+
+
+
 def _git_repo(root: Path) -> Path:
     repo = root / "repo"
     repo.mkdir()
@@ -70,11 +79,12 @@ class CliBase(unittest.TestCase):
         self.repo = _git_repo(self.root)
         self.runs = self.root / "runs"
         # Home without handoff-lint so results do not depend on the host.
-        self.env = mock.patch.dict("os.environ", {"HOME": str(self.root)})
+        self.env = mock.patch.dict("os.environ", {"HOME": str(self.root), "USERPROFILE": str(self.root)})
         self.env.start()
         self.env_home = mock.patch.dict("os.environ", {}, clear=False)
         self.env_home.start()
         os.environ.pop("AGENTS_INC_HOME_REPO", None)
+        write_gate_consent(self.root)
 
     def tearDown(self):
         self.env_home.stop()
@@ -891,7 +901,9 @@ class ScriptsSourceTest(CliBase):
             subprocess.run(cmd, cwd=self.co, check=True, capture_output=True)
 
     def _go(self, cwd, during=None):
-        with mock.patch.object(dispatch, "launch", side_effect=_fake_launch(during=during)):
+        # 053: checkout scripts are opt-in per call; dispatch pops the variable after use
+        with mock.patch.dict(os.environ, {dispatch.CHECKOUT_SCRIPTS_VAR: "1"}), \
+                mock.patch.object(dispatch, "launch", side_effect=_fake_launch(during=during)):
             return self._main("--slots", str(self._slots()), "--model", "haiku", "--cwd", str(cwd),
                               "--run-dir", str(self.runs))
 

@@ -2,7 +2,7 @@
 
 # agents-inc
 
-<p align="center"><strong>Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, a script checks every result, and a reviewer must accept it. You stay in charge and approve what matters. The project is experimental, and the governed path is off until you turn it on.</strong></p>
+<p align="center"><strong>Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, and you stay in charge of what gets accepted. The project is experimental, and the governed path is off until you turn it on.</strong></p>
 
 <p align="center"><strong><a href="https://github.com/domattioli/agents-inc/blob/main/docs/START-HERE.md">New here? Start with the guide: install, set up providers and run your first job.</a></strong></p>
 
@@ -51,17 +51,71 @@ Workers take routine work, and the Lead manages them. An author never grades its
 
 Requirements: Python 3.11 or later, Bash 3.2 or later, `jq`, `curl`, and the Claude Code CLI signed in to an Anthropic subscription. The Codex CLI is optional; when present, it serves the Codex rungs and cross-vendor review.
 
+### License limits
+
+agents-inc is licensed under the PolyForm Small Business License 1.0.0, plus terms that forbid AI training. Use for the benefit of a company is a permitted purpose only when the company has fewer than 100 total individuals working as employees and independent contractors, and less than 1,000,000 USD (2019) total revenue in the prior tax year. The revenue limit rises with the U.S. Bureau of Labor Statistics consumer price index for all urban consumers (U.S. city average, all items, not seasonally adjusted, 1982–1984=100). Read the full terms in [LICENSE](https://github.com/domattioli/agents-inc/blob/main/LICENSE) before you install.
+
+### Install
+
+Use pipx or a virtual environment. Do not install into the system Python.
+
 ```bash
-pip install agents-inc
+pipx install agents-inc
 agents-inc install     # skills ship in the package; no checkout needed
 agents-inc doctor      # first line prints READY when the install works
 ```
 
+```bash
+python3 -m venv ~/.venvs/agents-inc
+~/.venvs/agents-inc/bin/pip install agents-inc
+~/.venvs/agents-inc/bin/agents-inc install
+~/.venvs/agents-inc/bin/agents-inc doctor
+```
+
 Restart Claude Code (and Codex, if used) after the install. `agents-inc install --without-codex` skips Codex on purpose. To install from a git checkout instead, pass `--source <checkout>`. Optional Gemini, Mistral and OpenRouter keys, the setup decision tree and key storage rules are in [docs/START-HERE.md](https://github.com/domattioli/agents-inc/blob/main/docs/START-HERE.md).
+
+### Platforms
+
+Gate isolation depends on the operating system. The dispatch route does not run a review step on any platform.
+
+| System | Gate isolation | Result when every gate passes |
+|---|---|---|
+| macOS | Each gate runs under its own `sandbox-exec` profile. | `green` |
+| Linux | None. Gates run with your user's file access. | `unverified` (`gates-unsandboxed`, exit 4) until you store consent |
+| Windows | None. There is no `sandbox-exec`. | `unverified` (`gates-unsandboxed`, exit 4) until you store consent |
+
+A dispatch that starts inside the Claude Code Bash sandbox, with the provider API reachable, cannot start `sandbox-exec`. Its gates then run without one, and the result is the same as on Linux.
+
+**What isolates each route.** The route matters as much as the operating system.
+
+| Route | macOS | Linux | Windows |
+|---|---|---|---|
+| Direct Claude delegate (`agents-inc dispatch`) | No wrapper. Only the tool permissions in the Claude call limit it. | Same as macOS. Not tested. | Same as macOS. Not tested. |
+| Broker Claude Worker | Runs under `sandbox-exec` with a profile that limits writes. | Refused (`no-sandbox-backend`). | Refused (`no-sandbox-backend`). |
+| Codex delegate | The Codex CLI's sandbox (`read-only` or `workspace-write`, set by agents-inc). | The Codex CLI's sandbox. Not tested here. | The Codex CLI's sandbox. Not tested here. |
+| Guest agent type in Claude Code (`agents-inc:luna` and others) | The host runs the tools, under Claude Code's permission rules and Bash sandbox. agents-inc adds no wrapper. | Same. Not tested. | Same. Not tested. |
+
+On Windows, `agents-inc dispatch --cancel` cannot signal a delegate. It prints `nothing to cancel`. The test suite is not yet ported to Windows ([#138](https://github.com/domattioli/agents-inc/issues/138)).
+
+Only a route with a review step records a reviewing model. Dispatch records `review=none` and `accepted=not-recorded`. The governed path has a reviewer, and it is off by default.
+
+### Gates without a sandbox
+
+`unverified reason=gates-unsandboxed` means every gate passed, but the gates ran without a sandbox and you have not stored consent. The run cannot end `green` until you store consent.
+
+To store consent, add this to `~/.config/agents-inc/settings.json`. Merge it into the existing content: keep every other key, and add the `gates` object if it is missing.
+
+```json
+{"gates": {"unsandboxed": "allow"}}
+```
+
+Dispatch reads the file before each launch. If the file changes between the launch and the end of gates that ran without a sandbox, the result becomes `unverified reason=consent-changed`. A red result stays red.
+
+Consent is a label. It makes the outcome line honest. It is not a barrier against code that runs as you. The gate environment filter does not restrict file access.
 
 ### Hooks this installs
 
-`agents-inc install` adds these hooks to `~/.claude/settings.json`, plus `"agents-inc dispatch *"` (the only pattern) under `sandbox.excludedCommands` so a sandboxed Bash can start a dispatch (each delegate and each gate still gets its own `sandbox-exec`). It prints the entries first and asks before writing; `--yes` skips the question, and with no terminal and no `--yes` it writes nothing and prints the command to run. `--no-sandbox-exclude` leaves the exclusion out. `install` and `repair` replace an older `"agents-inc *"` entry and the dropped `run`, `repair` and `install` entries with that one. `agents-inc run`, `repair` and `install` are run by the operator in a terminal; from a sandboxed session they refuse (exit 69) and print the command line to run. `agents-inc unwire` removes only these entries.
+`agents-inc install` adds these hooks to `~/.claude/settings.json`, plus `"agents-inc dispatch *"` (the only pattern) under `sandbox.excludedCommands` so a sandboxed Bash can start a dispatch (a broker Claude Worker runs under `sandbox-exec`; a direct Claude delegate runs without a wrapper and is limited by its tool permissions; a Codex delegate uses the Codex sandbox; on macOS each gate runs under `sandbox-exec`, and on Linux and Windows gates run without one). It prints the entries first and asks before writing; `--yes` skips the question, and with no terminal and no `--yes` it writes nothing and prints the command to run. `--no-sandbox-exclude` leaves the exclusion out. `install` and `repair` replace an older `"agents-inc *"` entry and the dropped `run`, `repair` and `install` entries with that one. `agents-inc run`, `repair` and `install` are run by the operator in a terminal; from a sandboxed session they refuse (exit 69) and print the command line to run. `agents-inc unwire` removes only these entries.
 
 Install also asks, once per free provider, whether guest agents may start in any workspace (`all`), ask each time (`ask`) or never run (`none`). A run with no terminal asks nothing. Set it with `--allow-provider <p> --allow-scope all|ask|none`, and change it later with `agents-inc native default <p> all|ask|none` (D94). Each per-user default path has one environment override; the list is in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#path-overrides).
 
@@ -157,7 +211,7 @@ The full description, including the delegation limits, the 14-element prompt con
 - The governed path is off by default, so a fresh install does not run the enforced cross-vendor review.
 - Cross-vendor review catches disagreement between models. It does not catch a blind spot that both vendors share.
 - Deterministic checks cover what a script can express, such as a file, a quote or an exit code. They do not replace human judgment on scope or design.
-- `agents-inc dispatch` must run outside the Claude Code or Codex sandbox, because the sandbox blocks the provider API. Inside it, dispatch exits 69 before any delegate starts and prints the fix: add `"agents-inc dispatch *"` to `sandbox.excludedCommands`. `agents-inc install` and `repair` add that entry; `agents-inc doctor` warns `WB_SANDBOX_EXCLUDE_MISSING` when it is gone.
+- `agents-inc dispatch` must run outside a sandbox, because the sandbox blocks the provider API. Inside a Codex sandbox it always refuses. Inside the Claude Code Bash sandbox it refuses a Codex delegate, and a Claude delegate too unless the provider API is reachable. A refusal exits 69 before any delegate starts and prints the fix: add `"agents-inc dispatch *"` to `sandbox.excludedCommands`. `agents-inc install` and `repair` add that entry; `agents-inc doctor` warns `WB_SANDBOX_EXCLUDE_MISSING` when it is gone.
 - Free-model capacity varies: a probe on 2026-09-29 found 429 or capacity errors on several free models ([docs/BENCH.md](https://github.com/domattioli/agents-inc/blob/main/docs/BENCH.md)). Artifacts stay local; remote publication (Bindle Backend B) is not built.
 
 Updates: new sessions and `agents-inc doctor` tell you when a newer release is on PyPI (one check a day; `AGENTS_INC_NO_UPDATE_CHECK=1` turns it off).

@@ -90,10 +90,15 @@ class ScriptsTampered(RuntimeError):
     """025 (#104): a trusted copy of a checkout script no longer matches the sha256 recorded at launch."""
 
 
+CHECKOUT_SCRIPTS_VAR = "AGENTS_INC_CHECKOUT_SCRIPTS"
+
+
 def scripts_dir(cwd: Path) -> tuple[Path, str]:
-    """(<cwd>/skills/workerbee/scripts, "checkout") when cwd holds agents_inc/install/dispatch.py and the four
-    workerbee scripts as regular files (a symlink counts as missing) and is not inside the installed bundle;
-    else (SCRIPTS, "installed")."""
+    """(<cwd>/skills/workerbee/scripts, "checkout") only when AGENTS_INC_CHECKOUT_SCRIPTS=1 is set on a direct CLI call
+    (never in a Worker), cwd holds agents_inc/install/dispatch.py and the workerbee scripts as regular files (a symlink
+    counts as missing) and is not inside the installed bundle; else (SCRIPTS, "installed")."""
+    if os.environ.get(CHECKOUT_SCRIPTS_VAR) != "1" or os.environ.get("AGENTS_INC_WORKER") == "1":
+        return SCRIPTS, "installed"
     scripts = Path(cwd) / "skills/workerbee/scripts"
     probes = [Path(cwd) / "agents_inc/install/dispatch.py"] + [scripts / n for n in PINNED_SCRIPTS]
     if (not Path(cwd).resolve().is_relative_to(REPO_ROOT.resolve())
@@ -1449,16 +1454,78 @@ def gate_sandbox_profile(cwd: Path, home: Path, tmpdir: str, network: bool = Fal
     return claude_sandbox_profile(cwd, home, tmpdir) + ("" if network else "(deny network*)\n")
 
 
+GATE_ENV_NAMES = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "TZ", "VIRTUAL_ENV", "CONDA_PREFIX", "CI", "LANG",
+                  "LC_ALL", "LC_CTYPE", "LC_COLLATE", "LC_MESSAGES", "LC_NUMERIC", "LC_TIME", "LC_MONETARY",
+                  "CARGO_HOME", "RUSTUP_HOME", "GOPATH", "GOROOT", "JAVA_HOME", "NVM_DIR", "PYENV_ROOT", "LD_LIBRARY_PATH",
+                  "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE")  # no proxy names: values can hold credentials
+GATE_ENV_SECRET_RE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL", re.IGNORECASE)
+_CONSENT: tuple[bool, str] | None = None  # (consent, settings digest) taken before the launch in progress; never persisted
+
+
+def gates_consented(warn: bool = False) -> tuple[bool, str]:
+    """Spec 053 FR-001: (consent, content digest of the settings file). Consent is `gates.unsandboxed == "allow"` in the
+    user's settings file; a missing file or key is no consent, any other value no consent plus one stderr line. A missing
+    file has its own digest, so a file created later reads as changed, and so has an unreadable one. warn: print the one
+    stderr line for an invalid or unreadable file (only _take_consent does)."""
+    from .paths import InstallPaths
+    path = InstallPaths.for_home(Path.home()).settings
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return False, "missing"
+    except OSError:
+        if warn:
+            print(f"dispatch: cannot read {path}: no consent", file=sys.stderr)
+        return False, "unreadable"
+    digest = _sha256_bytes(raw)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except ValueError:
+        data = None
+    gates = data.get("gates") if isinstance(data, dict) else None
+    value = gates.get("unsandboxed") if isinstance(gates, dict) else None
+    if value == "allow":
+        return True, digest
+    explicit_null = isinstance(gates, dict) and "unsandboxed" in gates
+    if warn and (value is not None or explicit_null or not isinstance(data, dict)
+                 or ("gates" in data and not isinstance(gates, dict))):
+        print(f"dispatch: ignoring invalid gates.unsandboxed in {path}: only \"allow\" gives consent", file=sys.stderr)
+    return False, digest
+
+
+def _take_consent() -> tuple[bool, str]:
+    """Keep the consent and digest in memory before a launch (resume included)."""
+    global _CONSENT
+    _CONSENT = gates_consented(warn=True)
+    return _CONSENT
+
+
+def gate_env(tmp: str | None = None) -> dict:
+    """Spec 053 FR-004: the environment of a gate, both branches. A fixed list of names; TMPDIR is the sandbox's private
+    directory when one exists, else the parent's; a name with KEY, TOKEN, SECRET, PASSWORD or CREDENTIAL never passes."""
+    env = {k: os.environ[k] for k in GATE_ENV_NAMES if k in os.environ}
+    if tmp is not None:
+        env["TMPDIR"] = tmp
+    elif "TMPDIR" in os.environ:
+        env["TMPDIR"] = os.environ["TMPDIR"]
+    return {k: v for k, v in env.items() if not GATE_ENV_SECRET_RE.search(k)}
+
+
 def _run_gates(spec: dict, report_path: Path | None = None) -> tuple[list, str | None]:
     """D58: run each structured gate with no shell after the delegate exits. Return (results, reason). Each row carries
     state (passed, failed, not-checked), reason and last_line (spec 042). The reason is the first that applies of
-    gate-refused, gate-timeout, gate-failed, gate-not-runnable (a gate that could not start), else None.
+    gate-refused, gate-timeout, gate-failed, gate-not-runnable (a gate that could not start), else gates-unsandboxed (all
+    passed, no sandbox, no consent), else consent-changed (the settings file changed during unsandboxed gates), else None.
     report_path (free runs only): `{report}` in a gate argv expands to it, after the screens in _grants_from_slots."""
     danger, results = _load("render_dispatch", _scripts(spec)).DANGER_RE, []
     # G (2026-11-11): `agents-inc *` runs outside the Claude Code sandbox, so each gate gets its own sandbox-exec
     # profile. Without a working sandbox-exec (non-macOS, nested sandbox) gates run as before and run.json says so.
     sandboxed = sandbox_available()
     spec["gate_sandbox"] = "sandbox-exec" if sandboxed else "unavailable"
+    global _CONSENT
+    consent, digest = _CONSENT if _CONSENT is not None else _take_consent()
+    _CONSENT = None  # one launch's value; a later call takes its own
+    spec["gate_consent"] = "settings" if consent and not sandboxed else None
     for n, g in enumerate(spec["gate_commands"], 1):
         row = {"id": f"g{n}", "argv": g["argv"], "cwd": g["cwd"], "expect_rc": g["expect_rc"], "rc": None, "excerpt": "",
                "network": bool(g.get("network")), "state": "not-checked", "reason": None, "last_line": ""}
@@ -1474,7 +1541,7 @@ def _run_gates(spec: dict, report_path: Path | None = None) -> tuple[list, str |
             tmp = None
             try:
                 tmp = tempfile.mkdtemp(prefix="agents-inc-gate-") if sandboxed else None
-                run_argv, env = argv, None
+                run_argv, env = argv, gate_env(tmp)
                 if tmp is not None:
                     # sandbox-exec starts even when the gate binary is absent and exits non-zero, which would read as
                     # gate-failed; resolve first so a missing binary stays FileNotFoundError (gate-not-runnable).
@@ -1485,7 +1552,7 @@ def _run_gates(spec: dict, report_path: Path | None = None) -> tuple[list, str |
                     profile = Path(tmp) / "gate.sb"
                     profile.write_text(gate_sandbox_profile(Path(spec["cwd"]).resolve(), Path.home(), tmp,
                                                             bool(g.get("network"))), encoding="utf-8")
-                    run_argv, env = [SANDBOX_EXEC, "-f", str(profile)] + list(argv), {**os.environ, "TMPDIR": tmp}
+                    run_argv = [SANDBOX_EXEC, "-f", str(profile)] + list(argv)
                 res = subprocess.run(run_argv, cwd=str(wd), shell=False, env=env,
                                      stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
                                      timeout=g["timeout_s"], encoding="utf-8")
@@ -1505,7 +1572,11 @@ def _run_gates(spec: dict, report_path: Path | None = None) -> tuple[list, str |
     for reason in ("gate-refused", "gate-timeout", "gate-failed", "gate-not-runnable"):
         if any(r["reason"] == reason for r in results):
             return results, reason
-    return results, None
+    if sandboxed:
+        return results, None
+    if gates_consented()[1] != digest:  # endpoints only: edits in between are not seen
+        return results, "consent-changed"
+    return results, None if consent else "gates-unsandboxed"
 
 
 def _last_line(text: str) -> str:
@@ -1534,7 +1605,7 @@ def _outcome(spec: dict, report: str, vrc: int, rc: int, fan_reason: str | None,
              no_changes: bool = False) -> tuple[str, str | None]:
     """Return (outcome, reason), first match wins (spec 042, data-model.md "Run outcome"): launch-level reds (quota
     pause, blocked, timeout, rc-nonzero, fan-out, no report, snapshot tampered or error); a failed gate; a declared stop; a
-    change outside the scope (unverified); a skipped snapshot; an unreadable allowed path (scope-unreadable); a broker child; no gates; a gate that could not start (unverified); a report fault with no gate evidence;
+    change outside the scope (unverified); a skipped snapshot; an unreadable allowed path (scope-unreadable); a broker child; no gates; a gate that could not start, gates without a sandbox or consent, a settings file changed during them (unverified); a report fault with no gate evidence;
     green only when gates ran and passed. The caller scopes quota and blocked to the text it may trust (see _finish)."""
     if quota:
         return "red", "quota-paused"
@@ -1567,12 +1638,12 @@ def _outcome(spec: dict, report: str, vrc: int, rc: int, fan_reason: str | None,
         return "unverified", "scope-unreadable"
     if broker_skipped:  # a broker child never runs commands for its Lead
         return "unverified", "gates-skipped-broker"
-    if no_changes and gated and gate_reason is None:  # 045 FR-001 (#202): passing gates on an untouched scope prove nothing
+    if no_changes and gated and gate_reason in (None, "gates-unsandboxed", "consent-changed"):  # 045 FR-001 (#202): passing gates on an untouched scope prove nothing
         return "unverified", "no-changes"
     if not gated:
         return "unverified", "no-gates"
-    if gate_reason == "gate-not-runnable":
-        return "unverified", "gate-not-runnable"
+    if gate_reason in ("gate-not-runnable", "gates-unsandboxed", "consent-changed"):
+        return "unverified", gate_reason
     return "green", "report-format-advisory" if advisory else None
 
 
@@ -1699,9 +1770,13 @@ def _status(spec: dict, report: str, snap: str, out_path: Path) -> str:
     detail = f" detail={spec['reason_detail']}" if spec.get("reason_detail") else ""
     foreign = (spec.get("scope") or {}).get("foreign") or []
     scope = f" scope=not-checked:{','.join(f['path'] for f in foreign)} attribution=unknown" if foreign else ""
+    ran = spec.get("gate_sandbox")
+    sandbox = ("not-run" if not ran else "sandbox-exec" if ran == "sandbox-exec"
+               else "none(consented)" if spec.get("gate_consent") == "settings" else "none")
+    audit = f" sandbox={sandbox} review={spec.get('review') or 'none'} accepted={spec.get('accepted') or 'not-recorded'}"
     return (f"dispatch {spec['run_id']} {spec['model']} rc={spec['rc']} report={report} "
             f"lint={spec.get('scripts_source') or 'installed'} snapshot={snap} "
-            f"outcome={spec['outcome']}{reason}{detail}{_gates_token(spec)}{_claims_token(spec)}{scope} out={out_path} "
+            f"outcome={spec['outcome']}{reason}{detail}{_gates_token(spec)}{_claims_token(spec)}{scope} out={out_path}{audit} "
             f"(resume with --resume {out_path.parent.resolve()})")
 
 
@@ -2190,7 +2265,8 @@ def run(args) -> int:
         return code
     except Cancelled:  # launch() already killed and reaped the delegate's group
         outcome, code = "cancelled", EXIT_CANCELLED
-        _mark_cancelled(run_dir, run_id, model)
+        if not _mark_cancelled(run_dir, run_id, model):
+            outcome = "cancel-unknown"  # the pane and the board read an unknown word as failed or trouble
         _ensure_return_row(run_dir, slots, code)
         return code
     except BaseException:
@@ -2222,6 +2298,7 @@ def _start_run_record(run_dir: Path, run_id: str, kind: str, model: str, effort,
         spec = {"run_id": run_id, "kind": kind, "slots": str(slots_path), "model": model, "effort": effort,
                 "schema_version": 1, "slots_sha256": _sha256_bytes(slots_path.read_bytes()),
                 "slots_path": str(run_dir / "slots.json"), "cwd": str(cwd),
+                "review": "none", "accepted": "not-recorded",
                 "rc": None, "outcome": None, "session_id": None}
         _record_ledger_node(spec, slots)
         _write_json(run_dir / "run.json", spec)
@@ -2247,55 +2324,135 @@ def _restore_handlers(saved: dict) -> None:
         signal.signal(s, handler if handler is not None else signal.SIG_DFL)
 
 
-def _process_start(pid: int) -> str | None:
-    """`ps` start time of a process: tells a recorded group leader from an unrelated process that took its pid."""
+def _ps(field: str, pid: int) -> str | None:
+    """One `ps` field of a process: its text, None when no such process, "" when `ps` cannot run or times out."""
     try:
-        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
+        out = subprocess.run(["ps", "-o", f"{field}=", "-p", str(int(pid))], capture_output=True, text=True,
                              timeout=5, encoding="utf-8").stdout.strip()
     except (OSError, ValueError, subprocess.SubprocessError):
-        return None
+        return ""
     return out or None
 
 
-def _record_child(spec: dict, run_dir: Path, pid: int) -> None:
+def _process_start(pid: int) -> str | None:
+    """`ps` start time of a process (a zombie too): tells a recorded group leader from an unrelated process that took
+    its pid. None for no such process; "" when `ps` cannot be read."""
+    return _ps("lstart", pid)
+
+
+def _process_zombie(pid: int) -> bool:
+    """True when the process is in state Z."""
+    return (_ps("stat", pid) or "").startswith("Z")
+
+
+def _record_child(spec: dict, run_dir: Path, pid: int, turn: int | None = None) -> None:
     """FR-012: the delegate leads its own process group (start_new_session): note the group and the leader's start
     time in run.json while the run is live, so `dispatch --cancel` can find it."""
     spec["delegate_pgid"], spec["delegate_start"] = pid, _process_start(pid)
+    if turn is not None:  # a resume turn: the older outcome is not final while this turn runs
+        spec["active_turn"] = turn
     with contextlib.suppress(OSError):
         _write_json(run_dir / "run.json", spec)
 
 
-def _mark_cancelled(run_dir: Path, run_id: str, model: str) -> None:
+CANCEL_KILL_WAIT_S = 2.0  # `--cancel`: seconds to confirm the group is gone after SIGKILL
+
+
+def _group_gone(pgid: int, wait_s: float = 0.0) -> bool:
+    """True when no process of the group exists, seen within wait_s. EPERM means the group exists."""
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            os.killpg(pgid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+
+
+def _mark_cancelled(run_dir: Path, run_id: str, model: str) -> bool:
+    """Write the cancelled outcome once the delegate group is confirmed gone and return True. Otherwise (D4) print
+    cancel-unknown, leave the outcome unset so a later cancel can try again, write the return row with reason
+    cancel-unknown and return False. Without os.killpg (Windows) there is no proof to ask for."""
     spec = _read_run_json(run_dir) or {"run_id": run_id, "model": model, "kind": _kind(model) or "unknown"}
+    pgid = spec.get("delegate_pgid")
+    if hasattr(os, "killpg") and isinstance(pgid, int) and pgid > 1 and not _group_gone(pgid, CANCEL_KILL_WAIT_S):
+        print(f"cancel-unknown group {pgid}")
+        row = dict(spec, outcome="cancelled", state="not-checked", reason="cancel-unknown", rc=EXIT_CANCELLED)
+        row.setdefault("model", model)
+        row.setdefault("kind", "unknown")
+        if not spec.get("ledger_returned"):
+            _record_ledger_return(row, EXIT_CANCELLED)
+            spec.update({k: row[k] for k in ("ledger_returned", "ledger_returns", "exit_code") if k in row})
+            with contextlib.suppress(OSError):
+                _write_json(run_dir / "run.json", spec)
+        return False
     spec.update(outcome="cancelled", state="not-checked", reason="cancelled", rc=EXIT_CANCELLED)
     with contextlib.suppress(OSError):
         _write_json(run_dir / "run.json", spec)
     print(f"dispatch {run_id} {model} cancelled")
+    return True
+
+
+def _signal_group(pgid: int, sig, started: str) -> bool | None:
+    """Send sig to the group. True: sent, group already gone, or a zombie leader (keep waiting: the kill may have
+    worked). False: permission refused and the leader still has the recorded start time (cancel-denied). None: permission
+    refused and the leader cannot be shown to be the recorded one (cancel-unknown)."""
+    try:
+        os.killpg(pgid, sig)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        if _process_zombie(pgid):
+            return True
+        return False if _process_start(pgid) == started else None
+    return True
 
 
 def cancel_run(run_dir) -> int:
-    """`dispatch --cancel RUN_DIR` (FR-012): stop the recorded delegate group of a run that has no final outcome and
-    whose group leader still has the recorded start time. SIGTERM, then SIGKILL after CANCEL_GRACE_S. Else do nothing."""
+    """`dispatch --cancel RUN_DIR` (FR-012, spec 053 FR-009): stop the recorded delegate group of a run with no final
+    outcome. The leader's identity (recorded start time, a zombie counts) and the group's liveness are separate: a
+    signal goes only to a group whose leader has the recorded start time, and success is printed only once the group is
+    confirmed gone; then run.json is finalized as cancelled when it has no outcome. SIGTERM, then SIGKILL after
+    CANCEL_GRACE_S, then CANCEL_KILL_WAIT_S. cancel-denied and cancel-unknown exit 1. Without os.killpg: nothing to cancel."""
     spec = _read_run_json(Path(run_dir))
     pgid, started = spec.get("delegate_pgid"), spec.get("delegate_start")
-    if spec.get("outcome") or not isinstance(pgid, int) or pgid <= 1 or not started \
-            or _process_start(pgid) != started:
+    if (not hasattr(os, "killpg") or (spec.get("outcome") and not spec.get("active_turn")) or not isinstance(pgid, int) or pgid <= 1
+            or _group_gone(pgid)):
         print("nothing to cancel")
         return EXIT_OK
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pgid, signal.SIGTERM)
-    deadline = time.monotonic() + CANCEL_GRACE_S
-    while time.monotonic() < deadline:
-        try:
-            os.killpg(pgid, 0)
-        except (ProcessLookupError, PermissionError):
-            print(f"cancelled group {pgid}")
+    unknown = f"cancel-unknown group {pgid}"
+    current = _process_start(pgid)
+    if not started or not current or current != started:  # unreadable or other leader, group still there: no signal
+        print(unknown)
+        return EXIT_RED
+    for sig, wait_s, tail in ((signal.SIGTERM, CANCEL_GRACE_S, ""), (signal.SIGKILL, CANCEL_KILL_WAIT_S, " (killed)")):
+        if sig == signal.SIGKILL:  # the leader may have been replaced while SIGTERM waited
+            now = _process_start(pgid)
+            if now == "" or (now and now != started):
+                print(unknown)
+                return EXIT_RED
+        sent = _signal_group(pgid, sig, started)
+        if sent is None:
+            print(unknown)
+            return EXIT_RED
+        if not sent:
+            print(f"cancel-denied group {pgid}")
+            return EXIT_RED
+        if _group_gone(pgid, wait_s):
+            print(f"cancelled group {pgid}{tail}")
+            if spec.get("active_turn"):
+                return EXIT_OK  # the resuming process writes the result of its turn; the older outcome stays
+            if not _read_run_json(Path(run_dir)).get("outcome"):
+                spec.update(outcome="cancelled", state="not-checked", reason="cancelled", rc=EXIT_CANCELLED)
+                with contextlib.suppress(OSError):
+                    _write_json(Path(run_dir) / "run.json", spec)
             return EXIT_OK
-        time.sleep(0.05)
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pgid, signal.SIGKILL)
-    print(f"cancelled group {pgid} (killed)")
-    return EXIT_OK
+    print(unknown)
+    return EXIT_RED
 
 
 def _read_run_json(run_dir: Path) -> dict:
@@ -2329,6 +2486,10 @@ def _run_dir_phase(args, model, kind, effort, slots, slots_path, cwd, run_id, ru
         sdir, ssrc = _INHERITED_SCRIPTS or (SCRIPTS, "installed")
     else:
         sdir, ssrc = scripts_dir(cwd)
+        os.environ.pop(CHECKOUT_SCRIPTS_VAR, None)  # no child, gate or later resume inherits the opt-in
+        if ssrc == "checkout":
+            print("dispatch: using checkout scripts (AGENTS_INC_CHECKOUT_SCRIPTS=1)", file=sys.stderr)
+        _take_consent()
         # 045 FR-005 (#207, guards as 662ddd7): a caller launch() would refuse is told so before pinning. Never for a dry run
         # (it starts no child) or a free model (its own reachability hold decides).
         if not args.dry_run and kind in ("claude", "codex") and (refusal := _caller_sandbox_refusal(kind)):
@@ -2360,7 +2521,7 @@ def _run_dir_phase(args, model, kind, effort, slots, slots_path, cwd, run_id, ru
             "codex_write": False if slots.get("TASK_ACCESS") == "read" else codex_write(slots),
             "codex_network": codex_network(slots),
             "stop_rule": _slot_str("STOP_RULE", slots.get("STOP_RULE", "")),
-            "scripts_dir": str(sdir), "scripts_source": ssrc,
+            "scripts_dir": str(sdir), "scripts_source": ssrc, "review": "none", "accepted": "not-recorded",
             "rc": None, "outcome": None, "session_id": None}
     prior = _read_run_json(run_dir)  # the dispatched row is written once, by _start_run_record
     spec.update({k: prior[k] for k in ("ledger_node", "ledger_error") if k in prior})
@@ -2618,21 +2779,34 @@ def resume(args) -> int:
         code, cancelled = EXIT_CANCELLED, True
     finally:
         _restore_handlers(saved)
+        live_events.CHILD_START = None
     spec = holder.get("spec")
+    proven = True
+    if cancelled and spec is not None:  # D1: `cancelled` only once the recorded group is confirmed gone
+        pgid = spec.get("delegate_pgid")
+        proven = not (hasattr(os, "killpg") and isinstance(pgid, int) and pgid > 1 and not _group_gone(pgid, CANCEL_KILL_WAIT_S))
     if spec is not None and int(spec.get("ledger_returns") or 0) == holder.get("before", 0):
         row = dict(spec)  # a refusal records a row, not a new outcome: run.json keeps the older turn's result
         row.update(outcome="cancelled" if cancelled else holder.get("refusal") or "refused-resume", state="not-checked",
-                   reason="cancelled" if cancelled else None, rc=EXIT_CANCELLED if cancelled else spec.get("rc"))
+                   reason=("cancelled" if proven else "cancel-unknown") if cancelled else None,
+                   rc=EXIT_CANCELLED if cancelled else spec.get("rc"))
         row.setdefault("model", "unknown")
         row.setdefault("kind", "unknown")
         _record_ledger_return(row, code)
-        if cancelled:
+        if cancelled and not proven:
+            print(f"cancel-unknown group {spec.get('delegate_pgid')}")  # the older outcome in run.json stays
+        elif cancelled:
             print(f"dispatch {spec.get('run_id')} {row['model']} cancelled")
             with contextlib.suppress(OSError):
                 _write_json(holder["run_dir"] / "run.json", {**spec, "outcome": "cancelled", "state": "not-checked",
                                                                "reason": "cancelled", "rc": EXIT_CANCELLED})
     if cancelled and spec is None:
         print("dispatch: resume cancelled")
+    if spec is not None and proven and holder.get("run_dir"):  # the turn ended (or its end is proven): the older outcome rules again
+        on_disk = _read_run_json(holder["run_dir"])
+        if on_disk.pop("active_turn", None) is not None:
+            with contextlib.suppress(OSError):
+                _write_json(holder["run_dir"] / "run.json", on_disk)
     return code
 
 
@@ -2696,6 +2870,8 @@ def _resume_turn(args, holder: dict) -> int:
                                f"run.json run_id {spec.get('run_id')!r} differs from run directory {run_dir.name!r}",
                                home, f"stdout.{n}.md", "TAMPERED")
     # 025 (#104): the trusted script copy is located by the run directory's name, never by run.json's scripts_dir.
+    os.environ.pop(CHECKOUT_SCRIPTS_VAR, None)  # a resumed run keeps its recorded copy; the opt-in never reaches a child
+    _take_consent()
     if _BROKER_SAFE_WRITES:
         sdir, ssrc = _INHERITED_SCRIPTS or (SCRIPTS, "installed")
     elif spec.get("scripts_source") == "checkout":
@@ -2708,6 +2884,10 @@ def _resume_turn(args, holder: dict) -> int:
     else:
         sdir, ssrc = SCRIPTS, "installed"
     spec["scripts_dir"], spec["scripts_source"] = str(sdir), ssrc
+    # run.json is delegate-writable: reset what the status line prints to its constants, drop the gate facts of an older turn
+    spec["review"], spec["accepted"] = "none", "not-recorded"
+    spec.pop("gate_sandbox", None)
+    spec.pop("gate_consent", None)
     # Trust mode comes from the context, not from run.json (delegate-writable): a private record always wins.
     claimed = spec.get("snapshot_trust")
     if not _BROKER_SAFE_WRITES and (_trust_path(run_dir.name) / "trust.json").is_file():
@@ -2768,6 +2948,7 @@ def _resume_turn(args, holder: dict) -> int:
             return EXIT_USAGE
     try:
         holder["refusal"] = "refused-resume"
+        live_events.CHILD_START = lambda pid: _record_child(spec, run_dir, pid, n)
         result = launch(kind, spec["model"], spec["effort"], Path(spec["cwd"]), args.message, run_dir,
                         spec.get("permission_mode", DEFAULT_PERMISSION_MODE), resume=spec["session_id"],
                         **({"lead_dir": lead_dir} if lead_dir is not None else {}),
