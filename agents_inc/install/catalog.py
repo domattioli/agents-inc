@@ -5,13 +5,13 @@ import os
 import re
 from pathlib import Path
 
+from .paths import codex_home
+
 
 def cache_path(env: dict | None = None) -> Path:
-    """$CODEX_HOME/models_cache.json when CODEX_HOME is set, else ~/.codex/models_cache.json."""
+    """<HOME>/.codex/models_cache.json. CODEX_HOME is not followed."""
     env = os.environ if env is None else env
-    if env.get("CODEX_HOME"):
-        return Path(env["CODEX_HOME"]) / "models_cache.json"
-    return Path(env.get("HOME") or Path.home()) / ".codex" / "models_cache.json"
+    return codex_home(env.get("HOME") or Path.home()) / "models_cache.json"
 
 
 def load(path: Path | str | None = None) -> list[dict] | None:
