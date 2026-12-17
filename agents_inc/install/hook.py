@@ -641,8 +641,8 @@ def gate_notice(paths: InstallPaths) -> str:
     lines = [f"agents-inc added hooks to {paths.home / '.claude/settings.json'}: SessionStart session-start; PreToolUse agent-nudge "
              "(Agent|Task, dispatch-shaped Bash, DelegateAgent); PostToolUse agent-done; "
              + ("UserPromptSubmit at_route; " if legacy_routes(paths) else "")
-             + 'sandbox.excludedCommands "agents-inc dispatch *" (runs outside the Bash sandbox; each delegate still gets '
-             "its own sandbox-exec, #94). agents-inc run, repair and install are run by the operator in a terminal.",
+             + 'sandbox.excludedCommands "agents-inc dispatch *" (runs outside the Bash sandbox; a Claude Worker started by the broker runs under '
+             "sandbox-exec, a direct Claude delegate does not, and Codex uses its own sandbox, #94). agents-inc run, repair and install are run by the operator in a terminal.",
              f"agent gate: {mode} ({source}). enforce allows foreground "
              f"{', '.join(sorted(GATE_ALLOW))} and registered agents-inc types."]
     if mode == "advisory":

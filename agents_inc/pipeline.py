@@ -253,7 +253,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         return BriefResult("blocked", route=route, receipt=block_receipt)
 
     status, rep, claims, draft, worker_receipt = _process_worker_result(source, source_id, res)
-    receipt = {"route": route.__dict__, "corrections": 0}
+    receipt = {"route": route.__dict__, "corrections": 0, "reviewer": {"model": None}, "accepted": "not-recorded"}
     if not dispatch_ok or not return_ok:
         receipt["ledger_error"] = "write_failed"
     receipt.update(worker_receipt)
@@ -305,7 +305,8 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
             if not return_ok:
                 receipt["ledger_error"] = "write_failed"
 
-        receipt["reviewer"] = {"status": rv.status, "verdicts": rv.verdicts, "omissions": rv.omissions}
+        receipt["reviewer"] = {"status": rv.status, "verdicts": rv.verdicts, "omissions": rv.omissions,
+                               "model": reviewer_route.model if reviewer_route and rv.status in ("ok", "issues") else None}
         if rv.status == "ok":
             status, receipt["content_review"], receipt["human_decision_needed"] = "verified", "pass", False
             break
@@ -352,6 +353,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         if status != "needs-review":
             if status in {"paused", "failed"}:
                 return BriefResult(status, draft=prior_draft, report=prior_rep, route=route, receipt=receipt)
+            receipt["reviewer"] = {"model": None}  # the new draft is returned unreviewed
             return BriefResult(status, draft=draft, report=rep, route=route, receipt=receipt)
     if status == "verified" and receipt.get("uncited_sentences"):
         status = "needs-review"

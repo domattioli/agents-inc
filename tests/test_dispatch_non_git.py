@@ -360,6 +360,7 @@ class CwdScopeTest(NonGitBase):
     def test_symlinked_secret_target_parent_refused(self):  # cwd holds the real target of ~/.config
         target = self.root / "dots" / "config"
         target.mkdir(parents=True)
+        shutil.rmtree(self.root / ".config")  # the fake HOME holds the consent file there; this test needs ~/.config as a link
         (self.root / ".config").symlink_to(target)
         self._refused(self.root / "dots", "contains")
         (target / "sub").mkdir()

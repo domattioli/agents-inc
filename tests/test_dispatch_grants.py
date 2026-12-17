@@ -15,6 +15,7 @@ from unittest import mock
 
 from agents_inc.install import cli, dispatch
 from tests.test_dispatch_broker import popen_from_run
+from tests.test_dispatch_cli import write_gate_consent
 
 REPO = Path(__file__).resolve().parents[1]
 EXAMPLE = REPO / "skills/workerbee/tests/fixtures/example_slots.json"
@@ -57,6 +58,7 @@ class GrantsBase(unittest.TestCase):
         self.env = mock.patch.dict("os.environ", {"HOME": str(self.root), "USERPROFILE": str(self.root)})
         self.env.start()
         os.environ.pop("AGENTS_INC_HOME_REPO", None)
+        write_gate_consent(self.root)
         self.calls = []
 
     def tearDown(self):
