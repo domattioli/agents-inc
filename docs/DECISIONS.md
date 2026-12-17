@@ -495,6 +495,8 @@ Source: a two-round design debate between fable and astra, who reached consensus
 7. **Baseline snapshot.** `pre_dispatch_snapshot.py` captures hashes of every dirty and untracked file before dispatch and verifies them afterward. It replaces porcelain comparison as the scope gate.
 8. **Linter fixes.** `check_dispatch_prompt.py` parses `CONTRACT: <path> (sha256 <hex>)` correctly and checks report elements under `--profile report`. Regression tests cover both.
 
+Amended by D106 (2026-12-17 back-note, proposed: item 1 no longer keeps every header line as written; the pasted header and two slot labels are shortened by 30%, with every lint marker and the training opt-out line kept).
+
 ## D46 — Lead, kickoff grammar, CoS hands, separation gates (2026-10-03, status: binding)
 
 Source: operator grill of 2026-10-03 (operator as CEO, the fable session as CoS).
@@ -802,6 +804,8 @@ Amended by D77 (2026-12-01 back-note: Q5 widens to every native guest agent type
 
 Amended by D93 (2026-12-01 back-note: Q3: dispatch and broker Worker routes use the D93 read profile).
 
+Amended by D106 (2026-12-17 back-note, proposed: a Codex guest agent gets a trimmed prompt: every instruction file at 12,000 characters, a short tool catalog with held first calls, a sandbox stub; deferred tools are out of reach).
+
 ## D70 — dispatch_record.v1: a stdlib schema for the slots file (2026-11-03, status: accepted, amends D58)
 
 Operator rulings of 2026-11-03 for #131 step A. (1) The validator is Python standard library only: `skills/workerbee/scripts/dispatch_schema.py`, no JSON Schema files and no `jsonschema` import. (2) `FILES_IN_SCOPE` and `ALLOWLIST` are arrays of strings (or `none`), `FAN_OUT` is `{width, total, depth}` integers, `CLASSIFICATION` starts with public, internal or confidential, and `EFFORT` names low, medium, high, xhigh or max (`ultra` only for a Codex model). The old string forms stay accepted: `normalize()` converts them and the renderer prints `normalized: <fields>` on stderr beside `defaults filled:`. `schema_version` is optional and means 1; any other value is refused. (3) The renderer always emits one `STOP ON BLOCK:` line after CONSTRAINTS, naming a block, a stop and a never-switch (handoff-lint H7), so the clause no longer depends on the slot author. (4) The code lives in `skills/workerbee/scripts/`, is pinned with the other scripts per run, and `run.json` and the `dispatched` ledger row carry `slots_sha256` (the row also `slots_path`, the run-directory copy).
@@ -873,6 +877,8 @@ Amended by D96 (2026-12-01 back-note: free-model coding limit: `roles.free_diff_
 ## D77 — The dispatch prompt contract does not bind a call to any native guest agent type (2026-11-11, status: accepted 2026-11-11 by the operator's standing approval for the spec 038 build, extends D69 Q5)
 
 D69 Q5 ruled that the dispatch prompt contract (SKILL.md Step 11) does not bind a call to the `agents-inc:luna` type. That ruling now covers every native type the agents-inc mod registers (`agents-inc:<nickname>` for a Codex or free-provider guest agent), because each runs through the same step loop (`mods/agents-inc/hooks/native/loop.ts`), its tools run under Claude Code's own permission rules, and the parent verifies the report (a worker never accepts its own output). The contract still binds every other dispatch, Agent-tool calls of other types included. The labor ladder (D27) stays for `agents-inc dispatch`; the native route's widening is D76.
+
+Amended by D106 (2026-12-17 back-note, proposed: a free-provider guest agent gets only allow-listed host notes; the instruction files, memory index, user-context block and main-session text never reach it).
 
 ## D78 — Roles by rung, a judgment-only Executive, a three-way dispatch gate, and a smaller managed block (2026-11-11, status: accepted 2026-11-11 by operator ruling, amends D46.5, D53 and D61)
 
@@ -1253,3 +1259,16 @@ Amends D67
 1. Rule. The Codex profile is `<home>/.codex`. The model catalog cache, the doctor and the runtime resolve it through one function and do not follow `CODEX_HOME`. When the variable is set, `agents-inc doctor` warns `CODEX_HOME_IGNORED` and names the profile in use, never the value of the variable. The `codex` CLI itself still follows the variable for `bridge.py` and `codex_agent_mcp.py`.
 2. Secret denies. The D93 secret wall stays. A `CODEX_HOME` outside `~/.codex` that holds `auth.json` is still denied to a Codex delegate, so setting the variable never opens a secret file.
 3. Container note. A killed process group can stay as zombies in a container without an init process; cancel then reports `cancel-unknown`. Run such a container with `--init`.
+
+## D106 — Shorter pasted header; guest agents get a trimmed prompt; a free provider gets no main-session text (2026-12-17, status: proposed 2026-12-17; accepted when the operator merges the PR; amends D45, D69 and D77; spec 053)
+
+Amends D45
+Amends D69
+Amends D77
+
+1. Governed header. The pasted header (`skills/workerbee/header.md`) and the two slot labels in `slots.md` are shortened. Every lint element marker and the training opt-out line stay verbatim. The report keeps its uncapped `OUT OF SCOPE / INCOMPLETE:` section, the "which assumptions changed and why" line and the no-Skill fallback. The rendered contract text is 3,150 characters (header body 2,613, slot labels 537) against 4,599 before; the budget is 3,219, a cut of 30%. `tests/test_prompt_budget.py` fails above the budget and names both parts.
+2. Codex guests. A Codex guest agent gets the text of every instruction file, up to 12,000 characters per file. A cut file ends with a line that orders the agent to read the rest at its path before any work and to report a blocker if it cannot. The memory index, the coordinator history block, the deferred-tool list and the system prompt's `# Memory` section are not sent. The skill list is cut to names. The long Bash sandbox note becomes a stub that keeps the limits: stay inside the boundary, never bypass it, keep temporary files in `$TMPDIR`. The loop does no repository lookup and no git call for this.
+3. Tool catalog. A Codex guest gets full entries for `Bash`, `Read`, `Write`, `Edit`, `Glob`, `Grep`, `Skill`, `SubagentHandback` and any tool the brief names; the other tools are listed by name. The first call to a name-only tool holds the whole batch; the full entry is sent once and only the corrected batch runs. A tool counts as delivered only after the send worked. A retry that sends no call but gives a reason gets one more ask, once per step; the second such answer stands. `ToolSearch` is not offered: deferred tools are out of reach for a guest.
+4. Free-provider guests. The stateless route (Gemini, Mistral, OpenRouter) uses an allow-list. A host note keeps only its sections that start with a known public head (auto-mode rules, environment, final-report delivery); everything else, unknown text included, is dropped, and a note with no public section goes whole. In a tool result a dropped note becomes `[host note removed]`. Before this change the route removed only a list of named noise reminders, so a free provider received instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. This fixes the D76 condition 2 promise that a free-provider agent does not receive the host's instruction files. It does not cover the brief, the files the agent reads or the output of its commands; those still go to the provider, and the mod README says so.
+5. Budgets in tests. `mods/agents-inc/hooks/native/prompt-budget.test.ts` measures the fixed part of a guest prompt on a synthetic fixture (153 tools, about 130 of them MCP). The Codex guest may use at most 50% of its baseline of 83,241 characters (now 27,168). The free-provider guest may not exceed its baseline of 17,565. A failure names the part and its size. A part that grows fails the test.
+6. No change. The D76 conditions on authorization, write directories and probes. The $0 rule.
