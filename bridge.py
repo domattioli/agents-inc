@@ -251,15 +251,6 @@ class CodexBridgeHandler(http.server.BaseHTTPRequestHandler):
 
                     # Read response from file
                     if result.returncode == 0:
-                        try:
-                            with open(tmpfile, "r") as f:
-                                response_text = f.read().strip()
-                        except Exception:
-                            response_text = ""
-
-                        if not response_text:
-                            response_text = ""
-
                         if isolated:
                             # Rule 2/3: response echoes the request-local id; the server's
                             # global thread attribute is left byte-identical.
@@ -268,23 +259,7 @@ class CodexBridgeHandler(http.server.BaseHTTPRequestHandler):
                             self.server.thread_id = observed_thread_id
                             response_thread_id = self.server.thread_id
 
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/json")
-                        self.end_headers()
-                        response = {
-                            "response": response_text,
-                            "thread_id": response_thread_id,
-                            "usage": usage,
-                            "session_restarted": False,
-                        }
-                        self.wfile.write(json.dumps(response).encode())
-
-                        # Append to usage ledger
-                        if usage:
-                            input_tokens = usage.get("input_tokens")
-                            output_tokens = usage.get("output_tokens")
-                            actual_model = resolve_actual_model(model, response_thread_id)
-                            append_usage_ledger(actual_model, input_tokens, output_tokens)
+                        self.send_reply(tmpfile, response_thread_id, usage, model)
                     elif isolated and thread_id_field:
                         # contracts C3 / FR-008: resume of a caller-supplied thread_id that
                         # fails is NEVER auto-retried as fresh -- 409, global left untouched.
@@ -369,34 +344,15 @@ class CodexBridgeHandler(http.server.BaseHTTPRequestHandler):
                                         pass
 
                                 if result.returncode == 0:
-                                    try:
-                                        with open(tmpfile2, "r") as f:
-                                            response_text = f.read().strip()
-                                    except Exception:
-                                        response_text = ""
-
-                                    self.send_response(200)
-                                    self.send_header("Content-Type", "application/json")
-                                    self.end_headers()
                                     # Escape restart_reason for safe JSON serialization
                                     restart_reason = first_attempt_stderr[:200] if first_attempt_stderr else "resume failed"
                                     restart_reason = restart_reason.replace("\n", "\\n").replace("\r", "\\r")
-                                    response = {
-                                        "response": response_text,
-                                        "thread_id": self.server.thread_id,
-                                        "usage": usage,
-                                        "session_restarted": True,
-                                        "previous_thread_id": previous_thread_id,
-                                        "restart_reason": restart_reason,
-                                    }
-                                    self.wfile.write(json.dumps(response).encode())
-
-                                    # Append to usage ledger
-                                    if usage:
-                                        input_tokens = usage.get("input_tokens")
-                                        output_tokens = usage.get("output_tokens")
-                                        actual_model = resolve_actual_model(model, self.server.thread_id)
-                                        append_usage_ledger(actual_model, input_tokens, output_tokens)
+                                    self.send_reply(
+                                        tmpfile2, self.server.thread_id, usage, model,
+                                        session_restarted=True,
+                                        previous_thread_id=previous_thread_id,
+                                        restart_reason=restart_reason,
+                                    )
                                 else:
                                     stderr_retry = result.stderr[-4000:] if result.stderr else ""
                                     self.send_error_json(502, f"codex exited {result.returncode}", stderr_retry)
@@ -433,6 +389,43 @@ class CodexBridgeHandler(http.server.BaseHTTPRequestHandler):
             self.send_error_json(504, f"codex timed out after {self.server.codex_timeout}s")
         except Exception as e:
             self.send_error_json(500, str(e))
+
+    def send_reply(self, reply_path, thread_id, usage, model, **extra):
+        """Answer 200 with the reply file text, or 502 empty-reply / reply-unreadable.
+
+        Codex can exit 0 with a blank or unreadable -o file; that is a failed turn, not
+        an empty answer. Usage is recorded in every case.
+        """
+        error = None
+        response_text = ""
+        try:
+            with open(reply_path, "r") as f:
+                response_text = f.read().strip()
+        except (OSError, UnicodeDecodeError):
+            error = "reply-unreadable"
+        if error is None and not response_text:
+            error = "empty-reply"
+
+        if usage:  # before the first write: a caller that disconnects must not lose the usage row
+            try:
+                actual_model = resolve_actual_model(model, thread_id)
+                append_usage_ledger(actual_model, usage.get("input_tokens"), usage.get("output_tokens"))
+            except Exception:
+                pass  # a ledger failure never stops the reply
+        if error:
+            response = {"error": error, "thread_id": thread_id, "usage": usage}
+        else:
+            response = {
+                "response": response_text,
+                "thread_id": thread_id,
+                "usage": usage,
+                "session_restarted": False,
+            }
+            response.update(extra)
+        self.send_response(502 if error else 200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(response).encode())
 
     def handle_session(self):
         """Handle GET /session."""
