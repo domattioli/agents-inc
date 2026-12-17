@@ -79,7 +79,7 @@ class CliBase(unittest.TestCase):
         self.repo = _git_repo(self.root)
         self.runs = self.root / "runs"
         # Home without handoff-lint so results do not depend on the host.
-        self.env = mock.patch.dict("os.environ", {"HOME": str(self.root)})
+        self.env = mock.patch.dict("os.environ", {"HOME": str(self.root), "USERPROFILE": str(self.root)})
         self.env.start()
         self.env_home = mock.patch.dict("os.environ", {}, clear=False)
         self.env_home.start()

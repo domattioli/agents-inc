@@ -48,6 +48,7 @@ class CodexHomeTest(unittest.TestCase):
                 self.assertEqual(luna_native.catalog_state(paths, "gpt-6-luna"), "ok")
                 self.assertEqual(luna_native.codex_state(paths), "ready")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles and TOML values use POSIX paths; Windows paths are not expressible")
     def test_secret_denies_for_a_custom_codex_home_stay(self):
         with tempfile.TemporaryDirectory() as raw, mock.patch.dict(os.environ, {"CODEX_HOME": raw}):
             grants = runtime.permission_profile(Path(raw) / "cwd", False, home=Path(raw) / "home", read_parity=True)
@@ -55,6 +56,7 @@ class CodexHomeTest(unittest.TestCase):
         self.assertEqual(grants.get(f'"{custom}/auth.json"'), "none")
         self.assertEqual(grants.get(f'"{os.path.realpath(raw)}/home/.codex/auth.json"'), "none")
 
+    @unittest.skipIf(os.name == "nt", "Codex permission profiles and TOML values use POSIX paths; Windows paths are not expressible")
     def test_run_codex_drops_an_inherited_codex_home(self):
         seen = {}
 

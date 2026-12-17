@@ -16,7 +16,9 @@ from agents_inc.install import dispatch
 from tests.test_dispatch_grants import PASS, setUpModule, tearDownModule  # noqa: F401
 from tests.test_dispatch_verdicts import VerdictBase
 
-PRINT_ENV = [sys.executable, "-c", "import os,json;print(json.dumps(dict(os.environ)))"]
+# PATH is left out: a Windows PATH alone exceeds the 2048 bytes a gate excerpt keeps, which cuts the JSON.
+PRINT_ENV = [sys.executable, "-c", "import os,json;print(json.dumps({k: v for k, v in os.environ.items() if k != 'PATH'}))"]
+NO_SANDBOX_PROFILE_ON_WINDOWS = "the sandbox-exec profile is macOS-only and rejects Windows paths"
 SECRET_NAMES = ("MY_API_KEY", "GH_TOKEN", "DB_SECRET", "SVC_PASSWORD", "AWS_CREDENTIAL_FILE", "lower_token")
 
 
@@ -68,6 +70,7 @@ class ConsentTest(GateBase):
         self.assertEqual((code, spec["outcome"], spec["gate_consent"]), (0, "green", "settings"), out)
         self.assertIn(" sandbox=none(consented) review=none accepted=not-recorded (resume with", out)
 
+    @unittest.skipIf(os.name == "nt", NO_SANDBOX_PROFILE_ON_WINDOWS)
     def test_sandboxed_gates_need_no_consent(self):
         self.sandbox(True)
         code, out, spec = self._go([{"argv": PASS}])
@@ -121,6 +124,7 @@ class ConsentTest(GateBase):
         self.assertEqual(calls.count(True), 1, calls)  # only the take before the launch may warn; the compare is silent
         self.assertGreaterEqual(len(calls), 2)
 
+    @unittest.skipIf(os.name == "nt", "chmod(0) does not make a file unreadable on Windows")
     def test_unreadable_file_warns_once_and_has_its_own_digest(self):
         self.consent()
         self.settings.chmod(0)
@@ -213,6 +217,8 @@ class GateEnvTest(GateBase):
     def test_secrets_and_unlisted_names_are_absent_in_both_branches(self):
         for on in (False, True):
             with self.subTest(sandbox=on):
+                if on and os.name == "nt":
+                    self.skipTest(NO_SANDBOX_PROFILE_ON_WINDOWS)
                 self.sandbox(on)
                 env, _ = self.gate_env_seen(self.PARENT)
                 for name in SECRET_NAMES + ("LC_FOO", "PLAIN", "LANGUAGE"):
@@ -239,11 +245,14 @@ class GateEnvTest(GateBase):
             with mock.patch.dict(os.environ, {"SSH_KEY": "k"}):
                 self.assertNotIn("SSH_KEY", dispatch.gate_env())
 
-    def test_sandbox_tmpdir_wins_and_parent_tmpdir_without_sandbox(self):
+    @unittest.skipIf(os.name == "nt", NO_SANDBOX_PROFILE_ON_WINDOWS)
+    def test_sandbox_tmpdir_wins(self):
         self.sandbox(True)
         env, _ = self.gate_env_seen(self.PARENT)
         self.assertNotEqual(env["TMPDIR"], "/parent/tmp")
         self.assertIn("agents-inc-gate-", env["TMPDIR"])
+
+    def test_parent_tmpdir_without_sandbox(self):
         with mock.patch.dict(os.environ, {"TMPDIR": "/parent/tmp"}):
             self.assertEqual(dispatch.gate_env()["TMPDIR"], "/parent/tmp")
             self.assertEqual(dispatch.gate_env("/t")["TMPDIR"], "/t")

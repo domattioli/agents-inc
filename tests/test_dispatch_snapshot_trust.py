@@ -24,7 +24,7 @@ class DispatchBase(unittest.TestCase):
         self.root = Path(self.tmp.name).resolve()
         self.repo = _git_repo(self.root)
         self.runs = self.root / "runs"
-        patcher = mock.patch.dict("os.environ", {"HOME": str(self.root)})
+        patcher = mock.patch.dict("os.environ", {"HOME": str(self.root), "USERPROFILE": str(self.root)})
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop("AGENTS_INC_HOME_REPO", None)
