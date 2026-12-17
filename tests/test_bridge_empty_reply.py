@@ -99,12 +99,27 @@ class EmptyReplyTest(unittest.TestCase):
 
     def test_missing_and_undecodable_give_502_reply_unreadable(self):
         for contents in (None, "unreadable"):
-            self.ledger.reset_mock()
-            status, data = self.post(_runner(contents))
-            self.assertEqual(status, 502, contents)
-            self.assertEqual(data["error"], "reply-unreadable")
-            self.assertEqual(data["usage"], USAGE)
-            self.ledger.assert_called_once()
+            with self.subTest(contents=contents):
+                self.ledger.reset_mock()
+                status, data = self.post(_runner(contents))
+                self.assertEqual(status, 502, contents)
+                self.assertEqual(data["error"], "reply-unreadable")
+                self.assertEqual(data["usage"], USAGE)
+                self.ledger.assert_called_once()
+
+    def test_non_ascii_utf8_reply_survives_a_cp1252_locale(self):
+        real_open = open
+
+        def cp1252_default_open(file, mode="r", *args, **kw):  # what a bare open() does on Windows
+            if "b" not in mode and kw.get("encoding") is None and not args[1:2]:
+                kw["encoding"] = "cp1252"
+            return real_open(file, mode, *args, **kw)
+
+        text = "na\u00efve \u2014 \u65e5\u672c"
+        with mock.patch.object(bridge, "open", cp1252_default_open, create=True):
+            status, data = self.post(_runner(text))
+        self.assertEqual(status, 200)
+        self.assertEqual(data["response"], text)
 
     def test_isolated_blank_reply_is_502(self):
         status, data = self.post(_runner(""), fresh=True)

@@ -27,7 +27,7 @@ All notable changes to this project are recorded here. The format follows
 - The outcome line and `run.json` say `review=none` and `accepted=not-recorded` on the dispatch route, and name `sandbox=` for the gates (#279).
 - Checker scripts in a checkout load only with `AGENTS_INC_CHECKOUT_SCRIPTS=1` on a direct CLI call. The MCP server and `scripts/agents-inc` start the installed package with `-P` and a replaced `PYTHONPATH` (D104, #275).
 - Cancel tells a denied signal (`cancel-denied`) and an unknown process state (`cancel-unknown`) from success, and marks a run cancelled only after the group is gone (#276).
-- The bridge answers HTTP 502 `empty-reply` or `reply-unreadable` when Codex exits 0 with a blank or unreadable reply (#277).
+- The bridge answers HTTP 502 `empty-reply` or `reply-unreadable` when Codex exits 0 with a blank or unreadable reply (#277). The bridge reads the reply as UTF-8 on every system.
 - `CODEX_HOME` is not followed: one resolver, `agents-inc doctor` warns `CODEX_HOME_IGNORED`, the secret denies stay (D105, #278).
 - The doctor reports a Claude login it cannot read as `could-not-test` (#281). The pipeline receipt names the reviewing model and `accepted=not-recorded` (#279).
 

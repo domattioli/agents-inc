@@ -399,7 +399,7 @@ class CodexBridgeHandler(http.server.BaseHTTPRequestHandler):
         error = None
         response_text = ""
         try:
-            with open(reply_path, "r") as f:
+            with open(reply_path, "r", encoding="utf-8") as f:
                 response_text = f.read().strip()
         except (OSError, UnicodeDecodeError):
             error = "reply-unreadable"
