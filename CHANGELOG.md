@@ -30,6 +30,7 @@ All notable changes to this project are recorded here. The format follows
 - The bridge answers HTTP 502 `empty-reply` or `reply-unreadable` when Codex exits 0 with a blank or unreadable reply (#277). The bridge reads the reply as UTF-8 on every system.
 - `CODEX_HOME` is not followed: one resolver, `agents-inc doctor` warns `CODEX_HOME_IGNORED`, the secret denies stay (D105, #278).
 - The doctor reports a Claude login it cannot read as `could-not-test` (#281). The pipeline receipt names the reviewing model and `accepted=not-recorded` (#279).
+- The status line SESS column for GPT models shows this session's guest-agent tokens and cost; it was always 0.
 
 - Codex-rung circuit breaker: the native loop records each no-verdict stop in `~/.local/state/agents-inc/no-verdict.jsonl`. Two stops in one session within 60 minutes mark the Codex rungs degraded for 30 minutes. While degraded, a write task for a Codex rung is refused with the Claude rung to use (terra to sonnet, sol and astra to opus, luna to haiku); read-only tasks still run. The stop hand-back carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap). `agents-inc native status` and the SessionStart reminder show the state.
 
