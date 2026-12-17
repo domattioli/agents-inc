@@ -6,6 +6,31 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
+
+### Breaking
+
+- Gates no longer get the full environment. They get a fixed list of names and never a name with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A gate that needs a parent variable fails until you set it with `argv: ["env", "NAME=value", ...]` (D103, #274).
+- A machine without `sandbox-exec` (Linux, Windows) ends `unverified` with reason `gates-unsandboxed` (exit 4) until you store consent: `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Consent labels the outcome line; it does not restrict code that runs as you (D103, #274).
+
+### Changed
+
+- README states the license limits, pipx and virtual-environment steps and what each operating system isolates (#281).
+
+### Fixed
+
+- Cancel stops a resumed turn that still runs; before, it printed `nothing to cancel` (#276).
+- The bridge records usage before it writes the reply (#277).
+- A settings change during unsandboxed gates ends `unverified` with reason `consent-changed` (#274).
+- The outcome line and `run.json` say `review=none` and `accepted=not-recorded` on the dispatch route, and name `sandbox=` for the gates (#279).
+- Checker scripts in a checkout load only with `AGENTS_INC_CHECKOUT_SCRIPTS=1` on a direct CLI call. The MCP server and `scripts/agents-inc` start the installed package with `-P` and a replaced `PYTHONPATH` (D104, #275).
+- Cancel tells a denied signal (`cancel-denied`) and an unknown process state (`cancel-unknown`) from success, and marks a run cancelled only after the group is gone (#276).
+- The bridge answers HTTP 502 `empty-reply` or `reply-unreadable` when Codex exits 0 with a blank or unreadable reply (#277).
+- `CODEX_HOME` is not followed: one resolver, `agents-inc doctor` warns `CODEX_HOME_IGNORED`, the secret denies stay (D105, #278).
+- The doctor reports a Claude login it cannot read as `could-not-test` (#281). The pipeline receipt names the reviewing model and `accepted=not-recorded` (#279).
+
 - Codex-rung circuit breaker: the native loop records each no-verdict stop in `~/.local/state/agents-inc/no-verdict.jsonl`. Two stops in one session within 60 minutes mark the Codex rungs degraded for 30 minutes. While degraded, a write task for a Codex rung is refused with the Claude rung to use (terra to sonnet, sol and astra to opus, luna to haiku); read-only tasks still run. The stop hand-back carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap). `agents-inc native status` and the SessionStart reminder show the state.
 
 - The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
