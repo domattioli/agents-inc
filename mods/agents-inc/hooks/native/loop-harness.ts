@@ -92,8 +92,11 @@ export function harness(adapter: Adapter, o: { replies?: Run[]; task?: string; a
       chunks.push(n.value)
     }
   }
-  const spawn = async (agentId: string, nick = adapter.nickname) => {
-    await hooks['agent.spawn']($, { subagentType: `agents-inc:${nick}`, prompt: o.task ?? 'Count the lines.' }, async () => ({ agentId }))
+  // Returns the prompt the host would pass to the subagent (the hook may rewrite it).
+  const spawn = async (agentId: string, nick = adapter.nickname, permissionMode?: string, type = `agents-inc:${nick}`) => {
+    let seen = ''
+    await hooks['agent.spawn']($, { subagentType: type, prompt: o.task ?? 'Count the lines.', permissionMode }, async (e: { prompt?: string }) => { seen = String(e.prompt); return { agentId } })
+    return seen
   }
   return { $, hooks, files, runs, verbs, registered, logs, step, spawn, placeholderCalls: () => placeholder }
 }

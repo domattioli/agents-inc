@@ -1,24 +1,22 @@
-"""Codex-rung circuit breaker for host no-verdict outages (DomI introspect cb448ff6).
+"""Codex-rung breaker for host no-verdict refusals (DomI introspect cb448ff6).
 
-The native loop (mods/agents-inc/hooks/native/loop.ts) stops a run after three no-verdict turns and records one line per
-stop here. Two stops in one session within 60 minutes mark the Codex rungs degraded for 30 minutes. While degraded a
-write dispatch to a Codex rung is rerouted to the matching Claude rung (the loop cannot swap the model of a running
-agent, so it refuses with that mapping); a read-only task still runs. Files only; never raises into a caller.
+Auto mode cannot review a guest agent's Bash, Write or Edit calls, so the host refuses them. This is how auto mode
+works, not an outage. The native loop (mods/agents-inc/hooks/native/loop.ts) stops a run at the first refusal and
+records one line per stop here. One stop makes a write dispatch to a Codex rung reroute to the matching Claude rung for
+the rest of THAT session; other sessions are unaffected and nothing expires by time. A read-only task still runs.
+Files only; never raises into a caller.
 """
 from __future__ import annotations
 import json
 import time
-from datetime import datetime
 from pathlib import Path
 
 from .. import native_names
 from .paths import InstallPaths
 
 FILE = "no-verdict.jsonl"
-TRIP_STOPS = 2
-TRIP_WINDOW_S = 60 * 60
-DEGRADED_S = 30 * 60
 REROUTE = {"terra": "sonnet", "sol": "opus", "astra": "opus", "luna": "haiku"}
+MAPPING = "terra to sonnet, sol and astra to opus, luna to haiku"
 
 
 def path(paths: InstallPaths) -> Path:
@@ -41,43 +39,31 @@ def _rows(paths: InstallPaths) -> list[dict]:
     for line in lines:
         try: row = json.loads(line)
         except ValueError: continue
-        if isinstance(row, dict) and isinstance(row.get("ts"), (int, float)) and isinstance(row.get("session"), str):
+        if isinstance(row, dict) and isinstance(row.get("session"), str) and isinstance(row.get("rung"), str):
             rows.append(row)
     return rows
 
 
-def state(paths: InstallPaths, now: float | None = None) -> dict:
-    """{degraded, until, stops}. Degraded when some session has TRIP_STOPS stops within TRIP_WINDOW_S and the latest of
-    them is under DEGRADED_S old. `stops` counts that session's stops in the window; `until` is epoch seconds."""
-    now = time.time() if now is None else now
-    by: dict[str, list[float]] = {}
-    for row in _rows(paths): by.setdefault(row["session"], []).append(float(row["ts"]))
-    best = {"degraded": False, "until": None, "stops": 0}
-    for stamps in by.values():
-        stamps.sort()
-        for i, t in enumerate(stamps):
-            if t > now: continue
-            n = sum(1 for s in stamps if t - TRIP_WINDOW_S < s <= t)
-            if n >= TRIP_STOPS and t + DEGRADED_S > now and (not best["degraded"] or t + DEGRADED_S > best["until"]):
-                best = {"degraded": True, "until": t + DEGRADED_S, "stops": n}
-    return best
+def refused_rungs(paths: InstallPaths, session: str | None) -> list[str]:
+    """Codex rungs whose writes auto mode refused in this session, in first-seen order. No session: none."""
+    if not session: return []
+    seen: list[str] = []
+    for row in _rows(paths):
+        if row["session"] == session and row["rung"] in native_names.CODEX_NICKS and row["rung"] not in seen: seen.append(row["rung"])
+    return seen
 
 
-def status_line(paths: InstallPaths, now: float | None = None) -> str:
-    s = state(paths, now)
-    if not s["degraded"]: return "codex rungs: ok"
-    return f"codex rungs: degraded until {datetime.fromtimestamp(s['until']).strftime('%H:%M')} ({s['stops']} no-verdict stops)"
+def status_line(paths: InstallPaths, session: str | None = None) -> str:
+    rungs = refused_rungs(paths, session)
+    if not rungs: return "codex rungs: no auto-mode refusals recorded"
+    return "; ".join(f"auto mode refused writes from {r} in this session; use {REROUTE[r]}" for r in rungs)
 
 
-def gate(paths: InstallPaths, rung: str, write: bool, now: float | None = None) -> dict:
-    """Decision for one dispatch. allow: not degraded, not a Codex rung or read-only. reroute: the Claude rung to use."""
-    s = state(paths, now)
-    if rung not in native_names.CODEX_NICKS or not s["degraded"]:
+def gate(paths: InstallPaths, rung: str, write: bool, session: str | None = None) -> dict:
+    """Decision for one dispatch. allow: a non-Codex rung, a read-only task, or no refusal in this session. reroute: the Claude rung to use."""
+    if rung not in native_names.CODEX_NICKS or rung not in refused_rungs(paths, session) or not write:
         return {"action": "allow", "rung": rung, "text": ""}
-    if not write:
-        return {"action": "allow", "rung": rung, "text": f"{status_line(paths, now)}; read-only task allowed on {rung}."}
     claude = REROUTE[rung]
-    text = (f"{status_line(paths, now)}. Write dispatch to {rung} refused: use the Claude rung {claude} "
-            f"(terra to sonnet, sol and astra to opus, luna to haiku). Read-only tasks may still use {rung}.")
+    text = (f"Auto mode refused writes from {rung} in this session; use {claude} ({MAPPING}). "
+            f"Write dispatch to {rung} refused. Read-only tasks may still use {rung}.")
     return {"action": "reroute", "rung": rung, "to": claude, "text": text}
-

@@ -28,7 +28,7 @@ class DelegateFailuresTest(unittest.TestCase):
     def test_native_source_guards_and_prompt(self):
         text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
         for expected in ('export function noVerdict(', 'auto mode classifier gave no verdict',
-                         'the host auto-mode classifier gave no verdict', 'this run stops after three no-verdict turns',
+                         'Auto mode cannot review a Codex or free-model agent', 'not an outage',
                          'STEP_TIMEOUT_S = 300', 'Start steps for a guest agent: apply caveman ultra wording',
                          'skip any session-resume or session-start script',
                          'A target file that does not exist yet is not a blocker', 'handback({ say: text, tools: [] }, hand)'):
@@ -97,46 +97,39 @@ class CircuitBreakerTest(unittest.TestCase):
     def stop(self, ts, session='s1', rung='terra'):
         no_verdict.record(self.paths, rung, 'Write', session, now=ts)
 
-    def test_trip_at_two_stops_only(self):
+    def test_one_stop_reroutes_that_session_only(self):
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 's1')['action'], 'allow')
         self.stop(1000)
-        self.assertFalse(no_verdict.state(self.paths, now=1001)['degraded'])
-        self.stop(1000 + 600)
-        s = no_verdict.state(self.paths, now=1700)
-        self.assertTrue(s['degraded'])
-        self.assertEqual(s['stops'], 2)
-        self.assertEqual(s['until'], 1600 + 30 * 60)
+        g = no_verdict.gate(self.paths, 'terra', True, 's1')
+        self.assertEqual((g['action'], g['to']), ('reroute', 'sonnet'))
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 'other')['action'], 'allow')
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, None)['action'], 'allow')
+        self.assertEqual(no_verdict.gate(self.paths, 'sol', True, 's1')['action'], 'allow')
 
-    def test_stops_outside_window_or_other_session_do_not_trip(self):
+    def test_no_time_expiry(self):
         self.stop(0)
-        self.stop(3601)
-        self.assertFalse(no_verdict.state(self.paths, now=3700)['degraded'])
-        self.stop(3700, session='other')
-        self.assertFalse(no_verdict.state(self.paths, now=3800)['degraded'])
-
-    def test_reset_after_thirty_minutes(self):
-        self.stop(0); self.stop(10)
-        self.assertTrue(no_verdict.state(self.paths, now=10 + 1799)['degraded'])
-        self.assertFalse(no_verdict.state(self.paths, now=10 + 1800)['degraded'])
-        self.assertIn('ok', no_verdict.status_line(self.paths, now=10 + 1800))
+        self.assertEqual(no_verdict.refused_rungs(self.paths, 's1'), ['terra'])
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 's1')['action'], 'reroute')
 
     def test_reroute_mapping_and_read_only_allowed(self):
-        self.stop(0); self.stop(10)
         for rung, claude in (('terra', 'sonnet'), ('sol', 'opus'), ('astra', 'opus'), ('luna', 'haiku')):
-            g = no_verdict.gate(self.paths, rung, True, now=20)
+            self.stop(0, rung=rung)
+            g = no_verdict.gate(self.paths, rung, True, 's1')
             self.assertEqual((g['action'], g['to']), ('reroute', claude))
-            self.assertIn(claude, g['text'])
-            self.assertIn('2 no-verdict stops', g['text'])
-            self.assertEqual(no_verdict.gate(self.paths, rung, False, now=20)['action'], 'allow')
-        self.assertEqual(no_verdict.gate(self.paths, 'gemini', True, now=20)['action'], 'allow')
-        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, now=5000)['action'], 'allow')
+            self.assertIn(f'Auto mode refused writes from {rung} in this session; use {claude}', g['text'])
+            self.assertEqual(no_verdict.gate(self.paths, rung, False, 's1')['action'], 'allow')
+        self.assertEqual(no_verdict.gate(self.paths, 'gemini', True, 's1')['action'], 'allow')
 
-    def test_status_line_format(self):
-        self.stop(0); self.stop(10)
-        self.assertRegex(no_verdict.status_line(self.paths, now=20), r'^codex rungs: degraded until \d\d:\d\d \(2 no-verdict stops\)$')
+    def test_texts_never_say_degraded_or_outage(self):
+        self.stop(0)
+        for text in (no_verdict.status_line(self.paths, 's1'), no_verdict.status_line(self.paths, 'other'),
+                     no_verdict.gate(self.paths, 'terra', True, 's1')['text']):
+            self.assertNotIn('degraded', text.lower()); self.assertNotIn('outage', text.lower())
+        self.assertEqual(no_verdict.status_line(self.paths, 's1'), 'auto mode refused writes from terra in this session; use sonnet')
 
     def test_loop_records_gates_and_salvages(self):
         text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
-        for expected in ('export function salvage(', 'SALVAGE_CAP = 20 * 1024', "['no-verdict', '--model'", "['gate', '--model'", "g?.action === 'reroute'"):
+        for expected in ('export function salvage(', 'SALVAGE_CAP = 20 * 1024', "['no-verdict', '--model'", "['gate', '--model'", "'--session', S.sessionId", "g?.action === 'reroute'"):
             self.assertIn(expected, text)
 
 
