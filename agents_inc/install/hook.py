@@ -74,11 +74,6 @@ def session_start(paths: InstallPaths, host: str) -> str:
                  if warning == "WB_CLI_NOT_FOUND" else f" WARNING: {warning}.")
     if host == "claude" and "WB_CLI_NOT_FOUND" not in report.warnings:
         text += codex_route_text(paths)
-        try:
-            from . import no_verdict
-            if no_verdict.state(paths)["degraded"]:
-                text += f" {no_verdict.status_line(paths)}. Send write work to the Claude rung instead."
-        except Exception: pass
     if "INSTALL_STALE" in report.warnings:
         text += (" INSTALL_STALE means the installed bundle differs from the source checkout (after a clean git install:"
                  " HEAD moved to a commit with different bundle files; uncommitted edits do not count), so launcher and docs may"
@@ -532,7 +527,20 @@ def compound_deny(payload: object) -> str:
 
 def agent_nudge(paths: InstallPaths, payload: dict) -> str:
     """Once per session, so a run of subagent spawns is not flooded with the same reminder."""
-    return _context(_nudge_text(paths, payload))
+    return _context(_nudge_text(paths, payload), _guest_auto_warning(payload))
+
+GUEST_AUTO_WARNING = ("This agent runs on a Codex or free model. In auto mode the host refuses its Bash, Write and Edit calls "
+                      "outside the session scratchpad, and a retry gets the same refusal. Use it for read and review work, "
+                      "and a Claude agent for writes.")
+
+def _guest_auto_warning(payload: dict) -> str:
+    """Warn only, never deny: a guest agent in auto mode cannot write outside the scratchpad."""
+    try:
+        if payload.get("tool_name") not in AGENT_TOOLS or payload.get("permission_mode") != "auto": return ""
+        subagent = _tool_input(payload).get("subagent_type")
+        return GUEST_AUTO_WARNING if isinstance(subagent, str) and subagent in native_names.guest_types() else ""
+    except Exception:
+        return ""
 
 def _is_native(tool_input: object) -> bool:
     subagent = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
@@ -722,7 +730,7 @@ def run(paths: InstallPaths, event: str, host: str | None, stdin=sys.stdin) -> i
                 if not out:
                     is_agent = payload.get("tool_name") in AGENT_TOOLS
                     guidance = _nudge_text(paths, payload) if is_agent else _quickref_text(paths, payload)
-                    out = _context(guidance, duplicate_check(paths, payload))
+                    out = _context(guidance, _guest_auto_warning(payload) if is_agent else "", duplicate_check(paths, payload))
         elif event == "agent-done": agent_done(paths, _payload(stdin))
         elif event == "native-observed" and host == "codex":
             from .. import host_ledger

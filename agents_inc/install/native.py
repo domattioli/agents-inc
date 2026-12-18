@@ -522,7 +522,7 @@ def run_cli(paths: InstallPaths, args) -> int:
             return 0
         if verb == "gate":
             if nick is None: raise ValueError("native gate needs --model")
-            print(json.dumps(no_verdict.gate(paths, nick, args.write)))
+            print(json.dumps(no_verdict.gate(paths, nick, args.write, args.session)))
             return 0
         if verb == "status":
             if nick is None:
@@ -530,7 +530,7 @@ def run_cli(paths: InstallPaths, args) -> int:
                 if args.json: print(json.dumps(report))
                 else:
                     for m in report["models"]: print(f"{m['nickname']}: {'offered' if m['offered'] else 'not offered'} ({m['reason']})")
-                    print(no_verdict.status_line(paths))
+                    if args.session: print(no_verdict.status_line(paths, args.session))
                 return 0
             if nick == "luna" and not args.json: return luna_native.run(paths, "status", False)
             report = status_one(paths, nick, args.cwd)

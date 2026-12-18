@@ -283,24 +283,23 @@ function resultText(content: unknown): string {
   return content.map(b => (b && typeof b === 'object' && typeof (b as Block).text === 'string' ? (b as Block).text : `[${(b as Block)?.type ?? 'block'}]`)).join('\n')
 }
 
+const CLAUDE_FOR = 'terra to sonnet, sol and astra to opus, luna to haiku'
+
+// Auto mode cannot review a guest agent's Bash, Write or Edit calls, so the first refusal in the latest tool-result turn
+// ends the run: a retry gets the same refusal. A user message with no tool result resets.
 export function noVerdict(messages: readonly Msg[]): string | null {
-  let count = 0
-  let latest: Block | undefined
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
     if (message.role !== 'user') continue
     const results = (message.content ?? []).filter(b => b.type === 'tool_result')
-    // A user message with no tool result is a new instruction (follow-up, compaction summary): older refusals no longer count.
-    if (results.length === 0) break
-    const result = results.find(b => b.is_error === true && /^\s*The server-side auto mode classifier gave no verdict/i.test(resultText(b.content)))
-    if (!result) return null
-    latest ??= result
-    if (++count === 3) break
+    if (results.length === 0) return null
+    const latest = results.find(b => b.is_error === true && /^\s*The server-side auto mode classifier gave no verdict/i.test(resultText(b.content)))
+    if (!latest) return null
+    const call = messages.flatMap(m => m.content ?? []).find(b => b.type === 'tool_use' && b.id === latest.tool_use_id)
+    const name = typeof call?.name === 'string' ? call.name : 'tool'
+    return `the host refused this agent's ${name} call ("${resultText(latest.content).slice(0, 200)}"). Auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls. This is how auto mode works, not an outage, and a retry gets the same refusal. Send write work to a Claude agent (${CLAUDE_FOR}) or run without auto mode.`
   }
-  if (count < 3 || !latest) return null
-  const call = messages.flatMap(m => m.content ?? []).find(b => b.type === 'tool_use' && b.id === latest.tool_use_id)
-  const name = typeof call?.name === 'string' ? ` for ${call.name}` : ''
-  return `the host auto-mode classifier gave no verdict${name} ("${resultText(latest.content).slice(0, 200)}"). The host refused calls in three consecutive tool-result turns; this run stops after three no-verdict turns. Retry later or use a Claude rung.`
+  return null
 }
 
 // Circuit breaker (agents_inc/install/no_verdict.py): Write/Edit calls whose result was a no-verdict refusal keep their
@@ -1022,16 +1021,19 @@ export function registerLoop(on: Parameters<Register>[0], adapter: Adapter): voi
 
 // The hooks of every native type, registered once: the engine refuses a second registration of an event in one module
 // (`on("agent.spawn") registered twice`), so one set of hooks serves all adapters and picks the one that owns the agent.
+export const AUTO_NOTE = '\n\nNote: in auto mode the host refuses your Bash, Write and Edit calls outside the session scratchpad. Do read and review work, and put any file change in your report as a unified diff instead of writing it.'
+
 export function registerLoops(on: Parameters<Register>[0], adapters: readonly Adapter[]): void {
   const byType = new Map<string, Adapter>(adapters.map(a => [stateFor(a).types[0], a]))
   const owner = (id: string) => adapters.find(a => stateFor(a).ids.has(id))
 
   on('agent.spawn', async ($, e, next) => {
-    const r = await next(e)
     const adapter = byType.get(e.subagentType)
+    const task = String(e.prompt ?? '')
+    const r = await next(adapter && e.permissionMode === 'auto' ? { ...e, prompt: `${task}${AUTO_NOTE}` } : e)
     if (adapter && r.agentId) {
       stateFor(adapter).ids.add(r.agentId)
-      void ensureBegin($, adapter, r.agentId, String(e.prompt ?? ''))
+      void ensureBegin($, adapter, r.agentId, task)
     }
     return r
   })
@@ -1103,12 +1105,12 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       return { turnId: e.turnId, index: e.index, answer: text, toolUses: [], stopReason: 'end_turn', usage: null }
     }
 
-    // Circuit breaker: while the Codex rungs are degraded, a write task is refused with the Claude rung to use; a
+    // Circuit breaker: after a no-verdict stop in this session, a write task is refused with the Claude rung to use; a
     // read-only task (no write directories) runs. One gate call per agent; a failed call lets the step run.
     if (adapter.provider === 'codex' && !gated.has(id)) {
       gated.add(id)
       const write = (S.dirs.get(id) ?? S.writeDirs).length > 0
-      const g = await verbCli($, adapter, ['gate', '--model', S.agent, ...(write ? ['--write'] : [])]).then(r => (r.code === 0 ? JSON.parse(r.out) as { action?: string; text?: string } : null), () => null)
+      const g = await verbCli($, adapter, ['gate', '--model', S.agent, '--session', S.sessionId, ...(write ? ['--write'] : [])]).then(r => (r.code === 0 ? JSON.parse(r.out) as { action?: string; text?: string } : null), () => null)
       if (g?.action === 'reroute' && g.text) {
         const text = `${S.log} ${g.text} Step not sent.`
         yield { kind: 'text', index: 0, text }
@@ -1260,8 +1262,8 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       const lost = salvage(messages)
       const text = `${S.agent} failed: ${verdict}${lost ? `\n${lost}` : ''}`
       if (adapter.provider === 'codex') {
-        // Best effort: two stops in one session within 60 minutes mark the Codex rungs degraded for 30 minutes.
-        const tool = /for (\w+) \(/.exec(verdict)?.[1] ?? ''
+        // Best effort: one stop makes Codex write dispatch reroute for the rest of this session.
+        const tool = /'s (\w+) call \(/.exec(verdict)?.[1] ?? ''
         await verbCli($, adapter, ['no-verdict', '--model', S.agent, '--session', S.sessionId, '--tool', tool]).catch(() => undefined)
       }
       const out = handback({ say: text, tools: [] }, hand)

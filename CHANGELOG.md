@@ -36,7 +36,7 @@ All notable changes to this project are recorded here. The format follows
 - The doctor reports a Claude login it cannot read as `could-not-test` (#281). The pipeline receipt names the reviewing model and `accepted=not-recorded` (#279).
 - The status line SESS column for GPT models shows this session's guest-agent tokens and cost; it was always 0.
 
-- Codex-rung circuit breaker: the native loop records each no-verdict stop in `~/.local/state/agents-inc/no-verdict.jsonl`. Two stops in one session within 60 minutes mark the Codex rungs degraded for 30 minutes. While degraded, a write task for a Codex rung is refused with the Claude rung to use (terra to sonnet, sol and astra to opus, luna to haiku); read-only tasks still run. The stop hand-back carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap). `agents-inc native status` and the SessionStart reminder show the state.
+- Auto-mode refusals of guest agent writes: auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls outside the session scratchpad, so they are refused every time. The native loop now stops at the first refusal (it waited for three) and says it is not an outage. In auto mode a guest agent's prompt carries a note to do read and review work and return changes as a diff, and the Agent hook warns before such a spawn. One recorded stop reroutes Codex write dispatch to the Claude rung (terra to sonnet, sol and astra to opus, luna to haiku) for the rest of that session only; there is no time window and a new session starts clean. The stop hand-back still carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap).
 
 - The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
 
