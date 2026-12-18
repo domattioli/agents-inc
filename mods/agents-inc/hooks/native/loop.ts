@@ -76,10 +76,16 @@ function namesTool(task: string, name: string): boolean {
   const n = name.replace(/[^\w]/g, '\\$&')
   return new RegExp(`(?<=[a-z,;:] )${n}\\b|\\b${n} tool\\b`).test(task)
 }
+function withoutReminders(text: string): string {
+  let out = ''
+  let at = 0
+  for (const s of reminderSpans(text).spans) { out += text.slice(at, s.start); at = s.end }
+  return out + text.slice(at)
+}
 // The task text: every user text block without harness reminders, which name tools the task never asked for.
 export function taskText(messages: readonly Msg[]): string {
   return messages.filter(m => m.role === 'user').flatMap(m => m.content ?? []).filter(b => b.type === 'text')
-    .map(b => String(b.text ?? '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')).join('\n')
+    .map(b => withoutReminders(String(b.text ?? ''))).join('\n')
 }
 // steps5 run 9 (2026-11-11): "Results for d.txt and e.txt have not been provided, so their counts are unavailable."
 // luna ran one of five commands and answered "A=173. I haven't run the other four commands yet." (steps5, spec 028 Docker run).
@@ -181,7 +187,7 @@ type AgentState = {
   // Spec 048 handle record, persisted per session in handles.json.
   provider: string; nickname: string; slug: string | null
   charsSent: number; state: 'live' | 'retired'; restarts: number; lastRestartReason: RestartReason | null
-  history: string[]; fingerprint: string; fingerprintLen: number; fingerprintChanged: boolean; threadTotal: Usage | null
+  history: string[]; opened: Set<string>; fingerprint: string; fingerprintLen: number; fingerprintChanged: boolean; threadTotal: Usage | null
 }
 const CEILING = 800000 // characters sent to one thread, every guest (spec 048 FR-006)
 const ZERO: Usage = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 }
@@ -197,17 +203,18 @@ type TurnUsageOut = {
 
 // The system prompt names a placeholder Claude model; luna is not that model, so those lines go.
 // The harness's commit-attribution reminder names a Claude model to credit; luna read it as its own identity (2026-11-07).
-const ATTRIBUTION = /<system-reminder>\s*Attribution for git commits[\s\S]*?<\/system-reminder>/g
+// The host's closing tag repeats the opening tag's attributes: `<system-reminder id="x">...</system-reminder id="x">`.
+const ATTRIBUTION = /<system-reminder((?:\s[^<>]*)?)>\s*Attribution for git commits[\s\S]*?<\/system-reminder\1>/g
 const stripModelLines = (text: string) =>
   text.replace(ATTRIBUTION, '').split('\n').filter(l => !MODEL_LINE.test(l)).join('\n')
 
 // The harness's skill-listing reminder, cut to the skill names: luna can still call Skill by name, without ~25k chars
 // of descriptions in every fresh prompt.
-const SKILL_LIST = /(<system-reminder>\nThe following skills are available for use with the Skill tool:\n)([\s\S]*?)(<\/system-reminder>)/
+const SKILL_LIST = /(<system-reminder((?:\s[^<>]*)?)>\nThe following skills are available for use with the Skill tool:\n)([\s\S]*?)(<\/system-reminder\2>)/
 export const trimSkillList = (text: string) =>
-  text.replace(SKILL_LIST, (_, head: string, body: string, tail: string) => {
+  text.replace(SKILL_LIST, (_, head: string, _attrs: string, body: string, tail: string) => {
     const names = body.split('\n').map(l => /^- (\S+?)(?::\s|$)/.exec(l)?.[1]).filter(Boolean)
-    return `${head}${names.join(', ')}\n${tail}`
+    return names.length === 0 ? `${head}${body}${tail}` : `${head}${names.join(', ')}\n${tail}` // a list already cut to names stays
   })
 
 const safe = (s: string) => s.replace(/[^\w.-]/g, '_')
@@ -246,13 +253,27 @@ export function argBlock(types: string, name: string): string {
 export const GUEST_TOOLS: readonly string[] = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'NotebookEdit']
 export const guestTools = (tools: readonly Tool[]): Tool[] => tools.filter(t => !t.mcp && GUEST_TOOLS.includes(t.name))
 
-export function catalog(tools: readonly Tool[], types: string, hand = true): string {
-  const entries = tools.map(t => {
+// The tools a thread guest (Codex) gets in full: the core file and shell tools, the tools the brief names and the tools
+// whose full entry was already sent (spec 053 A11). The rest are listed by name. ToolSearch is left out: a guest cannot
+// load a deferred tool, so the deferred tools are out of reach.
+export const CORE_FULL: readonly string[] = ['Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep', 'Skill', HANDBACK]
+const escapeName = (name: string) => name.replace(/[^\w]/g, '\\$&')
+// Exact name match anywhere in the brief, including a line-initial name and an `mcp__` name.
+const briefNames = (brief: string, name: string) => new RegExp(`(?<![\\w-])${escapeName(name)}(?![\\w-])`).test(brief)
+export const fullTools = (tools: readonly Tool[], brief: string, opened: ReadonlySet<string> = new Set()): Set<string> =>
+  new Set(tools.filter(t => CORE_FULL.includes(t.name) || opened.has(t.name) || briefNames(brief, t.name)).map(t => t.name))
+
+// `full`: the names that get a full entry; the others are listed by name. Absent: every tool gets a full entry.
+export function catalog(tools: readonly Tool[], types: string, hand = true, full?: ReadonlySet<string>): string {
+  const shown = full ? tools.filter(t => full.has(t.name) && t.name !== HANDBACK) : tools
+  const entries = shown.map(t => {
     const block = argBlock(types, t.name)
     const description = t.mcp ? cap(t.description.split(/(?<=[.!?])\s/)[0], MCP_DESC_CAP) : cap(t.description, DESC_CAP)
     return `- ${t.name}: ${description}${block ? `\n  Arguments:\n${block.replace(/^/gm, '  ')}` : ''}`
   })
   if (hand) entries.push(`- ${HANDBACK}: Deliver your final report and end your run.\n  Arguments: ${HANDBACK_ARGS}`)
+  const rest = full ? tools.filter(t => !full.has(t.name) && t.name !== HANDBACK).map(t => t.name) : []
+  if (rest.length > 0) entries.push(`- Also available, names only. The first call of one is held and its full entry is sent before it runs: ${rest.join(', ')}`)
   return entries.join('\n')
 }
 
@@ -326,7 +347,7 @@ export function render(messages: readonly Msg[]): string {
         let text = resultText(b.content)
         // Read numbers the empty line after a file's final newline: luna counted 96 lines in a 95-line file.
         // The harness may append reminders after the file text, so the empty line is found before them.
-        if (toolNames.get(b.tool_use_id) === 'Read') text = text.replace(/\n[ \t]*\d+\t?[ \t]*(?=(\n*<system-reminder>[\s\S]*)?$)/, '')
+        if (toolNames.get(b.tool_use_id) === 'Read') text = text.replace(/\n[ \t]*\d+\t?[ \t]*(?=(\n*<system-reminder(?:\s[^<>]*)?>[\s\S]*)?$)/, '')
         // luna read b.txt with offset or limit and reported the last line number shown as the file's line count
         // (B=1, B=50, B=60 for a 95-line file; spec 028 Docker runs), so a partial Read says it is partial.
         const input = toolInputs.get(b.tool_use_id) ?? {}
@@ -341,33 +362,253 @@ export function render(messages: readonly Msg[]): string {
   return out.join('\n')
 }
 
-// A stateless guest sends the whole conversation to a third-party provider on every step. Four host reminders are
-// pure noise there: the Bash sandbox allow and deny lists, the Skill tool listing (a guest has no Skill tool), the
-// deferred-tools listing (a guest has no ToolSearch tool) and empty reminders. Only a text block that is exactly one whole reminder is ever removed, matched by what its body starts
-// with; anything unrecognised, and every kept block, passes through untouched. Thread adapters never call this.
-const WHOLE_REMINDER = /^<system-reminder>([\s\S]*)<\/system-reminder>$/
-const NOISE_HEADS = [
-  '## Bash command sandbox',
-  'The following skills are available for use with the Skill tool:',
-  'The following deferred tools are now available via ToolSearch.',
-]
-// The host's instruction-files reminder: fixed opening sentence, then "Contents of <path>" entries. Dropped whole, even
-// when it also carries user-context sections (memory index, email, git status): none of it goes to a free provider.
-const INSTRUCTIONS_HEAD = 'Codebase and user instructions are shown below.'
-const isInstructions = (body: string) => body.startsWith(INSTRUCTIONS_HEAD) && /^Contents of /m.test(body)
-export function isNoiseReminder(text: unknown): boolean {
-  if (typeof text !== 'string') return false
-  const m = WHOLE_REMINDER.exec(text.trim())
-  if (!m || /<\/?system-reminder>/.test(m[1])) return false
-  const body = m[1].trim()
-  return body === '' || NOISE_HEADS.some(h => body.startsWith(h)) || isInstructions(body)
+// ---- Reminder scanner (spec 053). One forward pass finds every reminder span in a text; the host's closing tag repeats
+// the opening tag's attributes (`<system-reminder id="x">...</system-reminder id="x">`), so a closer only ends a span
+// with the same attributes and a bare closing tag quoted inside an id'd block is text. Linear in the text length: the
+// closers are indexed once, and every search for `>` or `<` only moves forward. Text outside a span is never touched.
+type Span = { start: number; end: number; attrs: string; bodyStart: number; bodyEnd: number }
+const OPEN_TAG = '<system-reminder'
+const CLOSE_TAG = '</system-reminder'
+function scanTags(text: string, from: number, tag: string, next: (at: number, attrs: string, end: number) => void) {
+  let gt = -2
+  let lt = -2
+  const nextGt = (at: number) => (gt === -1 || gt >= at ? gt : (gt = text.indexOf('>', at)))
+  const nextLt = (at: number) => (lt === -1 || lt >= at ? lt : (lt = text.indexOf('<', at)))
+  for (let i = text.indexOf(tag, from); i >= 0; i = text.indexOf(tag, i + tag.length)) {
+    const at = i + tag.length
+    const c = text[at]
+    if (c === '>') { next(i, '', at + 1); continue }
+    if (c === undefined || !/\s/.test(c)) continue
+    const end = nextGt(at)
+    if (end < 0) break // no `>` anywhere after: no later tag can close either
+    const stop = nextLt(at)
+    if (stop >= 0 && stop < end) continue
+    next(i, text.slice(at, end), end + 1)
+  }
 }
-export function dropNoiseReminders(messages: readonly Msg[]): Msg[] {
+type Stray = { pos: number; end: number; attrs: string }
+export function reminderSpans(text: string): { spans: Span[]; strays: Stray[] } {
+  const closers = new Map<string, { pos: number; end: number }[]>()
+  const all: Stray[] = []
+  scanTags(text, 0, CLOSE_TAG, (pos, attrs, end) => {
+    const c = { pos, end }
+    all.push({ pos, end, attrs })
+    const list = closers.get(attrs)
+    if (list) list.push(c)
+    else closers.set(attrs, [c])
+  })
+  const at = new Map<string, number>()
+  const spans: Span[] = []
+  let resume = 0
+  scanTags(text, 0, OPEN_TAG, (start, attrs, bodyStart) => {
+    if (start < resume) return
+    const list = closers.get(attrs)
+    if (!list) return
+    let k = at.get(attrs) ?? 0
+    while (k < list.length && list[k].pos < bodyStart) k++
+    at.set(attrs, k)
+    if (k >= list.length) return
+    spans.push({ start, end: list[k].end, attrs, bodyStart, bodyEnd: list[k].pos })
+    resume = list[k].end
+  })
+  // Stray closers: not the end of a span and not inside one (both lists are in text order).
+  const strays: Stray[] = []
+  let j = 0
+  for (const c of all) {
+    while (j < spans.length && spans[j].end <= c.pos) j++
+    if (!(j < spans.length && c.pos >= spans[j].start)) strays.push(c)
+  }
+  return { spans, strays }
+}
+
+// ---- Known host sections. A sentence head is the host's own opening sentence. A real heading is a markdown heading
+// followed by the start of its known next line, so a heading inside user text or a memory index does not end a section.
+const COORDINATOR_HEADS = [
+  'What the user said to the coordinator session that started this agent',
+  'Background recorded in the coordinator session that started this agent',
+]
+const SANDBOX_HEAD = '## Bash command sandbox'
+const SKILLS_HEAD = 'The following skills are available for use with the Skill tool:'
+const DEFERRED_HEAD = 'The following deferred tools are now available via ToolSearch.'
+const MEMORY_HEAD = 'Auto-memory is shown below.'
+const INSTRUCTIONS_HEAD = 'Codebase and user instructions are shown below.'
+const CONTEXT_HEAD = "As you answer the user's questions, you can use the following context"
+const FINAL_HEAD = 'Your final report is delivered through'
+// After a compaction the host re-sends the instruction files under this sentence.
+const COMPACT_HEAD = 'Instruction files were re-read after the conversation was compacted'
+const REAL_HEADINGS: readonly (readonly [string, string])[] = [
+  ['## Auto mode rules', 'In auto mode an automated check reviews tool calls'],
+  ['# Environment', 'You have been invoked in the following environment'],
+  [SANDBOX_HEAD, 'By default, Bash commands run inside an OS-level sandbox'],
+]
+const PUBLIC_REAL = [REAL_HEADINGS[0][0], REAL_HEADINGS[1][0]]
+const SENTENCE_HEADS = [...COORDINATOR_HEADS, SKILLS_HEAD, DEFERRED_HEAD, MEMORY_HEAD, INSTRUCTIONS_HEAD, COMPACT_HEAD, CONTEXT_HEAD, FINAL_HEAD]
+// What belongs to the operator or the main session: never sent to a free provider.
+const PRIVATE_HEADS = [...COORDINATOR_HEADS, MEMORY_HEAD, INSTRUCTIONS_HEAD, COMPACT_HEAD, CONTEXT_HEAD]
+const startsWithAny = (line: string, heads: readonly string[]) => heads.some(h => line.startsWith(h))
+const realHeading = (lines: readonly string[], i: number) => REAL_HEADINGS.some(([h, n]) => lines[i].startsWith(h) && (lines[i + 1] ?? '').startsWith(n))
+const isStrong = (lines: readonly string[], i: number) => startsWithAny(lines[i], SENTENCE_HEADS) || realHeading(lines, i)
+const isContentsLine = (line: string) => /^Contents of \S/.test(line)
+const hasPrivateHead = (body: string) => body.split('\n').some(l => startsWithAny(l, PRIVATE_HEADS))
+const splitLines = (body: string) => body.split(/(?<=\n)/)
+
+// A span with a private head keeps only its sections that start at a public head (auto-mode rules, environment,
+// final-report delivery); everything else in it goes, unknown text too. A section ends at the next strong head.
+function publicSections(body: string): string {
+  const lines = splitLines(body)
+  const out: string[] = []
+  let keep = false
+  lines.forEach((line, i) => {
+    if (isStrong(lines, i) || isContentsLine(line)) keep = (startsWithAny(line, PUBLIC_REAL) && realHeading(lines, i)) || line.startsWith(FINAL_HEAD)
+    if (keep) out.push(line)
+  })
+  return out.join('')
+}
+
+// Stateless guests send the whole conversation to a third-party provider on every step. Allow-list: every reminder span
+// keeps only its sections that start at a public head (auto-mode rules, environment, final-report delivery); the rest of
+// the span goes, unknown text too, and a span with no public section goes whole. The host has envelopes this code does
+// not list (the compaction re-read is one), so nothing is kept for being unknown. Text outside spans stays.
+// A quoted closing tag can end a span without attributes early: only such a span can reach a later closing tag
+// without attributes, and the text up to it then goes too. A span that found its own closing tag with an id never extends.
+export const REMOVED_NOTE = '[host note removed]'
+export function filterStateless(text: string, note = '', onDrop?: (firstLine: string) => void): string {
+  const { spans, strays } = reminderSpans(text)
+  if (spans.length === 0) return text
+  const bare = strays.filter(c => c.attrs === '')
+  // A brief can quote the tag as text and we cannot tell who wrote it: with text around, the model sees that something is missing.
+  const mark = note || (withoutReminders(text).trim() !== '' ? REMOVED_NOTE : '')
+  let k = 0
+  let out = ''
+  let at = 0
+  for (const s of spans) {
+    if (s.start < at) continue
+    const body = text.slice(s.bodyStart, s.bodyEnd)
+    const kept = publicSections(body)
+    out += text.slice(at, s.start)
+    if (kept.trim() === '') {
+      out += mark
+      onDrop?.(body.split('\n').find(l => l.trim() !== '')?.trim() ?? '')
+    } else out += `<system-reminder${s.attrs}>${kept}</system-reminder${s.attrs}>`
+    at = s.end
+    if (s.attrs === '' && hasPrivateHead(body)) {
+      while (k < bare.length && bare[k].pos < s.end) k++
+      if (k < bare.length) at = bare[k].end
+    }
+  }
+  return out + text.slice(at)
+}
+export const isNoiseReminder = (text: unknown): boolean => typeof text === 'string' && filterStateless(text) !== text
+// Tool results can carry reminders too (a file the guest read can hold the tag as text): a dropped span leaves a note there.
+const filterResult = (content: unknown, onDrop?: (l: string) => void): unknown => {
+  if (typeof content === 'string') return filterStateless(content, REMOVED_NOTE, onDrop)
+  if (!Array.isArray(content)) return content
+  return content.map(c => (c && typeof c === 'object' && (c as Block).type === 'text' && typeof (c as Block).text === 'string' ? { ...c, text: filterStateless((c as Block).text as string, REMOVED_NOTE, onDrop) } : c))
+}
+export function dropNoiseReminders(messages: readonly Msg[], onDrop?: (firstLine: string) => void): Msg[] {
   try {
-    return messages.map(m => ({ ...m, content: (m.content ?? []).filter(b => !(b.type === 'text' && isNoiseReminder(b.text))) }))
+    const clean = (b: Block): Block | null => {
+      if (b.type === 'text' && typeof b.text === 'string') {
+        const text = filterStateless(b.text, '', onDrop)
+        return text === b.text ? b : text.trim() === '' ? null : { ...b, text }
+      }
+      if (b.type === 'tool_result') {
+        const content = filterResult(b.content, onDrop)
+        return JSON.stringify(content) === JSON.stringify(b.content) ? b : { ...b, content }
+      }
+      return b
+    }
+    return messages.map(m => ({ ...m, content: (m.content ?? []).map(clean).filter((b): b is Block => b !== null) }))
       .filter((m, i) => m.content.length > 0 || (messages[i].content ?? []).length === 0)
   } catch {
     return Array.isArray(messages) ? [...messages] : [] // removal never fails a step
+  }
+}
+
+// Thread guests (Codex, spec 053 A7 to A9). The thread is the operator's own provider, so the instruction files stay as
+// text, but what belongs to the main session only does not go: the coordinator history, the memory index, the deferred
+// tool list, the long Bash sandbox note. Work is done on sections inside one system reminder, because the host can merge
+// several into one block and the tag can carry attributes. A section starts at a host sentence or a real heading and ends
+// at the next one (a markdown heading also ends a note, a list or a sandbox text, but not an instruction file, a user
+// message or a memory index, which have headings of their own). Text under anything unknown is kept.
+const SANDBOX_STUB = `${SANDBOX_HEAD}\nBash runs in a host sandbox. Stay inside its file and network boundary, never try to bypass it, and keep temporary files in $TMPDIR.\n`
+export const FILE_CAP = 12_000
+
+// One instruction-files section: the text of every file, FILE_CAP characters per file, the memory index left out. No
+// repository lookup and no git call. A cut file ends with a line that orders the guest to read the rest.
+export function instructionFiles(text: string): string {
+  const header = /^Contents of (.+?)(?: \(([^\n]*)\))?:?[ \t]*$/gm
+  const marks = [...text.matchAll(header)]
+  if (marks.length === 0) return text
+  const parts = [text.slice(0, marks[0].index)]
+  marks.forEach((m, i) => {
+    const body = text.slice(m.index + m[0].length, marks[i + 1]?.index ?? text.length)
+    const memory = /auto-memory/i.test(m[2] ?? '') || /(^|\/)MEMORY\.md$/.test(m[1])
+    if (memory) return
+    const kept = body.length > FILE_CAP
+      ? `${body.slice(0, FILE_CAP)}\n[Cut after ${FILE_CAP} characters. Before any work, read the rest of this file at ${m[1]}; if you cannot, report a blocker and stop.]\n`
+      : body
+    parts.push(m[0] + kept)
+  })
+  return parts.join('')
+}
+
+const skillNames = (section: string) => {
+  const [head, ...lines] = section.split('\n')
+  const names = lines.map(l => /^- (\S+?)(?::\s|$)/.exec(l)?.[1]).filter(Boolean)
+  return names.length === 0 ? section : `${head}\n${names.join(', ')}\n` // a list already cut to names stays
+}
+
+function trimBody(body: string): string {
+  const lines = splitLines(body)
+  const out: string[] = []
+  // A span that starts straight at a `Contents of <path>` line is instruction text too.
+  let mode: 'stub' | 'skills' | 'instructions' | 'drop' | 'hard' | 'keep' = isContentsLine(body.trimStart()) ? 'instructions' : 'keep'
+  let section: string[] = []
+  const flush = () => {
+    const text = section.join('')
+    if (mode === 'stub') out.push(SANDBOX_STUB)
+    else if (mode === 'skills') out.push(skillNames(text))
+    else if (mode === 'instructions') out.push(instructionFiles(text))
+    else if (mode === 'keep') out.push(text)
+    section = []
+  }
+  lines.forEach((line, i) => {
+    const weak = /^#{1,6} /.test(line) && (mode === 'stub' || mode === 'skills' || mode === 'drop')
+    if (isStrong(lines, i) || weak) {
+      flush()
+      mode = line.startsWith(SANDBOX_HEAD) && realHeading(lines, i) ? 'stub' : line.startsWith(SKILLS_HEAD) ? 'skills'
+        : startsWithAny(line, [INSTRUCTIONS_HEAD, COMPACT_HEAD]) ? 'instructions'
+        : startsWithAny(line, [...COORDINATOR_HEADS, MEMORY_HEAD]) ? 'hard' // only a strong head ends these: user text and the memory index have headings of their own
+        : line.startsWith(DEFERRED_HEAD) ? 'drop' : 'keep'
+    }
+    section.push(line)
+  })
+  flush()
+  return out.join('')
+}
+
+// The messages a thread guest is sent. The count of messages and the order stay; a block that held only dropped
+// sections goes. Never throws: on a bad input the messages pass unchanged.
+export function trimReminders(messages: readonly Msg[]): Msg[] {
+  try {
+    const trimBlock = (b: Block): Block | null => {
+      if (b.type !== 'text' || typeof b.text !== 'string') return b
+      const src = b.text
+      let text = ''
+      let at = 0
+      for (const s of reminderSpans(src).spans) {
+        const trimmed = trimBody(src.slice(s.bodyStart, s.bodyEnd))
+        text += src.slice(at, s.start) + (trimmed.trim() === '' ? '' : `<system-reminder${s.attrs}>${trimmed}</system-reminder${s.attrs}>`)
+        at = s.end
+      }
+      text += src.slice(at)
+      return text.trim() === '' && src.trim() !== '' ? null : { ...b, text }
+    }
+    return messages.map(m => ({ ...m, content: (m.content ?? []).map(trimBlock).filter((b): b is Block => b !== null) }))
+      .filter((m, i) => m.content.length > 0 || (messages[i].content ?? []).length === 0)
+  } catch {
+    return Array.isArray(messages) ? [...messages] : []
   }
 }
 
@@ -525,7 +766,7 @@ const handlesPath = (S: LoopState) => `${S.cwd || '.'}/.scratch/agents-inc-${saf
 type HandleIO = { fs: { read: (p: string) => Promise<unknown>; write: (p: string, c: string) => Promise<unknown> }; ui: Cli['ui'] }
 const newAgentState = (adapter: Adapter, S: LoopState): AgentState => ({
   n: 1, used: false, sent: 0, provider: adapter.provider, nickname: S.agent, slug: null, charsSent: 0, state: 'live',
-  restarts: 0, lastRestartReason: null, history: [], fingerprint: '', fingerprintLen: 0, fingerprintChanged: false, threadTotal: null,
+  restarts: 0, lastRestartReason: null, history: [], opened: new Set(), fingerprint: '', fingerprintLen: 0, fingerprintChanged: false, threadTotal: null,
 })
 function warnOnce($: HandleIO, S: LoopState, why: unknown) {
   if (S.warned) return
@@ -563,7 +804,7 @@ async function loadHandles($: HandleIO, S: LoopState, adapter: Adapter): Promise
         slug: typeof h.slug === 'string' ? h.slug : null, state: h.state === 'retired' ? 'retired' : 'live', restarts: num(h.restarts, 0),
         lastRestartReason: (['compaction', 'failed-step', 'refusal', 'thread-missing'] as const).find(r => r === h.lastRestartReason) ?? null,
         history: Array.isArray(h.history) ? h.history.map(String) : [], fingerprint: typeof h.fingerprint === 'string' ? h.fingerprint : '',
-        fingerprintLen: num(h.fingerprintLen, 0), fingerprintChanged: h.fingerprintChanged === true,
+        fingerprintLen: num(h.fingerprintLen, 0), fingerprintChanged: h.fingerprintChanged === true, opened: new Set(Array.isArray(h.opened) ? h.opened.map(String) : []),
         threadTotal: typeof h.threadTotal === 'object' && h.threadTotal !== null ? (h.threadTotal as Usage) : null,
       })
       if (st.used && adapter.kind === 'thread') {
@@ -590,7 +831,7 @@ async function saveHandles($: HandleIO, S: LoopState): Promise<void> {
         id, provider: st.provider, nickname: st.nickname, slug: st.slug, thread: threadPath(S, id, st.n), cwd: S.cwd,
         charsSent: st.charsSent, seen: st.sent, ceiling: CEILING, state: st.state, restarts: st.restarts,
         lastRestartReason: st.lastRestartReason, history: st.history, fingerprint: st.fingerprint, fingerprintLen: st.fingerprintLen,
-        fingerprintChanged: st.fingerprintChanged, threadTotal: st.threadTotal, n: st.n, used: st.used,
+        fingerprintChanged: st.fingerprintChanged, threadTotal: st.threadTotal, n: st.n, used: st.used, opened: [...st.opened],
       }
     }
     await $.fs.write(handlesPath(S), JSON.stringify({ version: 1, handles }, null, 2))
@@ -603,6 +844,7 @@ function restartAgent(st: AgentState, S: LoopState, id: string, reason: RestartR
   st.history.push(threadPath(S, id, st.n))
   st.n++
   st.used = false
+  st.opened = new Set() // the new thread has seen no full entry yet
   if (resetSent) st.sent = 0
   st.charsSent = 0
   st.restarts++
@@ -1034,16 +1276,34 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       return { turnId: e.turnId, index: e.index, answer: text, toolUses: out.tools, stopReason, usage: null }
     }
     // A chat-only model gets an empty catalog; the hand-back tool stays, because it is how the turn ends.
-    const offeredTools = S.chatOnly ? [] : adapter.kind === 'stateless' ? guestTools(tools) : tools
+    const offeredTools = S.chatOnly ? [] : adapter.kind === 'stateless' ? guestTools(tools) : tools.filter(t => t.name !== 'ToolSearch')
     const names = [...offeredTools.filter(t => t.name !== HANDBACK).map(t => t.name), ...(hand ? [HANDBACK] : [])]
     const allowed = new Set(names)
     const composed = await $.prompt.compose({ tools: names }).catch(() => ({ sections: [] }))
     const fullSystem = [...composed.sections.map(s => stripModelLines(s.text)), AGENT_PROMPT].join('\n\n')
-    const system = adapter.kind === 'stateless' ? dropMemorySection(fullSystem) : fullSystem
+    const system = dropMemorySection(fullSystem)
     const types = await readToolTypes($)
-    // Stateless only: thread adapters (luna, sol, terra, astra) get the messages exactly as before.
-    const sentMessages = adapter.kind === 'stateless' ? dropNoiseReminders(messages) : messages
-    const full = () => buildPrompt(adapter, S.slug, system, catalog(offeredTools, types, hand), sentMessages, hand, S.chatOnly)
+    // Stateless guests lose the host's noise reminders. Thread guests (Codex) keep the instruction files and lose what
+    // belongs to the main session only (spec 053); a resumed thread gets the same trim on its delta.
+    // The filter reads the conversation; the hand-back cue, the task text and the tool checks below read the original messages.
+    const dropped: string[] = []
+    const sentMessages = adapter.kind === 'stateless' ? dropNoiseReminders(messages, l => dropped.push(l)) : trimReminders(messages)
+    const st = S.agents.get(id) ?? newAgentState(adapter, S)
+    S.agents.set(id, st)
+    // Thread guests: full entries for the core tools, the tools the brief names and the tools already opened; names for the rest.
+    const brief = taskText(messages)
+    const catalogText = () => catalog(offeredTools, types, hand, adapter.kind === 'thread' ? fullTools(offeredTools, brief, st.opened) : undefined)
+    let freshOpened: Set<string> | null = null
+    const commit = (r: { failed: boolean; reply: unknown }) => {
+      if (!r.failed && r.reply !== null && freshOpened) st.opened = freshOpened
+      if (!r.failed && r.reply !== null) freshOpened = null
+    }
+    const full = () => {
+      // The entries this prompt carries are the entries this thread has seen.
+      // Recorded as delivered only when the send completes (see `commit`).
+      if (adapter.kind === 'thread') freshOpened = fullTools(offeredTools, brief, st.opened)
+      return buildPrompt(adapter, S.slug, system, catalogText(), sentMessages, hand, S.chatOnly)
+    }
     // A stateless adapter keeps no thread: every run gets the whole conversation, and a correction or push rides after
     // it with the reply it answers (spec 038 R3). A thread adapter sends the follow-up text alone.
     const stateless = adapter.kind === 'stateless'
@@ -1051,18 +1311,30 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     let lastRaw = ''
     const more = (text: string) => (stateless ? `${full()}\nYour previous reply:\n${lastOut || '(empty)'}\n${text}` : text)
 
-    const st = S.agents.get(id) ?? newAgentState(adapter, S)
-    S.agents.set(id, st)
     let bumpedAt = 0 // `chars` when the thread last restarted: charsSent counts what the current thread received
     // A compacted conversation holds fewer messages than luna has seen: the thread no longer matches it, so start over.
     if (st.used && messages.length < st.sent) restartAgent(st, S, id, 'compaction', true)
     let resumed = st.used && !stateless
     const sentBefore = st.sent
-    let prompt = resumed ? `${deltaHeader(adapter)}${render(messages.slice(st.sent)) || '(nothing new)'}\n` : full()
+    // A resumed thread: a follow-up that names a tool whose entry this thread never got brings the entry with it.
+    const newEntries = () => {
+      const seen = new Set<string>([...CORE_FULL, ...st.opened])
+      const fresh = offeredTools.filter(t => !seen.has(t.name) && briefNames(taskText(messages.slice(st.sent)), t.name))
+      return { names: fresh.map(t => t.name), text: fresh.length > 0 ? `Full entries of tools this follow-up names:\n${catalog(fresh, types, false)}\n` : '' }
+    }
+    const entries = resumed && adapter.kind === 'thread' ? newEntries() : { names: [] as string[], text: '' }
+    let prompt = resumed ? `${deltaHeader(adapter)}${entries.text}${render(trimReminders(messages.slice(st.sent))) || '(nothing new)'}\n` : full()
     let chars = prompt.length
     // Debug only: keep the last fresh prompt beside the thread file, to see what fills it.
-    if (!resumed && debugOn(S.agent)) await $.fs.write(`${threadPath(S, id, st.n)}.prompt.txt`, prompt).catch(() => undefined)
+    if (!resumed && debugOn(S.agent)) {
+      await $.fs.write(`${threadPath(S, id, st.n)}.prompt.txt`, prompt).catch(() => undefined)
+      // The first line of each unknown reminder the stateless filter removed: for the operator, never for the provider.
+      if (dropped.length > 0) await $.fs.write(`${threadPath(S, id, st.n)}.dropped.txt`, `${dropped.join('\n')}\n`).catch(() => undefined)
+    }
     let run = yield* ask(prompt, threadPath(S, id, st.n), allowed)
+    // An entry counts as delivered only once the send worked; a failed start leaves the state unchanged.
+    commit(run)
+    if (!run.failed && run.reply !== null) for (const n of entries.names) st.opened.add(n)
     if (run.failed && run.retry !== false) {
       // A thread that failed may be half-written: start another one with the whole conversation.
       restartAgent(st, S, id, 'failed-step')
@@ -1071,6 +1343,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       prompt = run.asked ? adapter.pushes.asked + full() : full()
       chars += prompt.length
       run = yield* ask(prompt, threadPath(S, id, st.n), allowed)
+      commit(run)
       if (run.failed && run.fail && !run.fail.startsWith(S.quota)) run = { ...run, fail: run.fail + RETRIED }
     }
     // After a retry too: the fresh thread answered in prose once and the step ended "unparsable reply" with no
@@ -1097,6 +1370,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
         prompt = full()
         chars += prompt.length
         const fresh = yield* ask(prompt, threadPath(S, id, st.n), allowed)
+        commit(fresh)
         if (!fresh.failed && fresh.reply !== null && typeof fresh.reply !== 'string' && (fresh.reply.tools.length > 0 || fresh.reply.say)) run = fresh
       }
     } else if (!run.failed && !S.chatOnly && stopsEarly(run.reply)) {
@@ -1145,6 +1419,43 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
         }
       }
     }
+    // Thread guests: a call to a tool whose full entry this thread has not seen holds the whole batch. The full entry goes
+    // once, and only the corrected batch runs; a held batch never runs. This comes after every push, so every reply that
+    // can reach tool emission passes it. At most 2 holds per step: a retry that fails, is unparsable, or says nothing,
+    // or a third cold tool, ends the step as failed. A retry with no tool call but a reason gets one more ask (counted
+    // as a hold); the second such answer stands. A partial batch is accepted.
+    {
+      let holds = 0 // holds on cold tools: at most 2 per step
+      let silent = false // the retry came back with no tool call but a reason: one more ask
+      let silentSpent = false // that extra ask has its own budget of one per step
+      let heldNames: string[] = []
+      while (!run.failed && !S.chatOnly && adapter.kind === 'thread' && run.reply !== null && typeof run.reply !== 'string') {
+        const seen = new Set<string>([...CORE_FULL, ...st.opened])
+        const cold = [...new Set(run.reply.tools.map(t => t.name))].filter(n => n !== HANDBACK && offeredTools.some(t => t.name === n) && !seen.has(n))
+        if (!silent && cold.length === 0) break
+        const stop = (why: string) => { run = { reply: why, failed: true, retry: false, fail: `${S.agent} failed: ${why}` } }
+        if (!silent) heldNames = run.reply.tools.map(t => t.name)
+        const heldText = [...new Set(heldNames)].join(', ')
+        if (!silent && holds >= 2) { stop(`held batch (${heldText}) not corrected after 2 holds`); break }
+        if (!silent) holds++
+        prompt = more(silent
+          ? `None of the held calls ran (${heldText}). Send the batch, or say why you drop it. Reply with exactly one JSON object.\n`
+          : `These calls are held: ${heldText}. Their tools were listed by name only: ${cold.join(', ')}. None of your calls ran. Full entries:\n${catalog(offeredTools.filter(t => cold.includes(t.name)), types, false)}\nReply again with the whole batch as exactly one JSON object.\n`)
+        chars += prompt.length
+        const again = yield* ask(prompt, threadPath(S, id, st.n), allowed)
+        if (!again.failed && again.reply !== null) for (const n of silent ? [] : cold) st.opened.add(n) // delivered: the send worked
+        if (again.failed || again.reply === null || typeof again.reply === 'string') { stop(`held batch (${heldText}) not corrected: the retry ${again.failed ? 'failed' : 'was unparsable'}, so no call ran`); break }
+        if (again.reply.tools.length > 0) { run = again; silent = false; continue }
+        if (silent || silentSpent) {
+          if (again.reply.say) run = again
+          else stop(`held batch (${heldText}) not corrected: the retry sent no call and no reason, so no call ran`)
+          break
+        }
+        if (!again.reply.say) { stop(`held batch (${heldText}) not corrected: the retry sent no call and no reason, so no call ran`); break }
+        silent = true
+        silentSpent = true
+      }
+    }
     // An aborted step is not marked used: the thread may be half-written, so the next step starts it over.
     const wasAborted = next.signal.aborted
     if (!run.failed && !wasAborted) st.used = true
@@ -1152,7 +1463,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     if (typeof reply !== 'string' && reply !== null) st.sent = messages.length
     const ms = (await $.clock.now()) - t0
     // Spec 048 FR-006/FR-008: characters on this thread, the system fingerprint and the changed flag.
-    const sysText = (S.chatOnly ? chatHeader(adapter, S.slug) : header(adapter, S.slug)) + system + catalog(offeredTools, types, hand)
+    const sysText = (S.chatOnly ? chatHeader(adapter, S.slug) : header(adapter, S.slug)) + system + catalogText()
     const fp = fnv1a(sysText)
     const fpFlag = st.fingerprint === '' ? 'first' : st.fingerprint === fp ? 'no' : 'yes'
     st.charsSent = stateless ? prompt.length : st.charsSent + (chars - bumpedAt)
@@ -1161,7 +1472,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     st.fingerprintLen = sysText.length
     if (!run.failed && !wasAborted && acc.slug && !st.slug) st.slug = acc.slug
     st.threadTotal = S.threadTotals.get(threadPath(S, id, st.n)) ?? st.threadTotal
-    $.ui.log(`${S.log} step ${e.index} of ${id} took ${ms} ms, prompt ${chars} chars, ${resumed ? 'resumed' : 'fresh'} thread, system ${system.length} catalog ${catalog(offeredTools, types, hand).length} conversation ${render(sentMessages).length} chars, ${names.length} tools, handback ${hand ? 'on' : 'off'}, messages ${messages.length} sent ${sentBefore}, codex_tools ${acc.tools.length ? acc.tools.join(' ') : 'none'}, usage ${acc.usage ? `in ${acc.usage.input_tokens} cached ${acc.usage.cached_input_tokens} out ${acc.usage.output_tokens}` : 'none'}, sys-fp ${fp} len ${sysText.length} changed ${fpFlag} sent ${resumed ? 'no' : 'yes'}`, { to: 'debug' })
+    $.ui.log(`${S.log} step ${e.index} of ${id} took ${ms} ms, prompt ${chars} chars, ${resumed ? 'resumed' : 'fresh'} thread, system ${system.length} catalog ${catalogText().length} conversation ${render(sentMessages).length} chars, ${names.length} tools, handback ${hand ? 'on' : 'off'}, messages ${messages.length} sent ${sentBefore}, codex_tools ${acc.tools.length ? acc.tools.join(' ') : 'none'}, usage ${acc.usage ? `in ${acc.usage.input_tokens} cached ${acc.usage.cached_input_tokens} out ${acc.usage.output_tokens}` : 'none'}, sys-fp ${fp} len ${sysText.length} changed ${fpFlag} sent ${resumed ? 'no' : 'yes'}`, { to: 'debug' })
     const tokens = acc.usage
     const failure = run.failed ? (run.fail ?? `${S.agent} failed: run failed`) : typeof reply === 'string' ? (adapter.kind === 'stateless' ? `${S.agent} failed: unparsable reply (${reply}; shape: ${replyShape(lastRaw)})` : `${S.agent} failed: unparsable reply`) : null
     const before = S.ran.get(id)?.usage ?? ZERO

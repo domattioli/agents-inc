@@ -17,10 +17,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The pasted dispatch header and two slot labels are 31% shorter: 3,150 characters against 4,599, with every lint marker and the training opt-out line kept. `tests/test_prompt_budget.py` holds the limit of 3,219 (D106).
+- A Codex guest agent (luna, terra, sol, astra) gets a prompt about 67% smaller: 27,168 characters against 83,241 on a synthetic fixture of 153 tools. It gets every instruction file at up to 12,000 characters each, full entries for the core tools and the tools the brief names, names only for the rest, and a short sandbox note. The first call to a name-only tool is held until its full entry is sent. Deferred tools are out of reach (D106).
+- `hooks/native/prompt-budget.test.ts` fails when a guest prompt part grows past its limit and names the part and its size (D106).
 - README states the license limits, pipx and virtual-environment steps and what each operating system isolates (#281).
 
 ### Fixed
 
+- Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
 - Cancel stops a resumed turn that still runs; before, it printed `nothing to cancel` (#276).
 - The bridge records usage before it writes the reply (#277).
 - A settings change during unsandboxed gates ends `unverified` with reason `consent-changed` (#274).

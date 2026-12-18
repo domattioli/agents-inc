@@ -23,9 +23,9 @@ FILES IN SCOPE:
 STOP RULE: {{STOP_RULE}}
 SUCCESS GATE: {{SUCCESS_GATE}}
 FAILURE GATE: {{FAILURE_GATE}}
-PRE-EXISTING CHANGES (pre_dispatch_snapshot.py snapshot and its verify command; never restore, checkout, reset, stash, or overwrite these files; the scope gate is the verify command, which hashes them):
+PRE-EXISTING CHANGES (snapshot and verify command; never restore, reset, stash or overwrite these files; verify hashes them):
 {{PRE_EXISTING_CHANGES}}
-NOTES (path under the dispatch scratchpad, or none; rewrite whole per milestone, under 60 lines; notes are not evidence, re-verify any fact taken from them in the report): {{NOTES}}
+NOTES (scratchpad path or none; rewrite per milestone, under 60 lines; not evidence, re-verify facts used in the report): {{NOTES}}
 SUB-DELEGATE MODEL ALLOWLIST: {{ALLOWLIST}}
 FAN_OUT: {{FAN_OUT}}
 CLASSIFICATION: {{CLASSIFICATION}}
@@ -51,9 +51,9 @@ none (read-only scout)
 STOP RULE: stop after 2 failed reads of the same file; report RED and paste the last command output in a fenced block.
 SUCCESS GATE: `grep -n 'def .*route' agents_inc/policy.py` output matches the returned list line for line.
 FAILURE GATE: any name missing from the list versus `grep -n 'def .*route' agents_inc/policy.py`, or any write reported by `python3 skills/workerbee/scripts/pre_dispatch_snapshot.py verify <snapshot>`.
-PRE-EXISTING CHANGES (pre_dispatch_snapshot.py snapshot and its verify command; never restore, checkout, reset, stash, or overwrite these files; the scope gate is the verify command, which hashes them):
+PRE-EXISTING CHANGES (snapshot and verify command; never restore, reset, stash or overwrite these files; verify hashes them):
 snapshot <snapshot>; verify with `python3 skills/workerbee/scripts/pre_dispatch_snapshot.py verify <snapshot>` (no --allow: scout writes nothing).
-NOTES (path under the dispatch scratchpad, or none; rewrite whole per milestone, under 60 lines; notes are not evidence, re-verify any fact taken from them in the report): none
+NOTES (scratchpad path or none; rewrite per milestone, under 60 lines; not evidence, re-verify facts used in the report): none
 SUB-DELEGATE MODEL ALLOWLIST: none -- do all work yourself
 FAN_OUT: width 0, total 0, depth 0
 CLASSIFICATION: internal (repo source, non-secret)
