@@ -191,6 +191,14 @@ def clean_current_id(model_id):
         return None
     return strip_model_version(str(model_id).split("[", 1)[0].strip()) or None
 
+def model_provider(model_id, claude_models, openai_models):
+    """claude-* ids are Claude. gpt-* guest ids are logged under backend claude, so they sit in
+    both lists and are OpenAI. Ids only in claude_models (free models) stay Claude, as before."""
+    if model_id.startswith("claude-"):
+        return "claude"
+    return "claude" if model_id in claude_models and model_id not in openai_models else "openai"
+
+
 def model_label(model_id):
     """claude-opus-5-5 -> 'Opus 5.5', gpt-5.6-sol -> 'GPT-5.6 Sol'; unknown ids pass through."""
     mid = strip_model_version(model_id or "")
@@ -1095,20 +1103,25 @@ def main():
 
                 session_start_iso = datetime.datetime.fromtimestamp(args.session_start, datetime.timezone.utc).isoformat()
                 query_session = """
-                    SELECT model, input_tokens, output_tokens, cache_read, cache_write
+                    SELECT uid, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
                     WHERE ts >= ? AND (backend='openai' OR model IN ({}))
                 """.format(','.join(['?' for _ in cfg["openai_models"]]))  # nosec B608 — only the count of '?' placeholders is interpolated; all values are bound parameters
                 params = [session_start_iso] + cfg["openai_models"]
                 cur.execute(query_session, params)
 
-                for m, i, o, cr, cw in cur.fetchall():
+                for uid, m, i, o, cr, cw in cur.fetchall():
                     m = normalize_model(m)
+                    # Hook rows (msg_hook_*) exist for every Claude session. This session's
+                    # transcript and subagent files hold its exact ids, so a hook row they
+                    # lack belongs to another session (or has not been written there yet).
+                    if transcript_files and str(uid).startswith("msg_hook_") and uid not in seen_msg_ids:
+                        continue
                     if m in openai_session_tokens_map:
                         tot = (i or 0) + (o or 0) + (cr or 0) + (cw or 0)
                         openai_session_tokens_map[m] += tot
                         openai_session_noncache_map[m] += (i or 0) + (o or 0) + (cw or 0)
-                        c = calculate_cost(m, {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}, prices)
+                        c = calculate_cost(m, {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}, prices, estimates)  # same price chain as d1
                         if c is not None:
                             openai_session_costs_map[m] += c
                             openai_session_costs_has_val[m] = True
@@ -1274,7 +1287,7 @@ def main():
 
         pace_all = {}
         for m in all_conf_models:
-            prov = "claude" if m in cfg.get("claude_models", []) else "openai"
+            prov = model_provider(m, cfg.get("claude_models", []), cfg.get("openai_models", []))
             label = model_label(m)
 
             if prov == "claude":
