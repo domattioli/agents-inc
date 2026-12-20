@@ -31,7 +31,7 @@ it; no confirmation step.
 
 The vendor gate for governed dispatch still applies. Claude is the default.
 Use another eligible provider when the operator names it, a concrete capability
-requires it, or budget mode allows a free junior. Respect workspace data rules
+requires it, or budget mode allows a free model. Respect workspace data rules
 and available grants. A named model conveys model preference, while the task
 and host determine authority.
 
@@ -100,12 +100,12 @@ Ported from DomI `subagent-dispatch-policy` v1.4.0 (#27).
 
 Coding by free bottom-rung models (not haiku or luna) is scope-gated, not banned: small, narrow, high-volume jobs only. A task needing scope/design judgment is associate+, dispatch it there.
 
-Under a mandate, dispatch Codex rows via `agent.sh submit --backend codex --model <slug> --mandate <run_id> --role <rung>`; bare `codex exec` is stateless and must not be used for Principal/Senior re-engagement (spec-010, `skills/codex-bridge/SKILL.md` `agent.sh` mandate flags).
+Under a mandate, dispatch Codex rows via `agent.sh submit --backend codex --model <slug> --mandate <run_id> --role <rung>` (pass the stored rung word: `executive`, `orchestrator`, `workhorse` or `grunt`); bare `codex exec` is stateless and must not be used for Principal/Senior re-engagement (spec-010, `skills/codex-bridge/SKILL.md` `agent.sh` mandate flags).
 
 **Scout = mode, not rung.** Recon before real dispatch (does X exist / what
-shape / worth it). Text-only recon -> free junior (OpenRouter free, gemini
+shape / worth it). Text-only recon -> free model (OpenRouter free, gemini
 cheap/digest, mistral cheap, gpt-5.4-mini). Recon needs tools (walk repo,
-read tree, run cmd) -> Junior rung only: haiku or luna; free juniors have no
+read tree, run cmd) -> Junior rung only: haiku or luna; free models have no
 tools. Never associate+ as scout -> if it needs sonnet/terra it is the
 work, dispatch it properly. Scout writes nothing, returns finding only,
 report unverified -> re-derive before acting. Ledger: node with edge_type
@@ -439,7 +439,7 @@ Incident narratives in this Step (origins, upstream incidents A/B) = supervisor 
    backticked concrete signal (nonzero exit, named test failing, forbidden
    diff path) — same checker rule.
 
-**Junior rung (Haiku / luna / free juniors) — extra MUST, anti-wheelspin.**
+**Junior rung (Haiku / luna / free models) — extra MUST, anti-wheelspin.**
 Juniors spin: they widen scope, retry blind, and report GREEN on intent. Every
 junior dispatch also carries, checked by `--tier junior`:
 - `FILES IN SCOPE:` exact paths, one per line start. Anything else touched
@@ -736,7 +736,7 @@ Load `references/cli-and-interop.md` when you need launcher command syntax or ho
 
 ## Cost discipline
 
-- Senior stays cheap; work moves down-tier
+- The supervisor stays cheap; work moves down-tier
 - Escalate a tier only on evidence a lower tier failed, never on difficulty vibes
 - Principal rung carries a measured token floor (~3.2k for a one-word reply) —
   pre-load verified facts into its prompt so it spends tokens on judgment

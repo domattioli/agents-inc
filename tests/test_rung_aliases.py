@@ -39,6 +39,28 @@ class NormalizeRung(unittest.TestCase):
         self.assertEqual(set(dispatch_rungs.RUNG_DISPLAY), set(dispatch_rungs.LADDER))
 
 
+class AliasCopiesAgree(unittest.TestCase):
+    """The alias map lives in five places that cannot import each other (scripts, agents_inc, the pane). Pin them equal."""
+
+    def test_python_copies_equal_the_central_map(self):
+        import ledger_bridge
+        import resolve_rung
+        from agents_inc import role_defaults
+        new_to_token = {new.lower(): old for new, old in PAIRS}
+        self.assertEqual({k: v for k, v in dispatch_rungs.RUNG_ALIASES.items() if k in new_to_token}, new_to_token)
+        self.assertEqual(role_defaults.RUNG_NAME, dispatch_rungs.RUNG_DISPLAY)
+        self.assertEqual({k: v for k, v in role_defaults.RUNG_WORDS.items() if k in new_to_token}, new_to_token)
+        self.assertEqual({k: v for k, v in ledger_bridge._SYNONYMS.items() if k in new_to_token}, new_to_token)
+        self.assertEqual({k: v for k, v in resolve_rung._RUNG_PAIRS.items() if k in new_to_token}, new_to_token)
+
+    def test_pane_display_names_equal_the_central_map(self):
+        text = (ROOT / "mods" / "delegate-pane" / "hooks" / "mission.ts").read_text(encoding="utf-8")
+        import re
+        body = re.search(r"const ROLE_NAMES: Record<string, string> = \{([^}]*)\}", text).group(1)
+        pane = dict(re.findall(r"(\w+): '(\w+)'", body))
+        self.assertEqual(pane, {old: new.lower() for old, new in dispatch_rungs.RUNG_DISPLAY.items()})
+
+
 class Readers(unittest.TestCase):
     def test_rung_slot_sets_the_fan_out_default(self):
         for word, expect in (("Junior", "width 0, total 0, depth 0"), ("grunt", "width 0, total 0, depth 0"),
@@ -81,6 +103,16 @@ class Readers(unittest.TestCase):
         self.assertEqual(out["senior"], out["Orchestrator"])
         self.assertEqual(out["Principal"], out["Executive"])
         self.assertEqual(out["Junior"], out["Grunt"])
+
+    def test_request_tier_check_survives_a_pinned_older_dispatch_rungs(self):
+        """A run pinned from an older release holds a dispatch_rungs.py without normalize_rung; it only knows stored words."""
+        import types
+        from agents_inc.install import dispatch
+        old = types.SimpleNamespace(LADDER=dispatch_rungs.LADDER)
+        self.assertEqual(dispatch._rung_token(old, "workhorse"), "workhorse")
+        self.assertIsNone(dispatch._rung_token(old, "bogus"))
+        self.assertIsNone(dispatch._rung_token(old, 3))
+        self.assertEqual(dispatch._rung_token(dispatch_rungs, "Associate"), "workhorse")
 
     def test_ledger_bridge_maps_new_words_to_stored_tokens(self):
         import ledger_bridge

@@ -42,7 +42,7 @@ Code edits stay on Associate unless the task authorizes a junior edit (D78, D95)
 
 ## Scouting
 
-Scouting is a mode, not a rung. Recon sent before committing real work goes to a free junior when it is text-only, and to the Junior rung (Haiku 4.5 or Luna) when it needs tools. Never to Associate or above. Definition and ledger treatment: CONTEXT.md (Scout, Scout node, Scout roster) and docs/DECISIONS.md D28.
+Scouting is a mode, not a rung. Recon sent before committing real work goes to a free model when it is text-only, and to the Junior rung (Haiku 4.5 or Luna) when it needs tools. Never to Associate or above. Definition and ledger treatment: CONTEXT.md (Scout, Scout node, Scout roster) and docs/DECISIONS.md D28.
 
 ## Routing rule
 

@@ -84,7 +84,7 @@ WORKERS_LINE_RE = re.compile(r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?work
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from dispatch_rungs import FAN_OUT_BY_RUNG, MODEL_RUNG, normalize_rung  # noqa: E402
+from dispatch_rungs import FAN_OUT_BY_RUNG, MODEL_RUNG, RUNG_DISPLAY, normalize_rung  # noqa: E402
 RUNG_RE = re.compile(r"^rung:\s*(\w+)", re.MULTILINE)
 
 # Reporting chain: role word to rank. Aliases rank through MODEL_RUNG (junior/grunt 1 .. principal/executive 4).
@@ -606,9 +606,9 @@ def main() -> int:
     if over:
         rung = known_rung(text, model)
         w, t, d = FAN_OUT_BY_RUNG[rung]
-        print(f"NON-COMPLIANT FAN_OUT exceeds the {rung} ceiling (width {w}, total {t}, depth {d}). "
+        print(f"NON-COMPLIANT FAN_OUT exceeds the {RUNG_DISPLAY[rung]} ceiling (width {w}, total {t}, depth {d}). "
               f"Reduce FAN_OUT to that ceiling or lower, or dispatch with the right --model.")
-        _emit("lint-fan-out-ceiling", _offending_line(text, "fan-out") + f" (the {rung} ceiling is width {w}, total {t}, depth {d})")
+        _emit("lint-fan-out-ceiling", _offending_line(text, "fan-out") + f" (the {RUNG_DISPLAY[rung]} ceiling is width {w}, total {t}, depth {d})")
     if not missing and not over:
         print("COMPLIANT")
     elif missing:

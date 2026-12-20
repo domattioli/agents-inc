@@ -3422,6 +3422,15 @@ def _read_request(inbox: Path, name: str) -> tuple[object, str | None]:
         return None, "bad-json"
 
 
+def _rung_token(rungs, word):
+    """The stored rung token for a new or old rung word. A run pinned from an older release holds a dispatch_rungs.py
+    without normalize_rung (D110); it only knows the stored words."""
+    fn = getattr(rungs, "normalize_rung", None)
+    if fn:
+        return fn(word)
+    return word if isinstance(word, str) and word in rungs.LADDER else None
+
+
 def _validate_fields(req, spec: dict, expected_id: str) -> tuple[dict | None, str | None]:
     """Shared by the file inbox and the MCP transport: check a parsed request against run.json."""
     if not isinstance(req, dict) or set(req) != REQUEST_KEYS:
@@ -3438,7 +3447,7 @@ def _validate_fields(req, spec: dict, expected_id: str) -> tuple[dict | None, st
         return None, "bad-effort"
     rungs = _load("dispatch_rungs", _scripts(spec))
     rung = rungs.MODEL_RUNG.get(model)
-    if rungs.normalize_rung(req["tier"]) != rung:  # D110: the request may name the rung by its new or old word
+    if _rung_token(rungs, req["tier"]) != rung:  # D110: the request may name the rung by its new or old word
         return None, "tier-model-mismatch"
     slots = req["slots"]
     if not isinstance(slots, dict) or not slots:
@@ -3575,7 +3584,7 @@ def _process_request(run_dir: Path, rid: str, req: dict, spec: dict, home_repo: 
         _atomic_write_json(run_dir / "run.json", spec, overwrite=True)  # persist the reservation at once
     import argparse
     args = argparse.Namespace(slots=str(slots_path), model=req["model"], effort=req["effort"], cwd=spec["cwd"],
-                              tier="grunt" if _load("dispatch_rungs").normalize_rung(req["tier"]) == "grunt" else None, run_dir=str(child_parent),
+                              tier="grunt" if _rung_token(_load("dispatch_rungs"), req["tier"]) == "grunt" else None, run_dir=str(child_parent),
                               dry_run=False, resume=None, message=None, home_repo=home_repo)
     out = io.StringIO()
     launches_before = _LAUNCHES
