@@ -299,7 +299,7 @@ Moved from the README for release 0.3.0.
   - **Form**
     - `<task>. <models>.`, for example "Fix the parser. opus, haiku."
   - **Chain**
-    - With two or more models named, the higher rung manages and the lower rung reports to it. At the same rung, the CoS asks one question to name the Lead.
+    - With two or more models named, an explicit operator choice of an eligible Lead wins. Otherwise the highest eligible rung manages and the lower rung reports to it. At a tie, the CoS asks one question to name the Lead (D46.2, D111).
   - **Defaults**
     - Effort medium, gates derived from the task, home repo from the consumer's `AGENTS.md`. Each extra word (effort, budget mode, review vendor) overrides exactly one default.
 - Delegation limits

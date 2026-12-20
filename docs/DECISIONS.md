@@ -504,6 +504,7 @@ Amended by D106 (2026-12-17 back-note, proposed: item 1 no longer keeps every he
 Source: operator grill of 2026-10-03 (operator as CEO, the fable session as CoS).
 Amended by D91 (2026-12-01 back-note): Board Memo from operator to native Worker; chain unchanged.
 Amended by D102 (2026-12-09 back-note: D46.3 now lets any rung call a higher rung, as far as the host allows).
+Amended by D111 (2026-12-20 back-note, proposed: D46.2 gains the explicit-Lead-choice sentences of D111 item 2; the rung limits and defaults are tabled in `docs/governance/DELEGATION-MODEL.md`).
 
 1. **Hierarchy recitation dropped.** The mandatory line "Executive is above Supervisor" before dispatch is removed from `QUICKREF.md` and `SKILL.md` Step 1. The ladder gives rank; the operator never types it.
 2. **Order resolution.** When the operator names two or more models, the ladder (`docs/governance/ROUTING-RANKING.md`) decides who manages: the higher rung manages and the lower reports to it. At the same rung, the CoS asks the operator one interactive question to name the Lead, recommended answer first. The CoS states the resolved chain in one line only when the result is surprising, with a discrete justification.
@@ -1344,3 +1345,17 @@ The operator approved the rename on 2026-12-20, after a four-round debate betwee
 7. Lint. `tools/check_terms.py` flags the old words in current Markdown. The old words are lint aliases of the four new rows in `CONTEXT.md`. The lint cutoff moves from D83 to D110, so entries D83 to D109 keep their text. `docs/reviews/**` and `skills/*/references/history.md` join the allowlist. The Lead and Worker alias patterns of D83 items 2 and 3 (`Orchestrator` as a Lead alias, `Workhorse` and `Grunt` as Worker aliases) are folded into the four blanket patterns, and their cells in `CONTEXT.md` are dropped. D83 items 2 and 3 still stand.
 8. Left as written. Dated records, the CHANGELOG past entries, the entries before D110 in this file, `docs/reviews/**`, the stored-token schema notes and the rendered demo clip (its picture, the README alt text and `demo/clip/` still show the old labels until the clip is rendered again).
 9. Not in this entry. Parts 2 to 4 of issue #297: the rung-keyed value table, the amendment to D46.2 (explicit Lead choice) and the four rung colors for the status line.
+
+## D111 — One rung value table; explicit Lead choice (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D46.2; keeps D46.3, D48, D54 and D102; issue #297, parts 2 and 3)
+
+Amends D46.2
+
+Parts 2 and 3 of issue #297. No behavior changes: every value below is already in code or in an earlier entry.
+
+1. One table. The values that depend on a rung now sit in one table, "Rung values (D111)" in `docs/governance/DELEGATION-MODEL.md`. Other docs link to it and do not repeat the values. The table has two groups.
+   - Fixed limits (policy, not settable): depth 3 below the CoS, delegation edges (D46.3, D102), approved scope, verification limits, resume caps (D54) and $0 incremental spend.
+   - Defaults (settable within policy): task routing, which rung writes, the judgment-only preference and the D48 fan-out budgets.
+2. Explicit Lead choice. D46.2 gains this text: "An explicit operator choice of an eligible Lead wins among named mandate candidates. Otherwise, choose the highest eligible rung. Ask the operator to break a tie at that rung. Reject an ineligible choice with the reason. Lead choice grants no additional delegation rights or Task Authority." The first sentence is new. The tie rule of D46.2 stays; D102 item 3a (a same-rung peer is a kickoff choice) is unchanged.
+3. Settings stay inside policy. A setting never grants access or Task Authority. A setting changes a default only; it cannot move a fixed limit.
+4. Resume caps stay as shipped (Junior 1, every other rung 2) until second-resume gains are measured. Measuring them is not part of this entry.
+5. Not in this entry. Code for explicit Lead choice. Today the choice is made in prose by the CoS (`skills/workerbee/SKILL.md`, `docs/HOW-IT-WORKS.md`), and no code ranks candidates. Part 4 of the issue (rung colors for the status line) is also separate.
