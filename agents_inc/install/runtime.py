@@ -99,7 +99,7 @@ def resolve_executable(name: str, search_path: str | None = None) -> Path:
     return path
 
 
-# D49: Codex tool access by rung. Grunt (luna) and unknown aliases stay tool-free (fail closed).
+# D49: Codex tool access by rung. Junior (luna) and unknown aliases stay tool-free (fail closed).
 TOOL_RUNGS = {"astra": "Executive", "sol": "Orchestrator", "terra": "Workhorse"}
 # D49.1: luna gets the shell tool only on an explicit --tools; it stays off by default and never leads.
 TOOL_OPT_IN = ("luna",)

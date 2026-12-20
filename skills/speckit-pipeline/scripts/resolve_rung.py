@@ -5,8 +5,8 @@ hardcoded copy, so it can never drift from canon (agents-inc-native
 addition to the forked speckit-pipeline (fork of the upstream private governance repo's skill), D35/D34).
 
 Usage: resolve_rung.py <RungName> [--repo-root PATH]
-  RungName: Executive | Orchestrator | Supervisor | Workhorse | Grunt
-  (Supervisor is the D34 synonym for Orchestrator -- same rung.)
+  RungName: Principal | Senior | Associate | Junior
+  (D110: the old words Executive, Orchestrator, Workhorse and Grunt still resolve to the same rung.)
 
 Prints JSON to stdout: {"rung": "...", "default": ["slug", ...], "escalate_to": ["slug", ...]}
 Exit 0 on success. Exit 1 with a message on stderr if the rung or table row
@@ -23,6 +23,9 @@ from pathlib import Path
 # Codex slugs are workerbee vendor nicknames (never mix
 # the two families up). Extend here only, never hardcode a routing table
 # elsewhere -- this is the single normalization point.
+# D110: a rung has a new name and an old word; either one finds the table row, whichever word the table uses.
+_RUNG_PAIRS = {"principal": "executive", "senior": "orchestrator", "associate": "workhorse", "junior": "grunt"}
+_RUNG_PAIRS.update({old: new for new, old in list(_RUNG_PAIRS.items())})
 _SLUG_MAP = {
     "fable 5": "fable", "fable": "fable",
     "opus 5": "opus", "opus": "opus",
@@ -106,6 +109,8 @@ def main() -> int:
         print(f"parse error: {e}", file=sys.stderr)
         return 1
 
+    if key not in rows and _RUNG_PAIRS.get(key) in rows:
+        key = _RUNG_PAIRS[key]
     if key not in rows:
         print(f"unknown rung {args.rung!r}; known: {sorted(rows)}", file=sys.stderr)
         return 1

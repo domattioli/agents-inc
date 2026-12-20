@@ -66,7 +66,7 @@ class RoleDefaultsTest(unittest.TestCase):
         from agents_inc import role_defaults
         gate = role_defaults.GATE_LINE
         self.assertIn("routine reads", gate)
-        self.assertIn("native workhorse subagent", gate)
+        self.assertIn("native Associate subagent", gate)
         self.assertIn("Verify the result yourself", gate)
 
     def test_gate_line_sends_scouts_triage_and_test_runs_to_grunt_not_edits(self):
@@ -74,8 +74,8 @@ class RoleDefaultsTest(unittest.TestCase):
         gate = role_defaults.GATE_LINE
         self.assertIn("read-only scouts over 3 tool calls and triage to a haiku subagent", gate)
         self.assertIn("test runs with a failure digest to luna", gate)
-        self.assertIn("native workhorse subagent (model sonnet)", gate)  # D78: edits stay on the workhorse
-        self.assertNotIn("native grunt subagent", gate)
+        self.assertIn("native Associate subagent (model sonnet)", gate)  # D78: edits stay on the Associate
+        self.assertNotIn("native Junior subagent", gate)
 
 
 class HostWiringTest(unittest.TestCase):

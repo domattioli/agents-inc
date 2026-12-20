@@ -133,9 +133,10 @@ class GeneratedBlockTest(_Tmp):
 class HandTableTest(unittest.TestCase):
     def test_ladder_tier_cells_are_rung_names(self):
         header, rows = first_table_after(SKILL.read_text(encoding="utf-8"), "### Step 1: Place the task on the capability ladder")
-        self.assertEqual(header[0], "tier")
+        self.assertEqual(header[0], "rung")  # D110: the hand table names the rungs Principal, Senior, Associate, Junior
+        names = {"principal": "executive", "senior": "orchestrator", "associate": "workhorse", "junior": "grunt"}
         for row in rows:
-            self.assertIn(row[0], RUNGS | {"—"}, row)
+            self.assertIn(names.get(row[0], row[0]), RUNGS | {"—"}, row)  # the old words stay accepted as aliases
 
     # The hand-written MODEL ROSTER was removed on this branch; the generated table is the only per-id rung source.
     def test_no_hand_roster_table_can_drift(self):

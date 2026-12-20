@@ -17,21 +17,30 @@ fail() { echo "[FAIL] $1"; FAILED=1; }
 echo "test artifact content" > "$TMPWS/artifact.md"
 
 # 1. resolve_rung.py resolves a real rung against this repo's live canon
-RESOLVED="$(python3 "$SCRIPT_DIR/resolve_rung.py" Workhorse)"
+RESOLVED="$(python3 "$SCRIPT_DIR/resolve_rung.py" Associate)"
 if echo "$RESOLVED" | grep -q '"default": \["sonnet", "terra"\]'; then
-  pass "resolve_rung.py Workhorse -> sonnet/terra"
+  pass "resolve_rung.py Associate -> sonnet/terra"
 else
-  fail "resolve_rung.py Workhorse: got $RESOLVED"
+  fail "resolve_rung.py Associate: got $RESOLVED"
 fi
 
-# 2. Supervisor synonym resolves to the Orchestrator row (D34)
-SUP="$(python3 "$SCRIPT_DIR/resolve_rung.py" Supervisor)"
+# 1b. D110: the old rung word is an alias of the same row
+RESOLVED_OLD="$(python3 "$SCRIPT_DIR/resolve_rung.py" Workhorse)"
+if [[ "$(echo "$RESOLVED_OLD" | python3 -c 'import json,sys;print(json.load(sys.stdin)["default"])')" == \
+      "$(echo "$RESOLVED" | python3 -c 'import json,sys;print(json.load(sys.stdin)["default"])')" ]]; then
+  pass "resolve_rung.py Workhorse == Associate (D110 alias)"
+else
+  fail "Workhorse and Associate resolved differently: $RESOLVED_OLD vs $RESOLVED"
+fi
+
+# 2. Senior and its old word Orchestrator resolve to the same row (D110)
+SUP="$(python3 "$SCRIPT_DIR/resolve_rung.py" Senior)"
 ORCH="$(python3 "$SCRIPT_DIR/resolve_rung.py" Orchestrator)"
 if [[ "$(echo "$SUP" | python3 -c 'import json,sys;print(json.load(sys.stdin)["default"])')" == \
       "$(echo "$ORCH" | python3 -c 'import json,sys;print(json.load(sys.stdin)["default"])')" ]]; then
-  pass "resolve_rung.py Supervisor == Orchestrator (D34 synonym)"
+  pass "resolve_rung.py Senior == Orchestrator (D110 alias)"
 else
-  fail "Supervisor and Orchestrator resolved differently: $SUP vs $ORCH"
+  fail "Senior and Orchestrator resolved differently: $SUP vs $ORCH"
 fi
 
 # 3. Unknown rung fails closed (exit 1, no silent guess)
@@ -81,14 +90,14 @@ else
   fail "unexpected lint findings with gate_reason present: $LINT_OK"
 fi
 
-# 6. Executive-tier dispatch WITHOUT a gate reason: lint must flag it
+# 6. Principal-rung dispatch WITHOUT a gate reason: lint must flag it (D110: the new word is an alias of the stored token)
 # (this is the actual frontier_without_gate check -- confirms the D34/D35
 # rename didn't quietly disable the gate-reason requirement it inherited
 # from the old "frontier" tier semantics)
 EXEC_NODE_NOGATE="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 WORKERBEES_STORE=both python3 "$SCRIPT_DIR/ledger_bridge.py" dispatch \
   --repo-root "$TMPWS" --run-id "$RUN_ID" --node-id "$EXEC_NODE_NOGATE" \
-  --model fable --rung Executive --task speckit-constitution-2 --provider claude >/dev/null
+  --model fable --rung Principal --task speckit-constitution-2 --provider claude >/dev/null
 LINT_FLAGGED="$(python3 -c "
 import sys; sys.path.insert(0, '$SCRIPT_DIR/../../..')
 from pathlib import Path

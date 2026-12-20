@@ -4,7 +4,7 @@ Rules that agents follow when they dispatch work in this repository. `AGENTS.md`
 
 ## Optional providers (D75, D76)
 
-Governed dispatch requires Claude. In that route, optional providers may handle only allowed Grunt work: `extract`, `summarize` and `classify` tasks (D75). The native route allows general work in an authorized workspace (D76).
+Governed dispatch requires Claude. In that route, optional providers may handle only allowed Junior work: `extract`, `summarize` and `classify` tasks (D75). The native route allows general work in an authorized workspace (D76).
 
 A third route reaches a free model with no template: `agents-inc run --model <free slug> --cwd <dir>` sends one prompt unchanged and prints only the reply (D109). Use it to send the same fixed prompt to many models. It writes a usage record, counts toward the daily cap, and stops with exit 75 at the cap. The `settings.json` `daily_caps` setting raises or lowers a cap for every free route, and `agents-inc caps` shows each cap and today's count.
 

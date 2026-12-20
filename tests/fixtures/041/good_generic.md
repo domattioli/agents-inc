@@ -40,4 +40,4 @@ A co-Owner shares the repo.
 |---|---|
 | x | 1 |
 
-The model aliases map sol to the Orchestrator rung.
+The model aliases map sol to the Senior rung.

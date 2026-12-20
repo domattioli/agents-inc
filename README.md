@@ -43,7 +43,7 @@ Delegated model work can look done while it is wrong. A flat pool of agents has 
 
 Workers take routine work, and the Lead manages them. An author never grades its own work: the Lead checks what its Workers report before anything moves up. Savings are not yet measured, so none are claimed ([docs/PLAN-MVP.md](https://github.com/domattioli/agents-inc/blob/main/docs/PLAN-MVP.md)).
 
-<p align="center"><a href="https://github.com/domattioli/agents-inc/blob/main/docs/assets/demo.mp4"><img src="https://raw.githubusercontent.com/domattioli/agents-inc/main/docs/assets/demo.gif" width="800" alt="An animated company tree: you and an Executive talk a request through, an Orchestrator hands work to Workers and Grunts, and a reviewer sends one result back until it passes."></a><br><em>Illustration of how agents-inc delegates and checks work.</em></p>
+<p align="center"><a href="https://github.com/domattioli/agents-inc/blob/main/docs/assets/demo.mp4"><img src="https://raw.githubusercontent.com/domattioli/agents-inc/main/docs/assets/demo.gif" width="800" alt="An animated company tree: you and an Executive talk a request through, an Orchestrator hands work to Workers and Grunts, and a reviewer sends one result back until it passes."></a><br><em>Illustration of how agents-inc delegates and checks work.</em></p> <!-- terms: historical -->
 
 <div align="right"><a href="#agents_inc"><sub>^ Back to top</sub></a></div>
 
@@ -210,10 +210,12 @@ The higher rung manages and the lower rung reports to it, so opus is the Lead an
 
 | Rung | Claude | Codex | Role |
 |---|---|---|---|
-| Executive | fable | astra | Final say, irreversible acts, conflicting results |
-| Orchestrator | opus | sol | Decompose, dispatch, plan |
-| Workhorse | sonnet | terra | Normal coding, research, synthesis |
-| Grunt | haiku | luna | Classify, extract, summarize, or make task-authorized edits; free Gemini, Mistral and OpenRouter models enter only here |
+| Principal | fable | astra | Final say, irreversible acts, conflicting results |
+| Senior | opus | sol | Decompose, dispatch, plan |
+| Associate | sonnet | terra | Normal coding, research, synthesis |
+| Junior | haiku | luna | Classify, extract, summarize, or make task-authorized edits; free Gemini, Mistral and OpenRouter models enter only here |
+
+A rung is an ordered band of models, and a level is not a role. Earlier releases called the rungs `Executive`, `Orchestrator`, `Workhorse` and `Grunt`; those words still work in settings, request files and ledgers (D110).
 
 For governed dispatch, the CoS uses one command to render and lint the brief, snapshot the tree, launch the delegate and run the checks:
 

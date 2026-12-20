@@ -239,15 +239,15 @@ class TestPhaseRegistry(unittest.TestCase):
         for phase in ('checklist', 'tasks-to-issues', 'split'):
             self.assertEqual(REGISTRY[phase].model, 'haiku', phase)
 
-    def test_skill_table_pins_implement_to_workhorse(self):
-        """The new-mode Execution Policy row names Workhorse for implement and Grunt for the light phases."""
+    def test_skill_table_pins_implement_to_associate(self):
+        """The new-mode Execution Policy row names Associate for implement and Junior for the light phases."""
         text = (Path(__file__).parent.parent / 'SKILL.md').read_text(encoding='utf-8')
         rows = {l.split('|')[1].strip(): l.split('|')[3].strip() for l in text.splitlines()
                 if l.startswith('| ') and l.count('|') >= 6 and l.split('|')[3].strip() in
-                ('Grunt', 'Workhorse', 'Orchestrator')}
-        self.assertEqual(rows['implement'], 'Workhorse')
+                ('Junior', 'Associate', 'Senior')}
+        self.assertEqual(rows['implement'], 'Associate')
         for phase in ('checklist', 'tasks-to-issues', 'split'):
-            self.assertEqual(rows[phase], 'Grunt', phase)
+            self.assertEqual(rows[phase], 'Junior', phase)
         self.assertNotIn('MUST go to a Haiku builder', text)
 
 

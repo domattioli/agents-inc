@@ -141,7 +141,8 @@ class BrokerDecisionsUnchanged(unittest.TestCase):
         spec = {"worker_models": ["sonnet"], "scripts_dir": str(REPO / "skills/workerbee/scripts")}
         base = {"schema_version": 1, "request_id": "r1", "model": "sonnet", "effort": "medium", "tier": "workhorse",
                 "slots": {"ROLE": "x"}}
-        rows = [({}, None), ({"slots": {"ROLE": "x", "BASH_ALLOW": "y"}}, "broker-owned-slot"), ({"slots": {}}, "bad-slots"),
+        rows = [({}, None), ({"tier": "associate"}, None),  # D110: the new rung word is an alias of the stored token
+                ({"tier": "junior"}, "tier-model-mismatch"), ({"slots": {"ROLE": "x", "BASH_ALLOW": "y"}}, "broker-owned-slot"), ({"slots": {}}, "bad-slots"),
                 ({"model": "opus"}, "model-not-allowed"), ({"tier": "grunt"}, "tier-model-mismatch"), ({"effort": "zz"}, "bad-effort")]
         for change, want in rows:
             req = dict(base, **change)

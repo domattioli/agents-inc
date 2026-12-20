@@ -62,7 +62,7 @@ Skip the run when the cache file is < 60 s old AND its `session_id` matches.
   "provider_windows": {"claude": PW, "openai": PW, "free": PW}   # PW = {"h5": T, "d1": T, "d7": T, "d28": T, "all": T}, T = {"tokens": int|null, "cost": num|null}. All of the provider's rows, every model including ones without a model cell (retired ids). Same sources and cost model as claude_h5/claude_today/claude_d7/claude_all, openai_h5/openai_today/openai_total_d7/openai_all, free_windows/free_all (free cost = equiv_cost). d1 = local today; d28 = last 28 local days. null = unknown.
 }
 Labels (`models[id].label`, derived from the id; the renderer derives the same string itself): `claude-<family>-<major>[-<minor>]` -> "Fable 5.1", "Opus 5.5", "Opus 5", "Sonnet 5", "Haiku 4.5";
-`gpt-<version>[-<name>]` -> "GPT-6 Astra", "GPT-6.2 Astra" (each id keeps its own label and row; a superseded id such as `gpt-6-astra` stays labeled and takes the same Executive rung colour), "GPT-5.6 Sol", "GPT-5.6 Terra", "GPT-5.6 Luna". Any other id passes through (renderer cuts it to 13 columns).
+`gpt-<version>[-<name>]` -> "GPT-6 Astra", "GPT-6.2 Astra" (each id keeps its own label and row; a superseded id such as `gpt-6-astra` stays labeled and takes the same Principal rung colour), "GPT-5.6 Sol", "GPT-5.6 Terra", "GPT-5.6 Luna". Any other id passes through (renderer cuts it to 13 columns).
 Ranking key = (`d28.tokens` desc, `all.tokens` desc, id); a pin outside the top 4 takes row 4 and sorts by the same key (low pin last); ids with 28D 0 (retired) drop out unless pinned. Σ/$ rows stay provider totals.
 
 ## Renderer layout

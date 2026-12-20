@@ -30,7 +30,7 @@ from pathlib import Path
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from dispatch_rungs import ALIAS_VENDOR, FAN_OUT_BY_RUNG, LADDER, MODEL_RUNG  # noqa: E402
+from dispatch_rungs import ALIAS_VENDOR, FAN_OUT_BY_RUNG, LADDER, MODEL_RUNG, normalize_rung  # noqa: E402
 import dispatch_schema  # noqa: E402  (#131: loaded from this directory, so a pinned copy is the one that runs)
 
 # Spec 042 FR-022 (contracts/refusal-format.md): a refusal prints the rule, the value and one fix. Scripts here cannot import
@@ -132,7 +132,7 @@ def _is_free_slug(word: str) -> bool:
 
 
 def default_fan_out(slots: dict, model: str | None = None) -> str:
-    """Return the D48 FAN_OUT line value from a RUNG or MODEL slot, else Orchestrator defaults."""
+    """Return the D48 FAN_OUT line value from a RUNG or MODEL slot, else Senior defaults."""
     rung = "orchestrator"
     for value in (model, slots.get("MODEL")):  # spec 037: a free-model slug never fans out
         if isinstance(value, str) and _is_free_slug(value.strip().lower()):
@@ -140,8 +140,8 @@ def default_fan_out(slots: dict, model: str | None = None) -> str:
     for key, value in (("RUNG", slots.get("RUNG")), ("MODEL", slots.get("MODEL")), ("--model", model)):
         if isinstance(value, str) and value.strip():
             word = value.strip().lower()
-            if word in FAN_OUT_BY_RUNG:
-                rung = word
+            if normalize_rung(word):
+                rung = normalize_rung(word)
                 break
             hit = next((r for m, r in MODEL_RUNG.items() if m in word), None)
             if hit:
@@ -390,8 +390,9 @@ def derive_chain(slots: dict, model: str | None, settings: dict) -> dict:
     executive = _text(slots.get("EXECUTIVE"))
     sources["EXECUTIVE"] = "slot"
     if not executive:
-        if _text(chain_cfg.get("executive")):
-            executive, sources["EXECUTIVE"] = _text(chain_cfg["executive"]), "setting"
+        cfg_top = _text(chain_cfg.get("executive")) or _text(chain_cfg.get("principal"))  # D110: `principal` is the new word
+        if cfg_top:
+            executive, sources["EXECUTIVE"] = cfg_top, "setting"
         else:
             sources["EXECUTIVE"] = "default"
             top = _alias_on_rung(vendor, "executive")

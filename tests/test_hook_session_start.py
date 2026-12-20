@@ -127,7 +127,7 @@ class RouteRuleTest(SessionStartWarningsTest):
 
     def test_nudge_and_route_rule_allow_small_native_workhorse_edit(self):
         for text in (hook.NUDGE, hook.ROUTE_RULE):
-            self.assertIn("3 or fewer tool calls on a native workhorse subagent (model sonnet)", text)
+            self.assertIn("3 or fewer tool calls on a native Associate subagent (model sonnet)", text)
             self.assertIn("Verify the result yourself", text)
 
     def test_claude_session_drops_quickref_read_except_direct_mcp_run(self):

@@ -17,16 +17,18 @@ Working routing ranking, not a universal benchmark ranking. 1 = best fit for tha
 
 Renamed 2026-09-07 (operator ruling, D34): top rung Supervisor -> Executive. Orchestrator gained "Supervisor" as a synonym/invocation keyword for the same rung, same role — not a new rung, not a name swap with Orchestrator. Supervisor retired as synonym (D83): "supervisor" now names only the relation (the party that dispatched a delegate and verifies its return). <!-- terms: historical -->
 
+D110 (2026-12-20): the rungs are named Principal, Senior, Associate and Junior. `resolve_rung.py` reads the table below and accepts the old words (`Executive`, `Orchestrator`, `Workhorse`, `Grunt`) as aliases; `models.json` and `routing.json` keep the old words as stored tokens.
+
 | Rung | Default | Escalate to | Second opinion when |
 |---|---|---|---|
-| Executive | Fable 5 or Astra | the other frontier model | final decisions, conflicting results, high-risk actions |
-| Orchestrator | Opus 5 or Sol | Fable 5 or Astra | task decomposition ambiguous, dependencies complex |
-| Workhorse | Sonnet 5 or Terra | Opus 5 or Sol | coding, research, or synthesis has meaningful uncertainty |
-| Grunt | Haiku 4.5 or Luna | the other cheap model | outputs anomalous or validation cheap |
+| Principal | Fable 5 or Astra | the other frontier model | final decisions, conflicting results, high-risk actions |
+| Senior | Opus 5 or Sol | Fable 5 or Astra | task decomposition ambiguous, dependencies complex |
+| Associate | Sonnet 5 or Terra | Opus 5 or Sol | coding, research, or synthesis has meaningful uncertainty |
+| Junior | Haiku 4.5 or Luna | the other cheap model | outputs anomalous or validation cheap |
 
-## Grunt task classes
+## Junior task classes
 
-The Grunt rung (Haiku 4.5 or Luna) owns these by default. Each result carries raw evidence (command output tail and exit code, or cited file and line) so the supervisor can check it in one look.
+The Junior rung (Haiku 4.5 or Luna) owns these by default. Each result carries raw evidence (command output tail and exit code, or cited file and line) so the supervisor can check it in one look.
 
 | Class | Model | Gate |
 |---|---|---|
@@ -36,11 +38,11 @@ The Grunt rung (Haiku 4.5 or Luna) owns these by default. Each result carries ra
 | Commit-message and PR-body first drafts | Haiku | claims checked against the diff |
 | Reruns of a delegate's named gates | Luna | exit codes compared by the supervisor |
 
-Code edits stay on Workhorse unless the task authorizes a grunt edit (D78, D95). Speckit `implement` runs on Workhorse (D108).
+Code edits stay on Associate unless the task authorizes a junior edit (D78, D95). Speckit `implement` runs on Associate (D108).
 
 ## Scouting
 
-Scouting is a mode, not a rung. Recon sent before committing real work goes to a free grunt when it is text-only, and to the Grunt rung (Haiku 4.5 or Luna) when it needs tools. Never to Workhorse or above. Definition and ledger treatment: CONTEXT.md (Scout, Scout node, Scout roster) and docs/DECISIONS.md D28.
+Scouting is a mode, not a rung. Recon sent before committing real work goes to a free junior when it is text-only, and to the Junior rung (Haiku 4.5 or Luna) when it needs tools. Never to Associate or above. Definition and ledger treatment: CONTEXT.md (Scout, Scout node, Scout roster) and docs/DECISIONS.md D28.
 
 ## Routing rule
 

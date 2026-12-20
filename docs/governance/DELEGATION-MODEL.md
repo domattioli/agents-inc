@@ -22,13 +22,13 @@ Fixed nouns (D46.4): CEO, CoS. Every other role = reporting chain, not title. Pr
 - Guest agent → sits outside the reporting chain: started by the operator, not dispatched, reports to no Lead. Not a delegate.
 - Second → retired as a role noun (D46.4); an agent that helps a run gets no authority from being second, vendor, or rung.
 
-Rungs (Executive, Orchestrator, Workhorse, Grunt) = model classes, never a role. A rung sets ladder order for Lead choice (D46.2), delegation rights (D46.3) and default duties (D78, D80); it grants no Task Authority. Ladder (`ROUTING-RANKING.md`) picks the Lead among named models: higher rung manages; same rung → CoS asks the operator one interactive question naming the Lead, recommended answer first. CoS states resolved chain in one line only when surprising, with a discrete justification (D46.2). Example: opus (Orchestrator rung) = Lead, haiku (Grunt rung) = Worker.
+Rungs (Principal, Senior, Associate, Junior) = model classes, never a role. A rung sets ladder order for Lead choice (D46.2), delegation rights (D46.3) and default duties (D78, D80); it grants no Task Authority. Ladder (`ROUTING-RANKING.md`) picks the Lead among named models: higher rung manages; same rung → CoS asks the operator one interactive question naming the Lead, recommended answer first. CoS states resolved chain in one line only when surprising, with a discrete justification (D46.2). Example: opus (Senior rung) = Lead, haiku (Junior rung) = Worker.
 
 ## Delegation by rung (D46.3, D48, D102)
 
-- Executive, Orchestrator → any lower rung.
-- Workhorse → Grunt, enumerated allowlist.
-- Any rung → a higher rung, as far as the host natively allows (D102): advisor, speckit clarify/analyze. Exception, not the usual flow. Upward model must be named in the allowlist; costs more quota per call; brief states it. Governed: Grunt never leads, so Grunt calls up only natively.
+- Principal, Senior → any lower rung.
+- Associate → Junior, enumerated allowlist.
+- Any rung → a higher rung, as far as the host natively allows (D102): advisor, speckit clarify/analyze. Exception, not the usual flow. Upward model must be named in the allowlist; costs more quota per call; brief states it. Governed: Junior never leads, so Junior calls up only natively.
 - Depth cap 3 below CoS. Per-mandate budget: `FAN_OUT: width <n>, total <n>, depth <n>`; rung defaults + ceilings in D48; Lead reports `WORKERS SPAWNED: n`.
 
 ## Failed checks and escalation
@@ -73,7 +73,7 @@ Operator ruling 2026-09-22: CoS = operator's right hand; takes Lead report, figu
    - UNDERSTAND (`U1, U2, ...`) — context operator needs to model situation; full depth behind a fold/file, one step away.
 4. Lead with DECIDE. Routine success, transient provider failure, process narration -> HANDLED/UNDERSTAND or absorbed, never top of reply.
 5. Honesty items always reach operator even below bar: delegate broke a rule (e.g. banned git op), delegate reported GREEN on RED work, CoS itself was wrong earlier.
-6. Budget mode: CoS may hand pile-sorting to Grunt-rung triage helper (`skills/workerbee/SKILL.md` Step 4); CoS still owns verification + final wording.
+6. Budget mode: CoS may hand pile-sorting to Junior-rung triage helper (`skills/workerbee/SKILL.md` Step 4); CoS still owns verification + final wording.
 7. No automatic Task Authority over Lead work. CoS authority = what reaches operator + below-bar calls. Rung-neutral: any model may be CoS; normally host session.
 8. Hands (D46.5): CoS reads to route + verify; answers lookups of ≤3 tool calls itself; every repo edit goes through a delegate.
 9. Operator report shape (D46.6): decisions first, with CoS pick; then one line per result, marked verified or not; then lessons needing sign-off. Transcripts + reports stay in files, named once.

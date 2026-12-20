@@ -42,6 +42,8 @@ const TASK_KIND: Record<string, Category> = {
 }
 const ROLE_WORD: Record<string, Category> = {
   reviewer: 'Review', workhorse: 'Build', scout: 'Scout', grunt: 'Scout', orchestrator: 'Plan',
+  // D110: the rung names (the old words above stay readable in old run dirs and installed slots)
+  associate: 'Build', junior: 'Scout', senior: 'Plan',
 }
 const VERB: Record<string, Category> = {
   review: 'Review', verify: 'Review', audit: 'Review', grade: 'Review',
@@ -53,12 +55,12 @@ const VERB: Record<string, Category> = {
 }
 
 // Plan R2: first rule that gives a category wins. The task verb comes before ROLE: a real ROLE starts with the rung word
-// ("Workhorse (sonnet) ..."), so ROLE first would put every sonnet dispatch in Build.
+// ("Associate (sonnet) ..."), so ROLE first would put every sonnet dispatch in Build.
 export function categoryOf(d: { text: string; subagentType?: string; taskKind?: string; role?: string; rung?: string }): Category {
   if (d.subagentType && SUBAGENT_TYPE[d.subagentType]) return SUBAGENT_TYPE[d.subagentType]
   if (d.taskKind && TASK_KIND[d.taskKind.toLowerCase()]) return TASK_KIND[d.taskKind.toLowerCase()]
   const stripped = (d.text ?? '')
-    .replace(/^\s*(orchestrator|workhorse|grunt|executive|reviewer)\s*:\s*/i, '')
+    .replace(/^\s*(orchestrator|workhorse|grunt|executive|senior|associate|junior|principal|reviewer)\s*:\s*/i, '')
     .replace(/^\s*dispatch\s+\S+\s+to\s+/i, '')
   const clause = stripped.split(/[.:;\n]/)[0]
   for (const w of clause.toLowerCase().split(/[^a-z]+/)) if (VERB[w]) return VERB[w]
@@ -235,8 +237,9 @@ const RIGHT_W = 8
 // Below this task width the role column is dropped before the task is cut any further.
 const TASK_MIN_WITH_ROLE = 16
 // Role words come from the glossary rungs, via the rung the pane already holds; anything else (`?`) is unknown: blank.
-const ROLE_WORDS = ['executive', 'orchestrator', 'workhorse', 'grunt']
-export const roleOf = (d: Pick<Delegate, 'rung'>): string => (ROLE_WORDS.includes(d.rung) ? d.rung : '')
+// D110: `rung` keeps the stored token (executive, orchestrator, workhorse, grunt); the pane shows the rung name.
+const ROLE_NAMES: Record<string, string> = { executive: 'principal', orchestrator: 'senior', workhorse: 'associate', grunt: 'junior' }
+export const roleOf = (d: Pick<Delegate, 'rung'>): string => (Object.prototype.hasOwnProperty.call(ROLE_NAMES, d.rung) ? ROLE_NAMES[d.rung]! : '')
 // The main session's role (glossary: Chief of Staff, the agent the operator talks to), shown beside `main session`.
 export const MAIN_ROLE = 'chief of staff'
 // The feed: one row per delegate, newest on top, at most `cap` rows, each `width` columns:
@@ -265,9 +268,9 @@ export function feed(ds: Delegate[], width: number, cap: number): FeedRow[] {
 // Hierarchy pass (2026-11-12): who is Lead and who is the primary Worker, from real data only (parentId, rung, state,
 // start time). Glossary: a Lead manages the run and starts Workers; a Worker is any agent reporting to a Lead.
 // Lead: a delegate that has started delegates of its own (a child on the map names it as parentId). Several: the higher
-// rung (executive > orchestrator > workhorse > grunt > unknown), then the earliest start (unknown start last), then
+// rung (principal > senior > associate > junior > unknown; stored as executive, orchestrator, workhorse, grunt), then the earliest start (unknown start last), then
 // list order. None: the main session does the Lead's job itself (no Lead delegate; the map shows "CoS as Lead").
-// Primary Worker: among the Lead's children (all delegates when there is no Lead) the workhorse-rung delegate running
+// Primary Worker: among the Lead's children (all delegates when there is no Lead) the associate-rung delegate running
 // now with the newest start; none running: no Worker hub. At most these two hubs.
 export type Hierarchy = { lead?: Delegate; worker?: Delegate }
 const RUNG_RANK: Record<string, number> = { executive: 4, orchestrator: 3, workhorse: 2, grunt: 1 }
