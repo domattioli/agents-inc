@@ -212,6 +212,7 @@ The full description, including the delegation limits, the 14-element prompt con
 - Cross-vendor review catches disagreement between models. It does not catch a blind spot that both vendors share.
 - Deterministic checks cover what a script can express, such as a file, a quote or an exit code. They do not replace human judgment on scope or design.
 - `agents-inc dispatch` must run outside a sandbox, because the sandbox blocks the provider API. Inside a Codex sandbox it always refuses. Inside the Claude Code Bash sandbox it refuses a Codex delegate, and a Claude delegate too unless the provider API is reachable. A refusal exits 69 before any delegate starts and prints the fix: add `"agents-inc dispatch *"` to `sandbox.excludedCommands`. `agents-inc install` and `repair` add that entry; `agents-inc doctor` warns `WB_SANDBOX_EXCLUDE_MISSING` when it is gone.
+- The `brief` pipeline runs Claude, Codex and local Ollama only. It does not run the Gemini, Mistral or OpenRouter routes, so it skips them and picks a route it can run.
 - Free-model capacity varies: a probe on 2026-09-29 found 429 or capacity errors on several free models ([docs/BENCH.md](https://github.com/domattioli/agents-inc/blob/main/docs/BENCH.md)). Artifacts stay local; remote publication (Bindle Backend B) is not built.
 
 Updates: new sessions and `agents-inc doctor` tell you when a newer release is on PyPI (one check a day; `AGENTS_INC_NO_UPDATE_CHECK=1` turns it off).

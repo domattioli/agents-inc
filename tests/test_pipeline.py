@@ -48,6 +48,27 @@ class PipelineTest(unittest.TestCase):
                   runner=fake_runner_factory({}))
         self.assertEqual(r.status, "blocked")
 
+    def test_http_provider_is_skipped_for_a_runnable_route(self):
+        # openrouter is authorized and preferred, but _cmd cannot run http routes (#256):
+        # selection falls through to claude instead of ending blocked.
+        from unittest import mock
+        payload = {"claims": [dict(text="t", **c) for c in self.exp["required_claims"]], "draft": "Brief. (p2)"}
+        with mock.patch("agents_inc.pipeline.is_authorized", return_value=True):
+            r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws,
+                      available={"claude", "openrouter"}, worker_provider="openrouter",
+                      review_enabled=False, runner=fake_runner_factory(payload))
+        self.assertNotEqual(r.status, "blocked")
+        self.assertEqual(r.route.provider, "claude")
+
+    def test_only_http_provider_available_is_blocked_without_route(self):
+        from unittest import mock
+        with mock.patch("agents_inc.pipeline.is_authorized", return_value=True):
+            r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws,
+                      available={"openrouter"}, worker_provider="openrouter",
+                      runner=fake_runner_factory({}))
+        self.assertEqual(r.status, "blocked")
+        self.assertEqual(r.receipt["reason"], "WB_NO_ELIGIBLE_ROUTE")
+
     def test_non_json_worker_output_is_returned(self):
         def runner(cmd, stdin_text, timeout=300): return WorkerResult("returned", "not json", "", 0)
         r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"claude"}, runner=runner)

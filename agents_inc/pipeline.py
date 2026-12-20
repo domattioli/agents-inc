@@ -158,6 +158,9 @@ class BriefResult:
     route: Route | None = None
     receipt: dict = field(default_factory=dict)
 
+# Providers `_cmd` can run. brief() offers only these to the router (#256).
+_RUNNABLE_PROVIDERS = frozenset({"claude", "codex", "ollama"})
+
 def _cmd(route: Route, prompt: str, codex_executable: str | None = None) -> tuple[list[str], str]:
     if route.provider == "claude":
         return claude.build_cmd(route.model), prompt
@@ -219,11 +222,13 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         worker_provider = "ollama"
         route = pick_model("extract", worker_tier, avail, is_authorized(workspace),
                           prefer_provider=worker_provider, local_authorized=is_local_authorized(workspace), local_only=True,
-                          benchlm_snapshot=benchlm_snapshot, benchlm_job=benchlm_job)
+                          benchlm_snapshot=benchlm_snapshot, benchlm_job=benchlm_job,
+                          providers=_RUNNABLE_PROVIDERS)
     else:
         route = pick_model("extract", worker_tier, avail, is_authorized(workspace), prefer_provider=worker_provider,
                           local_authorized=is_local_authorized(workspace),
-                          benchlm_snapshot=benchlm_snapshot, benchlm_job=benchlm_job)
+                          benchlm_snapshot=benchlm_snapshot, benchlm_job=benchlm_job,
+                          providers=_RUNNABLE_PROVIDERS)
     if route is None:
         if local_only:
             return BriefResult("blocked", receipt={"reason": "WB_LOCAL_UNAVAILABLE"})
