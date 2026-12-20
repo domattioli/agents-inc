@@ -54,7 +54,7 @@ Roles by rung per D78. Table shows shipped defaults; operator's `roles` settings
 - FILES_IN_SCOPE takes exact paths only: a glob (`*`, `?`, `[`) is refused at launch (`refused-scope`, exit 3). List each file; a file the delegate creates counts as in scope.
 - The `<snapshot>` placeholder is filled only by `agents-inc dispatch`; a prompt rendered for a native Agent brief or by hand must replace it with the path from `pre_dispatch_snapshot.py capture`.
 - A success or failure gate line counts only with a backticked command (lint items 2 and 3). handoff-lint findings are advisory and never make a run red.
-- `--resume <run_dir>` needs `--message <next turn text>`. `agents-inc run --run-dir` needs tools; with `--host-tools` or `--no-tools` leave it out.
+- `--resume <run_dir>` needs `--message <next turn text>`. `agents-inc run --run-dir` needs tools; with `--host-tools` or `--no-tools` leave it out. `agents-inc run --prompt-file <path>` reads the prompt from the file and never reads stdin; a missing or non-regular file exits 2 before any model call.
 - A long dispatch prints nothing until it ends: run it in the background and poll `<run_dir>/events.jsonl` or `run.json` state.
 - `run spec not mirrored: ...` means only the optional copy of run.json and prompt.md into the home repo was skipped; no ledger record is lost and no action is needed.
 - Coupled work (code plus its tests) goes to one delegate. Two delegates writing in one cwd at the same time trip each other's scope snapshot (`unverified scope-foreign-change`).
