@@ -594,6 +594,26 @@ class TestRecordCall:
         free_caps.record_call("mistral", "ministral-3b-latest", 1, 1, None)
 
 
+class TestGeminiKeys:
+    """Gemini flash and flash-lite keep apart health records; both count toward the one gemini cap."""
+
+    def test_a_flash_lite_failure_counts_toward_the_gemini_cap(self, hermetic, tmp_path):
+        from agents_inc import free_caps, free_health
+
+        free_health.report("gemini", "gemini-flash-lite-latest", "error", message="server error")
+        assert free_caps.calls_today("gemini") == 1
+        free_health.report("gemini", "gemini-3.8-flash", "error", message="server error")
+        assert free_caps.calls_today("gemini") == 2
+        assert free_caps.status()["providers"]["gemini"]["calls_today"] == 2
+
+    def test_a_flash_lite_success_is_not_counted_twice(self, hermetic, tmp_path):
+        from agents_inc import free_caps, free_health
+
+        free_caps.record_call("gemini", "gemini-flash-lite-latest", 10, 2, None)
+        free_health.report("gemini", "gemini-flash-lite-latest", "ok")
+        assert free_caps.calls_today("gemini") == 1
+
+
 def load_tests(loader, tests, pattern):
     """Expose this fixture-style file to `unittest discover` (see _free012.suite)."""
     return suite(globals(), autouse=("hermetic",))

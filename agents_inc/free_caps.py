@@ -104,14 +104,12 @@ def calls_today(provider: str, now: datetime | None = None, db_path: str | None 
     health_count = 0
     try:
         health = free_health.load_health()
-        key = free_health.backend_key(provider)
-        record = health.get(key, {})
-        calls_day = record.get("calls_day")
-        calls_today_val = record.get("calls_today", 0)
-
-        # Only use health record if it's for today
-        if calls_day == today:
-            health_count = calls_today_val
+        # Each call is reported under exactly one key, so summing a provider's keys cannot double count.
+        for key in free_health.backend_keys(provider):
+            record = health.get(key, {})
+            # Only use a health record that is for today
+            if record.get("calls_day") == today:
+                health_count += record.get("calls_today", 0)
     except Exception:
         pass
 

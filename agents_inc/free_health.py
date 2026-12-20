@@ -148,6 +148,11 @@ def backend_key(provider: str, model: str | None = None) -> str:
     return provider
 
 
+def backend_keys(provider: str) -> tuple[str, ...]:
+    """Every health key a provider's calls are reported under (gemini flash and flash-lite keep separate records)."""
+    return ("gemini-flash", "gemini-flash-lite") if provider == "gemini" else (provider,)
+
+
 def _default_models_path() -> Path:
     return Path(__file__).resolve().parent / "models.json"
 
