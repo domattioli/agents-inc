@@ -66,7 +66,7 @@ sent automatically. Never imply that the model inspected unprovided files.
   `0 < timeout <= 1800` seconds; each preflight gets `min(timeout, 20)` seconds.
 - Stdout is JSON with `response`, `model`, a `usage` object with nullable
   token fields (never invented zeros), and
-  `status: returned`, `verified: false`. Supervisor checks claims independently.
+  `status: returned`, `verified: false`. The supervisor checks claims independently.
   No native lifecycle, continuation, dispatch ledger, or verification gates
   are supplied. Keep any explicitly authorized evidence in local scratch.
 - Empty temporary cwd and `--sandbox --mode plan` are not proof of tool-free
