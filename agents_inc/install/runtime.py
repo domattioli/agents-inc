@@ -530,7 +530,7 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
     temp dir for tool commands, set as TMPDIR and as the zsh here-document prefix (TMPPREFIX)."""
     slug = (model_map if model_map is not None else load_model_map()).get(model, model if model in supported_efforts else None)
     if not slug:
-        raise ValueError(f"unknown Codex model alias: {model}")
+        raise ValueError(f"unknown Codex model alias: {model}; free slugs: FREE_MODELS in agents_inc/install/free_launch.py")
     if effort not in supported_efforts.get(slug, []):
         raise ValueError(f"unsupported effort {effort!r} for {slug}")
     if not executable.is_absolute():
@@ -668,7 +668,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     model_map = load_model_map()
     slug = model_map.get(model, model if model in supported_efforts else None)
     if not slug:
-        raise ValueError(f"unknown Codex model alias: {model}")
+        raise ValueError(f"unknown Codex model alias: {model}; free slugs: FREE_MODELS in agents_inc/install/free_launch.py")
 
     if lead_dir is not None:
         if no_tools:
