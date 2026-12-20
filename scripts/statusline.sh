@@ -268,15 +268,18 @@ modelpace(){ local ss=$1 mm=$2; shift 2; printf '%s\n' "$@" | awk -v ss="$ss" -v
    e=u*h/24}
   t=500+250*log(x/e)/log(2);if(t>1000)t=1000;if(t<0)t=0;print int(t)}}'; }
 ramp_t(){ case "$1" in NA) _c=$CD;; *) ramp_c "$1";; esac; }
-# Rung color: by model name (SPEC.md "Color model"). Rung words mirror MODEL_RUNG in skills/workerbee/scripts/dispatch_rungs.py
-# (scripts/tests/test_statusline_colors.py fails when they differ). Models off the ladder get CN. Presentation only: no routing change.
-#   CR1 Principal: fable, astra · CR2 Senior: opus, sol · CR3 Associate: sonnet, terra · CR4 Junior: haiku, luna
+# Rung color: by model name (SPEC.md "Color model"). Ladder words mirror MODEL_RUNG in skills/workerbee/scripts/dispatch_rungs.py
+# (scripts/tests/test_statusline_colors.py fails when they differ). Presentation only: no routing change.
+#   CR1 Principal: fable, astra, neon · CR2 Senior: opus, sol, carbon · CR3 Associate: sonnet, terra, helium · CR4 Junior: haiku, luna, hydrogen
+#   CN neutral: argon (enterprise only) and any model off the ladder. Free models (OpenRouter free, Mistral, Gemini flash/lite, mini, nano, DeepSeek and kin) are bottom-rung: CR4.
 rung_color(){ local name="$1" lower; lower=" $(printf '%s' "$name" | LC_ALL=C tr '[:upper:]-_:/' '[:lower:]    ') "  # ids -> words, padded so " sol " matches as a word
  case "$lower" in
-  *fable*|*astra*) printf %s "$CR1";;
-  *opus*|*" sol "*) printf %s "$CR2";;
-  *sonnet*|*terra*) printf %s "$CR3";;
-  *haiku*|*luna*) printf %s "$CR4";;
+  *fable*|*astra*|*neon*) printf %s "$CR1";;
+  *opus*|*" sol "*|*carbon*) printf %s "$CR2";;
+  *sonnet*|*terra*|*helium*) printf %s "$CR3";;
+  *haiku*|*luna*|*hydrogen*) printf %s "$CR4";;
+  *argon*) printf %s "$CN";;
+  *" free "*|*" mini "*|*" nano "*|*" lite "*|*" fast "*|*flash*|*mistral*|*ministral*|*codestral*|*deepseek*|*maverick*|*scout*|*nemotron*|*gemma*) printf %s "$CR4";;
   *) printf %s "$CN";;
  esac
 }

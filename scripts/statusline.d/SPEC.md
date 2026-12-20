@@ -123,13 +123,13 @@ Rung colors (D112, amends D107.9). The color of a model name follows its rung: f
 
 | Rung | Color | Models |
 |---|---|---|
-| Principal | `CR1` brightest green | Fable, Astra |
-| Senior | `CR2` green | Opus, Sol |
-| Associate | `CR3` green | Sonnet, Terra |
-| Junior | `CR4` dimmest green | Haiku, Luna |
-| none | `CN` | every other model, Gemini family names (Carbon, Neon, Argon, Helium, Hydrogen) included |
+| Principal | `CR1` brightest green | Fable, Astra, Gemini Neon |
+| Senior | `CR2` green | Opus, Sol, Gemini Carbon |
+| Associate | `CR3` green | Sonnet, Terra, Gemini Helium |
+| Junior | `CR4` dimmest green | Haiku, Luna, Gemini Hydrogen, free models (OpenRouter free, Mistral, Gemini flash and lite, gpt-5.4-mini, DeepSeek and kin): bottom-rung |
+| none | `CN` | Gemini Argon (enterprise only) and every other model |
 
-Rung source: the model words mirror `MODEL_RUNG` in `skills/workerbee/scripts/dispatch_rungs.py`. Bash cannot import it without a fork per render, so `scripts/tests/test_statusline_colors.py` fails when the two differ. `rung_color` lowercases the name (ids become words), matches `sol` as a whole word and the rest as substrings, and takes the first match. A Claude model served through Antigravity takes the same color as in the CLAUDE table. `NO_COLOR` makes every rung color empty (the text label carries the meaning). 256 mode uses the fixed cube indices above, so neighbouring shades stay apart.
+Rung source: the Claude and Codex words mirror `MODEL_RUNG` in `skills/workerbee/scripts/dispatch_rungs.py`. Bash cannot import it without a fork per render, so `scripts/tests/test_statusline_colors.py` fails when the two differ. The Gemini and free-model words are display-only additions (D112 item 4) and are not in `MODEL_RUNG`. `rung_color` lowercases the name (ids become words), matches `sol` as a whole word and the rest as substrings, and takes the first match. A Claude model served through Antigravity takes the same color as in the CLAUDE table. `NO_COLOR` makes every rung color empty (the text label carries the meaning). 256 mode uses the fixed cube indices above, so neighbouring shades stay apart.
 
 Branch colour: name only, by kind (table above). The git dirty and ahead counts are computed but not drawn.
 

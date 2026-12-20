@@ -9,12 +9,23 @@ class ColorTests(unittest.TestCase):
         start=SOURCE.index('rung_color(){')
         end=SOURCE.index('# Name colors:',start)
         script='CR1=1; CR2=2; CR3=3; CR4=4; CN=0;\n'+SOURCE[start:end]+'\nfor n in "$@"; do rung_color "$n"; printf "\\n"; done'
-        table={'1':['GPT-6.3 Astra','Fable 5.1','claude-fable-5-2'],'2':['claude-opus-5-5-low','Opus 5.5','GPT-6.2 Sol','gpt-6.2-sol'],
-               '3':['Sonnet 5.5','GPT-6.1 Terra'],'4':['GPT-6 Luna','Haiku 4.5','claude-haiku-4-5'],
-               '0':['some-model','gemini-4-carbon-low','gemini-4-hydrogen-high','gemini-3.8-flash','mistral-large-latest','upstage/solar-pro-3','deepseek-chat']}
+        table={'1':['GPT-6.3 Astra','Fable 5.1','claude-fable-5-2','gemini-4-neon','Gemini 4 Neon'],
+               '2':['claude-opus-5-5-low','Opus 5.5','GPT-6.2 Sol','gpt-6.2-sol','gemini-4-carbon-low'],
+               '3':['Sonnet 5.5','GPT-6.1 Terra','gemini-4-helium'],
+               '4':['GPT-6 Luna','Haiku 4.5','claude-haiku-4-5','gemini-4-hydrogen-high'],
+               '0':['some-model','gemini-4-argon','upstage/solar-pro-3','gemini-3.8-pro']}
         names=[n for group in table.values() for n in group]
         actual=subprocess.check_output(['bash','-c',script,'test',*names],text=True).splitlines()
         self.assertEqual(dict(zip(names,actual)),{n:rung for rung,group in table.items() for n in group})
+
+    def test_free_models_take_the_junior_shade(self):
+        start=SOURCE.index('rung_color(){')
+        end=SOURCE.index('# Name colors:',start)
+        script='CR1=1; CR2=2; CR3=3; CR4=4; CN=0;\n'+SOURCE[start:end]+'\nfor n in "$@"; do rung_color "$n"; printf "\\n"; done'
+        free=['nvidia/nemotron-3-super-120b-a12b:free','gemini-3.8-flash','gemini-flash-lite-latest','mistral-large-latest','codestral-latest',
+              'ministral-8b','gpt-5.4-mini','deepseek-chat','meta-llama/llama-4-maverick:free']
+        actual=subprocess.check_output(['bash','-c',script,'test',*free],text=True).splitlines()
+        self.assertEqual(actual,['4']*len(free))
 
     def test_rung_colors_follow_the_rung_source(self):
         # The model words in rung_color mirror MODEL_RUNG (skills/workerbee/scripts/dispatch_rungs.py); a new alias there needs a case here.
