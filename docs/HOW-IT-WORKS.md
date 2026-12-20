@@ -266,6 +266,8 @@ ask_mistral: API error: Not enough capacity available for this request, please r
 | Mistral | `skills/codex-bridge/scripts/mask.sh` | `~/.config/devstral/api_key` |
 | OpenRouter | `skills/codex-bridge/scripts/oask.sh` | `~/.codex-bridge/openrouter-key` (`OPENROUTER_API_KEY` or `OPEN_ROUTER_API_KEY`) |
 
+The brief pipeline (`agents_inc/pipeline.py`) runs only Claude, Codex and local Ollama. It does not offer these three providers to the router, so a brief never ends `blocked` on one of them; it uses a route it can run.
+
 - Optional-provider access
   - **Key location**
     - Key names are read from `~/.config/workerbees/.env`, the older `~/.config/agents_inc/.env`, and `~/Projects/.env`; `agents-inc` writes only `~/.config/workerbees/.env`. A missing file does not mean keys are absent.
