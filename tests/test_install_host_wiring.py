@@ -45,7 +45,7 @@ class ManagedBlockTextTest(unittest.TestCase):
     def test_block_is_smaller_than_before(self):
         from agents_inc.install.host_wiring import block_text
         text = block_text(InstallPaths.for_home(Path("/Users/domattioli").absolute()))
-        self.assertLessEqual(len(text.encode()), 1200)  # 1466 bytes for this home before D78, 1153 after
+        self.assertLessEqual(len(text.encode()), 1300)  # 1466 bytes for this home before D78, 1153 after, 1280 with the grunt read hint
 
     def test_block_still_replaces_an_old_block(self):
         old = f"# mine\n\n{BEGIN}\nold rule\n{END}\n"
@@ -68,6 +68,14 @@ class RoleDefaultsTest(unittest.TestCase):
         self.assertIn("routine reads", gate)
         self.assertIn("native workhorse subagent", gate)
         self.assertIn("Verify the result yourself", gate)
+
+    def test_gate_line_sends_scouts_triage_and_test_runs_to_grunt_not_edits(self):
+        from agents_inc import role_defaults
+        gate = role_defaults.GATE_LINE
+        self.assertIn("read-only scouts over 3 tool calls and triage to a haiku subagent", gate)
+        self.assertIn("test runs with a failure digest to luna", gate)
+        self.assertIn("native workhorse subagent (model sonnet)", gate)  # D78: edits stay on the workhorse
+        self.assertNotIn("native grunt subagent", gate)
 
 
 class HostWiringTest(unittest.TestCase):

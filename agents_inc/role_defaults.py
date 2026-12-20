@@ -147,11 +147,17 @@ def native_edit(r: dict | None = None) -> str:
     return (f"an edit of {r['small_task_calls']} or fewer tool calls on a native {CLAUDE_RUNG[model]} subagent "
             f"(model {model}) with a short brief")
 
+def read_delegate(r: dict | None = None) -> str:
+    """The grunt route for read-only work and test runs; code edits never take it by default (D78)."""
+    return (f"Send read-only scouts over {_roles(r)['small_task_calls']} tool calls and triage to a haiku subagent; "
+            "test runs with a failure digest to luna.")
+
 def gate_line(r: dict | None = None) -> str:
     r = _roles(r); n = r["small_task_calls"]
     if not r["native_small_edit"]:
-        return f"Keep routine reads of {n} or fewer tool calls local. For delegated edits, use authorized dispatch."
-    return (f"Keep routine reads of {n} or fewer tool calls local. In Claude Code, prefer "
+        return (f"Keep routine reads of {n} or fewer tool calls local. {read_delegate(r)} "
+                "For delegated edits, use authorized dispatch.")
+    return (f"Keep routine reads of {n} or fewer tool calls local. {read_delegate(r)} In Claude Code, prefer "
             f"{native_edit(r)} when the gate permits it. Verify the result yourself.")
 
 def free_diff_line(r: dict | None = None) -> str:
