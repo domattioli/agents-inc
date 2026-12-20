@@ -1,4 +1,5 @@
 """Opt-in metadata-only Antigravity usage recording for the local statusline."""
+import contextlib
 import datetime
 import hashlib
 import math
@@ -29,7 +30,7 @@ def record(result, home=None, observed_at=None):
     if path.is_symlink() or path.parent.is_symlink():
         raise ValueError('refusing symlinked usage database')
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with sqlite3.connect(path, timeout=2) as db:
+    with contextlib.closing(sqlite3.connect(path, timeout=2)) as db, db:
         db.execute('''CREATE TABLE IF NOT EXISTS usage (
             uid TEXT PRIMARY KEY, ts TEXT NOT NULL, day TEXT NOT NULL,
             backend TEXT NOT NULL, model TEXT, input_tokens INTEGER DEFAULT 0,
