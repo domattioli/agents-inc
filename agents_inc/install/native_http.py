@@ -120,9 +120,9 @@ def base_url(provider: str, env: dict) -> str:
     return HOSTS[provider]
 
 
-def _gemini_request(base: str, slug: str, prompt: str, key: str) -> urllib.request.Request:
-    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json"}}
+def _gemini_request(base: str, slug: str, prompt: str, key: str, json_mode: bool = True) -> urllib.request.Request:
+    body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+    if json_mode: body["generationConfig"] = {"responseMimeType": "application/json"}
     url = f"{base}/v1beta/models/{urllib.parse.quote(slug, safe='.-_')}:generateContent"
     return urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
                                   headers={"Content-Type": "application/json", "x-goog-api-key": key})
@@ -146,10 +146,10 @@ def _gemini_reply(data: dict) -> tuple[str, dict]:
 CHAT_PATHS = {"mistral": "/v1/chat/completions", "openrouter": "/api/v1/chat/completions"}
 
 
-def _chat_request(provider: str, base: str, slug: str, prompt: str, key: str) -> urllib.request.Request:
+def _chat_request(provider: str, base: str, slug: str, prompt: str, key: str, json_mode: bool = True) -> urllib.request.Request:
     body = {"model": slug, "messages": [{"role": "user", "content": prompt}]}
     # Mistral documents JSON mode for its chat models; OpenRouter free slugs vary, so they get the text protocol alone.
-    if provider == "mistral": body["response_format"] = {"type": "json_object"}
+    if provider == "mistral" and json_mode: body["response_format"] = {"type": "json_object"}
     return urllib.request.Request(f"{base}{CHAT_PATHS[provider]}", data=json.dumps(body).encode(), method="POST",
                                   headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
 
@@ -172,13 +172,31 @@ def _chat_reply(data: dict) -> tuple[str, dict]:
     return text, usage
 
 
-def _build(provider: str, base: str, slug: str, prompt: str, key: str) -> urllib.request.Request:
-    if provider == "gemini": return _gemini_request(base, slug, prompt, key)
-    return _chat_request(provider, base, slug, prompt, key)
+def _build(provider: str, base: str, slug: str, prompt: str, key: str, json_mode: bool = True) -> urllib.request.Request:
+    if provider == "gemini": return _gemini_request(base, slug, prompt, key, json_mode)
+    return _chat_request(provider, base, slug, prompt, key, json_mode)
 
 
 def _parse(provider: str, data: dict) -> tuple[str, dict]:
     return _gemini_reply(data) if provider == "gemini" else _chat_reply(data)
+
+
+def _count(value) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _fill_meta(provider: str, data: dict, meta: dict) -> None:
+    """The answering model name and the reasoning part of the output tokens, from a parsed reply. None when the provider
+    did not say: never a guess and never 0 (spec 060 FR-035)."""
+    if provider == "gemini":
+        name = data.get("modelVersion")
+        reasoning = _count((data.get("usageMetadata") or {}).get("thoughtsTokenCount"))
+    else:
+        name = data.get("model")
+        details = (data.get("usage") or {}).get("completion_tokens_details")
+        reasoning = _count(details.get("reasoning_tokens")) if isinstance(details, dict) else None
+    meta["model"] = name if isinstance(name, str) and name else None
+    meta["reasoning_tokens"] = reasoning
 
 
 def free_only(provider: str, slug: str) -> None:
@@ -292,16 +310,20 @@ def header_wait(hdrs: dict, now: float) -> float | None:
 
 def ask(provider: str, slug: str, prompt: str, key: str, *, max_chars: int, timeout: float,
         env: dict | None = None, retries: int = 0, waits: tuple = RETRY_WAITS, sleep=time.sleep,
-        pace_dir: Path | None = None, stats: dict | None = None, on_retry=None, clock=time.time) -> tuple[str, dict]:
+        pace_dir: Path | None = None, stats: dict | None = None, on_retry=None, clock=time.time,
+        json_mode: bool = True, meta: dict | None = None) -> tuple[str, dict]:
     """One request, with up to `retries` retries on 429 or 503 after bounded waits (Retry-After honoured, capped; total
     wait at most WAIT_BUDGET_S) and a per-provider pace when `pace_dir` is set. `stats["retries"]` counts the retries made.
+    json_mode=False sends the prompt with no JSON instruction (the bare `run` route). `meta`, when a dict, is filled with
+    `model` and `reasoning_tokens` (None when the provider did not say) after a parsed reply.
     Returns (reply text, usage). Raises StepError with the exit code and a scrubbed line."""
     used = 0
     slept = 0.0
     while True:
         try:
             if pace_dir is not None: pace(provider, pace_dir, pace_gap(provider, env), sleep)
-            return _ask_once(provider, slug, prompt, key, max_chars=max_chars, timeout=timeout, env=env)
+            return _ask_once(provider, slug, prompt, key, max_chars=max_chars, timeout=timeout, env=env,
+                             json_mode=json_mode, meta=meta)
         except _Retryable as r:
             told = header_wait(r.headers, clock())
             wait = min(told, RETRY_AFTER_CAP_S) if told is not None else (waits[used] if used < len(waits) else waits[-1] if waits else 0.0)
@@ -324,14 +346,14 @@ class _Retryable(Exception):
 
 
 def _ask_once(provider: str, slug: str, prompt: str, key: str, *, max_chars: int, timeout: float,
-              env: dict | None = None) -> tuple[str, dict]:
+              env: dict | None = None, json_mode: bool = True, meta: dict | None = None) -> tuple[str, dict]:
     if provider not in HOSTS: raise StepError(EXIT_NOT_OFFERED, f"WB_NATIVE_UNKNOWN_PROVIDER: {provider}")
     free_only(provider, slug)
     if len(prompt) > max_chars:
         raise StepError(EXIT_USAGE, f"WB_NATIVE_CONTEXT_OVER: context over {max_chars} chars (prompt {len(prompt)} chars); not sent")
     base = base_url(provider, os.environ if env is None else env)
     host = urllib.parse.urlsplit(base).hostname
-    req = _build(provider, base, slug, prompt, key)
+    req = _build(provider, base, slug, prompt, key, json_mode)
     try:
         with _OPENER.open(req, timeout=timeout) as resp:
             raw = resp.read()
@@ -360,7 +382,10 @@ def _ask_once(provider: str, slug: str, prompt: str, key: str, *, max_chars: int
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         raise StepError(EXIT_FAIL, f"WB_NATIVE_BAD_RESPONSE: {provider} answered with no JSON body") from None
-    return _parse(provider, data if isinstance(data, dict) else {})
+    data = data if isinstance(data, dict) else {}
+    parsed = _parse(provider, data)
+    if meta is not None: _fill_meta(provider, data, meta)
+    return parsed
 
 
 def progress(err, kind: str, data: dict) -> None:

@@ -158,6 +158,70 @@ class ChatProviders(unittest.TestCase):
         with open(nh.__file__, encoding="utf-8") as f: self.assertLessEqual(len(f.read().splitlines()), 600)
 
 
+class BareRequest(unittest.TestCase):
+    """Spec 060 D1: `json_mode=False` sends the prompt with no JSON mode; `meta` reports the answering model and the
+    reasoning tokens; the defaults keep the guest-route requests as they were."""
+    CASES = (("gemini", "gemini-3.8-flash", "AGENTS_INC_NATIVE_GEMINI_URL"),
+             ("mistral", "ministral-3b-latest", "AGENTS_INC_NATIVE_MISTRAL_URL"),
+             ("openrouter", "google/gemma-4-31b-it:free", "AGENTS_INC_NATIVE_OPENROUTER_URL"))
+
+    def reply(self, provider, text="ok", model=True, reasoning=True):
+        if provider == "gemini":
+            data = gemini(text, {"promptTokenCount": 12, "candidatesTokenCount": 3,
+                                 **({"thoughtsTokenCount": 2} if reasoning else {})})
+            if model: data["modelVersion"] = "gemini-3.8-flash-001"
+            return data
+        usage = {"prompt_tokens": 20, "completion_tokens": 4}
+        if reasoning: usage["completion_tokens_details"] = {"reasoning_tokens": 3}
+        data = chat(text, usage)
+        if model: data["model"] = "answering-model-x"
+        return data
+
+    def call(self, provider, slug, var, srv, **kwargs):
+        return nh.ask(provider, slug, "  sys\n\nuser\n\n", KEY, max_chars=1000, timeout=5.0, env={var: srv.url}, **kwargs)
+
+    def test_json_mode_false_leaves_out_the_json_instruction(self):
+        for provider, slug, var in self.CASES:
+            with self.subTest(provider=provider):
+                with FakeProvider([Reply(200, self.reply(provider))]) as srv:
+                    self.call(provider, slug, var, srv, json_mode=False)
+                body = srv.requests[0].json()
+                if provider == "gemini":
+                    self.assertNotIn("generationConfig", body)
+                    self.assertEqual(body["contents"], [{"role": "user", "parts": [{"text": "  sys\n\nuser\n\n"}]}])
+                else:
+                    self.assertNotIn("response_format", body)
+                    self.assertEqual(body["messages"], [{"role": "user", "content": "  sys\n\nuser\n\n"}])
+
+    def test_defaults_keep_json_mode_and_the_return_value(self):
+        for provider, slug, var in self.CASES:
+            with self.subTest(provider=provider):
+                with FakeProvider([Reply(200, self.reply(provider))]) as srv:
+                    text, usage = self.call(provider, slug, var, srv)
+                body = srv.requests[0].json()
+                if provider == "gemini": self.assertEqual(body["generationConfig"], {"responseMimeType": "application/json"})
+                self.assertEqual("response_format" in body, provider == "mistral")
+                self.assertEqual(text, "ok")
+                self.assertEqual(set(usage), {"input_tokens", "cached_input_tokens", "output_tokens"})
+
+    def test_meta_reports_model_and_reasoning_tokens(self):
+        want = {"gemini": ("gemini-3.8-flash-001", 2), "mistral": ("answering-model-x", 3), "openrouter": ("answering-model-x", 3)}
+        for provider, slug, var in self.CASES:
+            with self.subTest(provider=provider):
+                meta = {}
+                with FakeProvider([Reply(200, self.reply(provider))]) as srv:
+                    self.call(provider, slug, var, srv, json_mode=False, meta=meta)
+                self.assertEqual((meta["model"], meta["reasoning_tokens"]), want[provider])
+
+    def test_meta_is_none_never_zero_when_the_provider_says_nothing(self):
+        for provider, slug, var in self.CASES:
+            with self.subTest(provider=provider):
+                meta = {}
+                with FakeProvider([Reply(200, self.reply(provider, model=False, reasoning=False))]) as srv:
+                    self.call(provider, slug, var, srv, json_mode=False, meta=meta)
+                self.assertEqual(meta, {"model": None, "reasoning_tokens": None})
+
+
 class KeyLookupOrder(unittest.TestCase):
     """Key store, then the wrapper's key file, then ~/Projects/.env (the gask.sh/mask.sh/oask.sh order and length rule)."""
     def setUp(self):
