@@ -87,7 +87,14 @@ class PublicMcpTests(unittest.TestCase):
         import time
         # Run from the checkout so the child can import the same package.
         session = public_mcp.Session(Path(__file__).resolve().parents[1])
-        job_id = session.submit("not-a-model", {"TASK_ACCESS": "read"})["job_id"]
+        # The operator's installed bundle may be absent/stale. Pin an empty HOME
+        # so this checks actual subprocess diagnostic propagation deterministically,
+        # without repairing an install or reaching any provider.
+        env = public_mcp._child_env()
+        env["HOME"] = str(Path(self.tmp.name) / "empty-home")
+        Path(env["HOME"]).mkdir()
+        with patch.object(public_mcp, "_child_env", return_value=env):
+            job_id = session.submit("not-a-model", {"TASK_ACCESS": "read"})["job_id"]
         deadline = time.monotonic() + 10
         while session.status(job_id)["status"] == "running" and time.monotonic() < deadline:
             time.sleep(.02)
@@ -95,6 +102,7 @@ class PublicMcpTests(unittest.TestCase):
         self.assertEqual(result["status"], "finished")
         self.assertNotEqual(result["exit_code"], 0)
         self.assertIn("not supported", result["stdout"])
+        self.assertEqual(result["stderr"], "")
 
     def test_stdio_handshake(self):
         inp = io.StringIO(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize'}) + '\n')

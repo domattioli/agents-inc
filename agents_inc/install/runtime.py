@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -53,13 +54,19 @@ def load_model_map(roster: Path | None = None, env: dict | None = None) -> dict[
         from .paths import InstallPaths
         roster = InstallPaths.for_home(Path(env.get("HOME") or Path.home())).roster
     sources = []
-    if Path(roster).is_file(): sources.append((f"roster {roster}", lambda: _read_map(str(roster))))
+    try:
+        if stat.S_ISREG(Path(roster).stat().st_mode):
+            sources.append((f"roster {roster}", lambda: _read_map(str(roster))))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        print("WARN: ignoring unreadable roster; using defaults", file=sys.stderr)
     if env.get("AGENTS_INC_MODEL_MAP"): sources.append(("AGENTS_INC_MODEL_MAP", lambda: _read_map(env["AGENTS_INC_MODEL_MAP"])))
     for label, read in sources:
         try:
             merged.update(read())
-        except (OSError, ValueError) as exc:
-            print(f"WARN: ignoring malformed model map from {label}: {exc}; using defaults", file=sys.stderr)
+        except (OSError, ValueError):
+            print(f"WARN: ignoring malformed model map or unreadable source from {label}; using defaults", file=sys.stderr)
     return merged
 
 
