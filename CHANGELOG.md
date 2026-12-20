@@ -12,6 +12,10 @@ All notable changes to this project are recorded here. The format follows
 - `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
 - A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
 - `scripts/agy_run.py` runs `agy` headless and records the token counts it returns, so those calls show in the status line. A call with no usage records nothing.
+- An Antigravity adapter sends text-only briefs to Google subscription models through `agy`, with a workspace data grant, size and time limits and no paid fallback.
+- `agents-inc freehand guide|run` starts Codex delegates from Freehand through Bash. The run uses an isolated home forced to the ChatGPT login and sends no prompt unless `codex login status` confirms it.
+- Freehand gets a status panel adapter, a run watch that lists dispatch `run.json` records, and an ask-user-question bridge.
+- `render_dispatch.py --prompt-mode extensive|compact|reference` and a private prompt audit compare prompt sizes. The default stays `extensive`.
 
 ### Breaking
 
@@ -31,6 +35,8 @@ All notable changes to this project are recorded here. The format follows
 ### Fixed
 
 - Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
+- The speckit pipeline preflight finds skills through `SPECKIT_SKILL_ROOTS`.
+- An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - Cancel stops a resumed turn that still runs; before, it printed `nothing to cancel` (#276).
 - The bridge records usage before it writes the reply (#277).
 - A settings change during unsandboxed gates ends `unverified` with reason `consent-changed` (#274).
