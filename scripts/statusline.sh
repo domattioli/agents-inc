@@ -214,7 +214,7 @@ if [ "$CMODE" = 24 ]; then if [ "${STATUSLINE_COLORS:-}" = 256 ]; then CMODE=256
 esc(){ local k=$1 r=$2 g=$3 b=$4; case "$CMODE" in 24) printf '\033[%s;2;%s;%s;%sm' "$k" "$r" "$g" "$b";; 256) printf '\033[%s;5;%dm' "$k" "$((16+36*((r*5+127)/255)+6*((g*5+127)/255)+(b*5+127)/255))";; esac; }
 fg(){ esc 38 "$1" "$2" "$3"; }
 # Palette = ONE ramp, cyan(0,224,255) -> magenta(255,102,214). Position on the ramp carries every
-# meaning (low->high amount, pressure, effort, recency, model tier). Chrome keeps the original violet.
+# meaning (low->high amount, pressure, effort, recency). Chrome keeps the original violet.
 R=$'\033[0m'; CB=$(fg 120 86 168); CN=$(fg 158 166 190); CS=$(fg 84 78 104); CD=$(fg 128 128 136); TRK=$(esc 48 44 42 56)
 DIM=$'\033[2m'; REV=$'\033[7m'
 [ "$CMODE" = 0 ] && { R=; DIM=; REV=; }
@@ -223,15 +223,15 @@ DIM=$'\033[2m'; REV=$'\033[7m'
 # ramp_c <permille> -> sets _c (no fork). ramp_color prints it (costs a subshell at the call site; use ramp_c in loops).
 ramp_c(){ local t=$1; case "$t" in *.*) t=$(awk -v t="$t" 'BEGIN{printf "%d",t*1000}');; esac; t=${t:-0}; [ "$t" -lt 0 ] && t=0; [ "$t" -gt 1000 ] && t=1000
  case "$CMODE" in 24) _c=$'\033[38;2;'"$((255*t/1000));$((224-122*t/1000));$((255-41*t/1000))m";; *) _c=$(fg "$((255*t/1000))" "$((224-122*t/1000))" "$((255-41*t/1000))");; esac; }
-# Names (models, dir, branch): lightness only, no hue — tier = brightness. Keeps one hue ramp on screen.
+# Names (dir, branch): lightness only, no hue. Keeps one hue ramp on screen.
 ramp2_color(){ local t=$1 v; case "$t" in *.*) t=$(awk -v t="$t" 'BEGIN{printf "%d",t*1000}');; esac; v=$((130+115*t/1000)); fg "$v" "$v" "$((v+8))"; }
 ramp_color(){ ramp_c "$1"; printf %s "$_c"; }
 # Percent colour for bars: the cyan -> magenta pressure ramp (operator: bars keep this mapping). Missing or non-numeric: dim.
 level(){ case "$1" in ""|—|null|*[!0-9.]*) printf %s "$CD";; *) ramp_color "$((${1%.*}*10))";; esac; }
-# Model-name tier scale: teal lightness (blue-green, separate from the cyan->magenta pressure ramp). Six steps, brightness
-# falls strictly. 256 mode names its cube index: the computed cube gives neighbours that look the same.
+# Rung colors (D112, SPEC.md "Color model"): four shades of green, one per rung, brightness falling Principal to Junior; off the cyan->magenta
+# pressure ramp. CN (blue-grey) is the neutral for unranked models. 256 mode names its cube index: the computed cube gives neighbours that look the same.
 teal_color(){ local t=$1; if [ "$CMODE" = 256 ]; then printf '\033[38;5;%dm' "$2"; else fg "$((60+70*t/1000))" "$((120+125*t/1000))" "$((130+75*t/1000))"; fi; }
-CT1=$(teal_color 1000 195); CT2=$(teal_color 750 86); CT3=$(teal_color 500 79); CT4=$(teal_color 250 73); CT5=$(teal_color 0 66); CT6=$(teal_color -250 23)
+CR1=$(teal_color 1000 195); CR2=$(teal_color 500 79); CR3=$(teal_color 250 73); CR4=$(teal_color 0 66)
 # Colour rules (SPEC.md "Token colour model"). Window order SESS 5H 1D 7D 28D ALL; value i of a call belongs to column (i mod 6).
 # Both helpers: missing, zero, negative or non-numeric ("—", "null", "") -> NA (renders CD) and is left out of the column's set.
 # Tokens, sharecols: LOG share of the column max. Used for the ALL column only (model cells in SESS to 28D use modelpace, Σ and dollar cells use pacecols). Set = the 12 model cells (Σ cells leave the set). permille = clamp(int(1000*(1+log10(v/max)/3)),0,1000); v>=max -> exactly 1000 (float guard).
@@ -268,23 +268,15 @@ modelpace(){ local ss=$1 mm=$2; shift 2; printf '%s\n' "$@" | awk -v ss="$ss" -v
    e=u*h/24}
   t=500+250*log(x/e)/log(2);if(t>1000)t=1000;if(t<0)t=0;print int(t)}}'; }
 ramp_t(){ case "$1" in NA) _c=$CD;; *) ramp_c "$1";; esac; }
-# Presentation tier colors: by model name (SPEC.md "Color model"), brightest first.
-#   CT1 Carbon, Astra, Fable · CT2 Neon, Opus · CT3 Argon, Sol, Sonnet · CT4 Terra · CT5 Helium, Luna, Haiku · CT6 Hydrogen
-# This display mapping does not change governed routing or model availability.
-# Tier color: classify by model display name (case-insensitive, first match wins). Named models first, so a generic word cannot override them.
-tier_color(){ local name="$1" lower; lower=" $(printf '%s' "$name" | LC_ALL=C tr '[:upper:]-_:/' '[:lower:]    ') "  # ids -> words, padded so " pro " and " sol " match as words
+# Rung color: by model name (SPEC.md "Color model"). Rung words mirror MODEL_RUNG in skills/workerbee/scripts/dispatch_rungs.py
+# (scripts/tests/test_statusline_colors.py fails when they differ). Models off the ladder get CN. Presentation only: no routing change.
+#   CR1 Principal: fable, astra · CR2 Senior: opus, sol · CR3 Associate: sonnet, terra · CR4 Junior: haiku, luna
+rung_color(){ local name="$1" lower; lower=" $(printf '%s' "$name" | LC_ALL=C tr '[:upper:]-_:/' '[:lower:]    ') "  # ids -> words, padded so " sol " matches as a word
  case "$lower" in
-  *carbon*|*astra*|*fable*) printf %s "$CT1";;
-  *neon*|*opus*) printf %s "$CT2";;
-  *argon*|*" sol "*|*sonnet*) printf %s "$CT3";;
-  *terra*) printf %s "$CT4";;
-  *helium*|*luna*|*haiku*) printf %s "$CT5";;
-  *hydrogen*) printf %s "$CT6";;
-  *lite*|*ministral*) printf %s "$CT5";;
-  *fast*|*flash*) printf %s "$CT4";;
-  *ultra*|*behemoth*|*flagship*|*"mistral large"*|*"deepseek pro"*) printf %s "$CT1";;
-  *" pro "*|*maverick*|*"deepseek v4"*|*"mistral medium"*|grok) printf %s "$CT2";;
-  *scout*|*standard*|*"deepseek chat"*|*"mistral small"*) printf %s "$CT3";;
+  *fable*|*astra*) printf %s "$CR1";;
+  *opus*|*" sol "*) printf %s "$CR2";;
+  *sonnet*|*terra*) printf %s "$CR3";;
+  *haiku*|*luna*) printf %s "$CR4";;
   *) printf %s "$CN";;
  esac
 }
@@ -473,9 +465,9 @@ if [ "$win_stale" -eq 1 ]; then for i in $(seq 0 $(( ${#MH[@]}-1 ))); do [ $((i%
 ant_rows=(); oai_rows=()
 for k in 0 1 2 3; do
  hl=; [ "$cur_k" -eq "$k" ] && hl=$REV  # reverse video = model this session runs on
- ant_rows[k]=$(NW=$onw mrow "$(tier_color "${lbls[k]}")$hl" "${lbls[k]}" "$k")
+ ant_rows[k]=$(NW=$onw mrow "$(rung_color "${lbls[k]}")$hl" "${lbls[k]}" "$k")
  hl=; [ "$cur_k" -eq "$((k+4))" ] && hl=$REV
- oai_rows[k]=$(NW=$onw mrow "$(tier_color "${lbls[k+4]}")$hl" "${lbls[k+4]}" "$((k+4))")
+ oai_rows[k]=$(NW=$onw mrow "$(rung_color "${lbls[k+4]}")$hl" "${lbls[k+4]}" "$((k+4))")
 done
 # $ row drops the "$" sign (the row label carries it) so $3.4k fits 4 cols + 1 space.
 nod(){ local v; v=$("$@"); printf '%s' "${v#\$}"; }
@@ -602,7 +594,7 @@ printf '%s╔%s╗%s\n' "$CB" "$hdr" "$R"
 # Model rows 1-4
 # FREE table: top-4 free models by all-time tokens, same layout as ANT/OAI; no plan limits so Σ/$ name cells are plain.
 # Free volumes are small, so 7D/28D/ALL stay in k/M (tokB would floor them all to .01B).
-free_rows=(); for k in 0 1 2 3; do [ -n "${fmod[k]}" ] && free_rows[k]=$(NW=$fnw mrow "$(tier_color "${fmod[k]}")" "$(fname "${fmod[k]}")" "$((k+8))" tok); done
+free_rows=(); for k in 0 1 2 3; do [ -n "${fmod[k]}" ] && free_rows[k]=$(NW=$fnw mrow "$(rung_color "${fmod[k]}")" "$(fname "${fmod[k]}")" "$((k+8))" tok); done
 if [ "$gemini_panel" -eq 1 ]; then
  IFS=$'\037' read -r g5 g5r g5o g7 g7r g7o <<EOF
 $(printf '%s' "$panel_data" | jq -r '[.gemini_quota.five_hour.used_percentage//"—",.gemini_quota.five_hour.resets_at//"",.gemini_quota.five_hour.observed_at//"",.gemini_quota.seven_day.used_percentage//"—",.gemini_quota.seven_day.resets_at//"",.gemini_quota.seven_day.observed_at//""]|join("\u001f")')

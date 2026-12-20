@@ -161,17 +161,17 @@ lacks "$base" ELAPSED "ELAPSED removed"
 lacks "$base" '00:12:34' "elapsed value removed"
 for label in TOTAL 'ANTH ALL' 'CC ALL' 'OAI ALL' 'CODEX SEEN' 'API $' 'CUM 1D' 'CUM USE';do lacks "$base" "$label" "retired label $label stays removed"; done
 if printf '%s\n' "$base" | sed -n '2,7p' | awk -F'│' '{for(i=2;i<=NF;i++) if($i ~ /…/) exit 1}'; then ok; else bad "no ellipsis inside the model tables"; fi
-# Colors (raw): chrome violet, label slate, tier teal per model name.
+# Colors (raw): chrome violet, label slate, rung color per model name.
 has "$baseraw" $'\033[38;2;120;86;168m' "box border violet escape present (raw)"
 has "$baseraw" $'\033[38;2;158;166;190m' "label slate escape present (raw)"
-has "$baseraw" $'\033[38;2;130;245;205mFable 5.1' "Fable 5.1 top-tier teal (raw)"
-has "$baseraw" $'\033[38;2;112;213;186mOpus 5.5' "Opus 5.5 tier-2 teal (raw)"
-has "$baseraw" $'\033[38;2;95;182;167mSonnet 5.5' "Sonnet 5.5 tier-3 teal (raw)"
-has "$baseraw" $'\033[38;2;60;120;130mHaiku 4.5' "Haiku 4.5 tier-5 teal (raw)"
-has "$baseraw" $'\033[38;2;130;245;205mGPT-6.3 Astra' "GPT-6.3 Astra top-tier teal (raw)"
-has "$baseraw" $'\033[38;2;95;182;167mGPT-6.2 Sol' "GPT-6.2 Sol tier-3 teal (raw)"
-has "$baseraw" $'\033[38;2;77;151;148mGPT-6.1 Terra' "GPT-6.1 Terra tier-4 teal (raw)"
-has "$baseraw" $'\033[38;2;60;120;130mGPT-6 Luna' "GPT-6 Luna tier-5 teal (raw)"
+has "$baseraw" $'\033[38;2;130;245;205mFable 5.1' "Fable 5.1 Principal rung color (raw)"
+has "$baseraw" $'\033[38;2;95;182;167mOpus 5.5' "Opus 5.5 Senior rung color (raw)"
+has "$baseraw" $'\033[38;2;77;151;148mSonnet 5.5' "Sonnet 5.5 Associate rung color (raw)"
+has "$baseraw" $'\033[38;2;60;120;130mHaiku 4.5' "Haiku 4.5 Junior rung color (raw)"
+has "$baseraw" $'\033[38;2;130;245;205mGPT-6.3 Astra' "GPT-6.3 Astra Principal rung color (raw)"
+has "$baseraw" $'\033[38;2;95;182;167mGPT-6.2 Sol' "GPT-6.2 Sol Senior rung color (raw)"
+has "$baseraw" $'\033[38;2;77;151;148mGPT-6.1 Terra' "GPT-6.1 Terra Associate rung color (raw)"
+has "$baseraw" $'\033[38;2;60;120;130mGPT-6 Luna' "GPT-6 Luna Junior rung color (raw)"
 
 # ---------------------------------------------------------------- 2. current-model highlight (reverse video)
 hl_fixture="$WORK/hl.json"
@@ -181,7 +181,7 @@ has "$RAW" $'\033[38;2;60;120;130m\033[7mHaiku 4.5' "model.id highlights Haiku 4
 lacks "$RAW" $'\033[7mSonnet 5.5' "only the running model is highlighted"
 jq '.model.display_name = "Sonnet 5.5"' "$FIXTURE" >"$hl_fixture"
 run_case "$hl_fixture"
-has "$RAW" $'\033[38;2;95;182;167m\033[7mSonnet 5.5' "display-name fallback highlights Sonnet 5.5 row"
+has "$RAW" $'\033[38;2;77;151;148m\033[7mSonnet 5.5' "display-name fallback highlights Sonnet 5.5 row"
 
 # ---------------------------------------------------------------- 3. seeded cache (new collector schema)
 now=$(date +%s); h5r=$((now+7200)); d7r=$((now+3*86400))
@@ -483,12 +483,12 @@ eq "$(printf '%s\n' "$rank" | sed -n '2,5p' | cut -d'│' -f3 | cut -c1-13 | tr 
 # ALL for gpt-5.6-sol comes from the seeded rows (9,086,965 -> 9.1M), not a dash and not a merged alias.
 hasre "$rank" 'GPT-5.6 Sol +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +9\.1M' "nonzero ALL for gpt-5.6-sol (9.1M) from the seeded usage db"
 hasre "$rank" 'Opus 5 +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +8\.0M' "claude-opus-5 keeps its own ALL (8.0M), not merged into Opus 5.5"
-# Current-model highlight follows the exact id (claude-fable-5-1 is row 4), tier colour stays by name.
-has "$rankraw" $'\033[38;2;130;245;205m\033[7mFable 5.1' "pinned current model row is reverse video, Fable tier teal (raw)"
+# Current-model highlight follows the exact id (claude-fable-5-1 is row 4), rung colour stays by name.
+has "$rankraw" $'\033[38;2;130;245;205m\033[7mFable 5.1' "pinned current model row is reverse video, Fable Principal color (raw)"
 lacks "$rankraw" $'\033[7mOpus 5' "only the running model is highlighted (Opus rows plain)"
-has "$rankraw" $'\033[38;2;112;213;186mOpus 5.5' "Opus 5.5 tier-2 teal (raw)"
-has "$rankraw" $'\033[38;2;95;182;167mSonnet 5' "Sonnet 5 tier-3 teal (raw)"
-has "$rankraw" $'\033[38;2;130;245;205mGPT-6 Astra' "GPT-6 Astra top-tier teal (raw)"
+has "$rankraw" $'\033[38;2;95;182;167mOpus 5.5' "Opus 5.5 Senior rung color (raw)"
+has "$rankraw" $'\033[38;2;77;151;148mSonnet 5' "Sonnet 5 Associate rung color (raw)"
+has "$rankraw" $'\033[38;2;130;245;205mGPT-6 Astra' "GPT-6 Astra Principal rung color (raw)"
 # Pin inside the top 4 keeps its rank: current model claude-sonnet-5 stays row 1 (highlighted); Fable 5.1 is not pinned over Haiku.
 python3 "$DIR/../statusline.d/collect_usage.py" --session-id sess-rank --config "$RANKCFG" --out "$HOME/.claude/statusline-cache/sess-rank.json" --current-claude-model claude-sonnet-5 --force >/dev/null
 jq '.model.id = "claude-sonnet-5"' "$RANKFIX" >"$WORK/rank_in2.json"
