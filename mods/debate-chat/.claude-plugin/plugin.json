@@ -1,0 +1,14 @@
+{
+  "name": "debate-chat",
+  "version": "0.1.0",
+  "description": "Side pane that shows a folder of <ts>-<speaker>.md debate messages as a live group chat (polls every 2s).",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "dir": {
+      "type": "string",
+      "title": "Chat folder",
+      "description": "Absolute path of the folder holding <YYYYmmddTHHMMSS>-<from>.md messages. Empty by default: set it here or run /debate-chat <dir> for this session.",
+      "default": ""
+    }
+  }
+}

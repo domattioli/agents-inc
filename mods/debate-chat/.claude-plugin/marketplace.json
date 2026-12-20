@@ -1,0 +1,5 @@
+{
+  "name": "debate-chat-local",
+  "owner": { "name": "agents-inc" },
+  "plugins": [{ "name": "debate-chat", "source": "./" }]
+}
