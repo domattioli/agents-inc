@@ -208,6 +208,39 @@ class AppendCliTest(_Home):
         node = ledger.load(self.host_ws()).nodes["toolu_A1"]
         self.assertEqual((node.verdict, node.run_id, node.model), ("pass", "S1", "haiku"))
 
+    def test_evidence_is_stored_in_order_and_node_reads_it(self):
+        host_ledger.record_hook_dispatch(self.paths.state, agent_payload())
+        rc, _, err = self.run_cli("append", "--node-id", "toolu_A1", "--verdict", "pass",
+                                  "--evidence", "https://example.invalid/pr/1", "--evidence", "reports/none.md")
+        self.assertEqual(rc, 0, err)  # dead link and missing path: never fetched or checked
+        self.assertEqual(self.rows()[-1]["evidence"], ["https://example.invalid/pr/1", "reports/none.md"])
+        node = ledger.load(self.host_ws()).nodes["toolu_A1"]
+        self.assertEqual(node.evidence, ("https://example.invalid/pr/1", "reports/none.md"))
+        self.assertEqual(node.verdict, "pass")  # the pointer is no verdict
+
+    def test_row_without_evidence_is_unchanged_and_old_rows_load(self):
+        host_ledger.record_hook_dispatch(self.paths.state, agent_payload())
+        rc, _, err = self.run_cli("append", "--node-id", "toolu_A1", "--verdict", "pass")
+        self.assertEqual(rc, 0, err)
+        self.assertNotIn("evidence", self.rows()[-1])
+        self.assertIsNone(ledger.load(self.host_ws()).nodes["toolu_A1"].evidence)
+
+    def test_evidence_does_not_stand_in_for_a_verdict(self):
+        host_ledger.record_hook_dispatch(self.paths.state, agent_payload())
+        before = len(self.rows())
+        rc, _, err = self.run_cli("append", "--node-id", "toolu_A1", "--evidence", "x")
+        self.assertEqual(rc, 2)
+        self.assertIn(VERDICT_MSG, err)
+        self.assertEqual(len(self.rows()), before)
+
+    def test_empty_evidence_value_is_refused(self):
+        host_ledger.record_hook_dispatch(self.paths.state, agent_payload())
+        before = len(self.rows())
+        rc, _, err = self.run_cli("append", "--node-id", "toolu_A1", "--verdict", "pass", "--evidence", " ")
+        self.assertEqual(rc, 2)
+        self.assertIn("--evidence", err)
+        self.assertEqual(len(self.rows()), before)
+
     def test_fail_verdict_defaults_status_red(self):
         host_ledger.record_hook_dispatch(self.paths.state, agent_payload())
         rc, _, _ = self.run_cli("append", "--node-id", "toolu_A1", "--verdict", "fail")

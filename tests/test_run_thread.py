@@ -305,6 +305,34 @@ class RunThreadCliTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(run.call_args.kwargs["timeout_s"], 60.0)
 
+    def _run_prompt_file(self, prompt_file, stdin_text="piped"):
+        from agents_inc.install import cli
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as raw, contextlib.redirect_stderr(err), \
+                mock.patch.object(cli, "InstallReceipt") as receipt, mock.patch.object(cli, "_efforts", return_value={}), \
+                mock.patch.object(cli, "run_codex", return_value=0) as run, mock.patch("sys.stdin", io.StringIO(stdin_text)):
+            receipt.load.return_value = object()
+            path = prompt_file(raw)
+            with mock.patch("pathlib.Path.exists", return_value=True):
+                rc = cli.main(["run", "--model", "astra", "--cwd", raw, "--prompt-file", path])
+        return rc, err.getvalue(), run
+
+    def test_prompt_file_replaces_stdin(self):
+        def make(raw):
+            p = Path(raw) / "p.txt"
+            p.write_text("from file\n", encoding="utf-8")
+            return str(p)
+        rc, _, run = self._run_prompt_file(make)
+        self.assertEqual(rc, 0)
+        self.assertEqual(run.call_args.args[3].read(), "from file\n")  # piped text is never read
+
+    def test_prompt_file_missing_or_not_regular_exits_2_before_model_call(self):
+        for make in (lambda raw: str(Path(raw) / "nope.txt"), lambda raw: raw):
+            rc, err, run = self._run_prompt_file(make)
+            self.assertEqual(rc, 2)
+            self.assertIn("--prompt-file", err)
+            run.assert_not_called()
+
     def test_thread_with_lead_is_rejected(self):
         from agents_inc.install import cli
         err = io.StringIO()

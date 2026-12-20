@@ -44,7 +44,9 @@ A delegate started through DelegateAgent runs Codex read-only with no shell netw
 
 The local host ledger is append-only. The supervisor runs deterministic checks
 and obtains any required independent review before recording an explicit verdict
-with `agents-inc ledger append --node-id <id> --verdict pass|fail`.
+with `agents-inc ledger append --node-id <id> --verdict pass|fail`. Repeat
+`--evidence <url-or-path>` to store pointers to the delegate's output on that
+row. A pointer is never fetched or checked, and never counts as a verdict.
 
 | Route | Host ledger evidence |
 |---|---|
