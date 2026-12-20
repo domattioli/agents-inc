@@ -24,7 +24,7 @@ from .native_http import EXIT_BLOCKED, EXIT_FAIL, EXIT_NOT_OFFERED, EXIT_OK, EXI
 
 PREFIX = "agents-inc run:"
 DEFAULT_TIMEOUT_S = 120.0
-# (argparse attribute, flag, takes a value): flags that grant tools, writes, network, a Lead or a Codex write directory.
+# (argparse attribute, flag): flags that grant tools, writes, network, a Lead or a Codex write directory.
 REFUSED = (("tools", "--tools"), ("write", "--write"), ("host_tools", "--host-tools"), ("network", "--network"),
            ("lead", "--lead"), ("run_dir", "--run-dir"), ("home_repo", "--home-repo"))
 OUTCOMES = {EXIT_QUOTA: "quota-paused", EXIT_TIMEOUT: "timeout", EXIT_BLOCKED: "host-unreachable"}
@@ -79,8 +79,8 @@ def _utc(epoch: float) -> str:
 def _hold_message(provider: str, hold: str) -> str:
     """The 75 line for a cap or a cooldown held before any request, from free_caps.status() (spec 060 plan D3 step 5)."""
     try:
-        row = free_caps.status()["providers"][provider]
-        reset = free_caps.status()["resets_at"]
+        report = free_caps.status()
+        row, reset = report["providers"][provider], report["resets_at"]
     except Exception:  # noqa: BLE001
         return f"{PREFIX} {provider}: {hold}; nothing was sent"
     if "cooldown" in hold:
@@ -116,13 +116,21 @@ def run_bare(paths, args, stdin=None, out=None, err=None, env=None) -> int:
         err.write(f"{PREFIX} {text}\n")
         return code
 
-    # 1. Flags and paths that need no prompt.
+    # 1. Flags and paths that need no prompt. A stale --usage-out record goes first, so no refusal leaves an old one behind.
+    usage_out = Path(args.usage_out) if getattr(args, "usage_out", None) else None
+    if usage_out is not None:
+        try:
+            usage_out.unlink(missing_ok=True)
+        except OSError:
+            pass  # the write at the end reports a file that cannot be replaced
+    timeout = getattr(args, "timeout", None)
+    if timeout is not None and not timeout > 0:
+        return refuse("--timeout must be a number of seconds above 0; nothing was sent")
     for attr, flag in REFUSED:
         if getattr(args, attr, None):
             return refuse(f"{flag} has no meaning for a free model (no tools, writes, network or Lead); refused")
     if not Path(cwd).is_dir():
         return refuse(f"--cwd is not a directory: {cwd}")
-    usage_out = Path(args.usage_out) if getattr(args, "usage_out", None) else None
     if usage_out is not None and not usage_out.parent.is_dir():
         return refuse(f"--usage-out parent directory does not exist: {usage_out.parent}")
 
@@ -199,20 +207,29 @@ def run_bare(paths, args, stdin=None, out=None, err=None, env=None) -> int:
         shown = f" [{native_http.header_text(hdrs)}]" if hdrs else ""
         err.write(f"{PREFIX} {provider} rate limited, waiting {wait:g} s (retry {n} of {of}){shown}\n")
 
-    policy_args = native_http.live_policy(provider, os.environ if env is None else env, native.STEP_RETRIES, paths.state)
     try:
+        policy_args = native_http.live_policy(provider, os.environ if env is None else env, native.STEP_RETRIES, paths.state)
         text, usage_found = native_http.ask(provider, slug, prompt, key, max_chars=entry.max_input_chars,
-                                            timeout=args.timeout or DEFAULT_TIMEOUT_S, env=env, stats=stats, on_retry=on_retry,
-                                            json_mode=False, meta=meta, **policy_args)
+                                            timeout=DEFAULT_TIMEOUT_S if timeout is None else timeout, env=env, stats=stats,
+                                            on_retry=on_retry, json_mode=False, meta=meta, **policy_args)
     except native_http.StepError as exc:
         return _failure(paths, exc, provider, slug, entry.host, key, err, finish)
+    except Exception as exc:  # noqa: BLE001 - class name only: the text of an unexpected error can echo the prompt or the key
+        line = f"{provider} {slug} failed: error, internal error ({type(exc).__name__})"
+        err.write(f"{PREFIX} {line}\n")
+        return finish(EXIT_FAIL, "error", line)
 
-    # 8. Success.
+    # 8. Success. The call is counted and recorded before stdout is written, so a closed pipe cannot hide it.
     usage.update(usage_found)
-    out.write(native_http.scrub(text, key))
-    out.flush()
     _quiet(free_caps.record_call, provider, slug, usage.get("input_tokens", 0), usage.get("output_tokens", 0), meta.get("reasoning_tokens"))
     _quiet(free_health.report, provider, slug, "ok")
+    try:
+        out.write(native_http.scrub(text, key))
+        out.flush()
+    except OSError as exc:
+        line = f"{provider} {slug} answered but stdout could not be written ({type(exc).__name__})"
+        err.write(f"{PREFIX} {line}\n")
+        return finish(EXIT_FAIL, "error", line)
     return finish(EXIT_OK, "ok")
 
 
@@ -221,7 +238,7 @@ def _failure(paths, exc: native_http.StepError, provider: str, slug: str, host: 
     headers = getattr(exc, "headers", None) or {}
     shown = f" [rate-limit headers: {native_http.header_text(headers)}]" if headers and exc.code == EXIT_QUOTA else ""
     if exc.code == EXIT_QUOTA:
-        line = f"{provider} {slug} hit a usage or rate limit ({ident}){shown}"
+        line = f"{provider} {slug} hit a usage or rate limit ({ident})"
     else:
         line = f"{provider} {slug} failed: {ident}, {kind}"
     line = native_http.scrub(line, key)
@@ -232,18 +249,17 @@ def _failure(paths, exc: native_http.StepError, provider: str, slug: str, host: 
             reset = now + wait if wait is not None else (int(now // 86400) + 1) * 86400
             _quiet(native.record_daily_limit, paths, provider, reset, now)
         _quiet(free_health.report, provider, slug, "rate_limited", retry_after=wait, message=kind)
-    elif exc.code not in (EXIT_USAGE, EXIT_NOT_OFFERED):  # a request was sent (or attempted)
+    elif exc.code not in (EXIT_USAGE, EXIT_NOT_OFFERED, EXIT_BLOCKED):  # a request was sent; an unreachable host (never delivered) is not counted
         if "HTTP 503" in ident:
             wait = native_http.header_wait(headers, now) if headers else None
             _quiet(free_health.report, provider, slug, "overloaded", retry_after=wait, message=kind)
         else:
             _quiet(free_health.report, provider, slug, "error", message=kind)
-    err.write(f"{PREFIX} {line}\n")
+    err.write(f"{PREFIX} {line}{shown}\n")  # the record's detail carries no headers (FR-034)
     return finish(exc.code, OUTCOMES.get(exc.code, "error"), line)
 
 
-
-# ---- agents-inc caps (spec 060 FR-009, FR-031) ----
+# ----agents-inc caps (spec 060 FR-009, FR-031) ----
 
 def _caps_set(paths, args, out, err) -> int:
     from .dispatch import caller_sandbox
@@ -271,15 +287,17 @@ def _caps_set(paths, args, out, err) -> int:
     caps = dict(current) if isinstance(current, dict) else {}
     if value == "default":
         caps.pop(provider, None)  # write_setting cannot delete a key, so an empty object stays: the reader treats {} as no override
-        shown = f"daily_caps.{provider} override removed (default cap {free_caps.cap_source(provider)[0]})"
     else:
         caps[provider] = int(value)
-        shown = f"daily_caps.{provider} = {int(value)} stored"
     try:
         write_setting(paths, "daily_caps", caps)
     except (OSError, RuntimeError) as exc:
         err.write(f"agents-inc caps: {exc}\n")
         return EXIT_FAIL
+    if value == "default":  # read after the write, so it names the cap now in force and not the override just removed
+        shown = f"daily_caps.{provider} override removed (default cap {free_caps.cap_source(provider)[0]})"
+    else:
+        shown = f"daily_caps.{provider} = {int(value)} stored"
     out.write(f"{shown} in {paths.settings}\n")
     return EXIT_OK
 

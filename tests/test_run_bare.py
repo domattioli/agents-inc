@@ -71,8 +71,8 @@ class RunBareBase(unittest.TestCase):
     def point(self, provider, srv):
         os.environ[PROVIDERS[provider][1]] = srv.url if hasattr(srv, "url") else srv
 
-    def run_cli(self, argv, stdin=PROMPT.encode(), **env):
-        out, err = io.StringIO(), io.StringIO()
+    def run_cli(self, argv, stdin=PROMPT.encode(), out=None, **env):
+        out, err = out or io.StringIO(), io.StringIO()
         if isinstance(stdin, (bytes, bytearray)): stream = io.TextIOWrapper(io.BytesIO(stdin), encoding="utf-8", newline="")
         else: stream = stdin
         with mock.patch.dict(os.environ, env), mock.patch("sys.stdin", stream), \
@@ -80,8 +80,8 @@ class RunBareBase(unittest.TestCase):
             code = cli.main(argv)
         return code, out.getvalue(), err.getvalue()
 
-    def run_model(self, provider, extra=(), stdin=PROMPT.encode(), slug=None, **env):
-        return self.run_cli(["run", "--model", slug or self.slug(provider), "--cwd", str(self.ws), *extra], stdin, **env)
+    def run_model(self, provider, extra=(), stdin=PROMPT.encode(), slug=None, out=None, **env):
+        return self.run_cli(["run", "--model", slug or self.slug(provider), "--cwd", str(self.ws), *extra], stdin, out, **env)
 
     def record(self, err):
         for line in err.splitlines():
@@ -260,6 +260,16 @@ class HoldsAndQuota(RunBareBase):
             self.assertEqual(self.run_model("openrouter")[0], 0)  # the settings value outranks it
             self.assertEqual(len(srv.requests), 1)
 
+    def test_an_exhausted_openrouter_429_records_the_daily_limit_and_the_next_call_sends_nothing(self):
+        with FakeProvider([Reply(429, {"error": "free-models-per-day limit exhausted"})]) as srv:
+            self.point("openrouter", srv)
+            code, out, err = self.run_model("openrouter")
+            self.assertEqual((code, out, len(srv.requests)), (75, "", 1))
+            self.assertIsNotNone(native.daily_limit(self.paths, "openrouter"))
+            code, _, err = self.run_model("openrouter")
+            self.assertEqual((code, len(srv.requests)), (75, 1))  # no second request
+            self.assertIn("nothing was sent", err)  # the cooldown from the same 429 may hold the call before the daily-limit record
+
     def test_http_429_ends_75_and_sets_a_cooldown(self):
         with FakeProvider([Reply(429, {"error": "rate"})]) as srv:
             self.point("mistral", srv)
@@ -318,6 +328,89 @@ class Failures(RunBareBase):
         os.environ[PROVIDERS["mistral"][1]] = f"http://127.0.0.1:{port}"
         code, out, err = self.run_model("mistral")
         self.check_failure(code, 69, "host-unreachable", err, out)
+        self.assertEqual((self.usage_rows(), free_caps.calls_today("mistral")), ([], 0))  # never delivered: not counted (F5)
+        self.assertNotIn("mistral", free_health.load_health())
+
+    def test_a_timeout_still_counts_toward_the_cap(self):
+        with mock.patch.object(native_http._OPENER, "open", side_effect=TimeoutError()):
+            self.run_model("mistral")
+        self.assertEqual(free_caps.calls_today("mistral"), 1)
+
+    def test_a_flash_lite_failure_counts_toward_the_gemini_cap(self):
+        with FakeProvider([Reply(500, {"error": "x"})]) as srv:
+            self.point("gemini", srv)
+            code, _, err = self.run_model("gemini", slug="gemini-flash-lite-latest")
+        self.assertEqual(code, 1, err)
+        self.assertEqual(free_caps.calls_today("gemini"), 1)
+
+    def test_detail_in_the_record_carries_no_rate_limit_headers(self):
+        with FakeProvider([Reply(429, {"error": "slow"}, {"Retry-After": "30", "x-ratelimit-remaining": "0"})]) as srv:
+            self.point("mistral", srv)
+            code, _, err = self.run_model("mistral")
+        self.assertEqual(code, 75)
+        self.assertIn("x-ratelimit-remaining", err)  # headers may stay on stderr
+        rec = self.record(err)
+        self.assertNotIn("ratelimit", json.dumps(rec).lower()); self.assertNotIn("retry-after", json.dumps(rec).lower())
+        self.assertIn("rate limit (HTTP 429)", rec["detail"])
+
+    def test_429_body_echoing_the_prompt_and_the_reply_stays_out_of_stderr_and_the_record(self):
+        marker = "PROMPT-AND-REPLY-ECHO-MARKER"
+        with FakeProvider([Reply(429, {"error": f"quota for {marker}: you sent {PROMPT.strip()}"})]) as srv:
+            self.point("mistral", srv)
+            code, out, err = self.run_model("mistral", stdin=(PROMPT + marker).encode())
+        self.assertEqual((code, out), (75, ""))
+        blob = err + json.dumps(self.record(err)) + json.dumps(free_health.load_health())
+        self.assertNotIn(marker, blob); self.assertNotIn("user text", blob)
+
+    def test_a_retry_is_counted_in_the_record(self):
+        with FakeProvider([Reply(429, {"error": "slow"}), Reply(200, reply_body("mistral"))]) as srv:
+            self.point("mistral", srv)
+            code, out, err = self.run_model("mistral", AGENTS_INC_NATIVE_RETRY_WAITS="0")
+        self.assertEqual((code, out, len(srv.requests)), (0, "the reply", 2), err)
+        rec = self.record(err)
+        self.assertEqual((rec["retries"], rec["outcome"]), (1, "ok"))
+        self.assertIn("retry 1 of", err)
+
+    def test_an_unexpected_error_is_1_with_a_record_and_no_error_text(self):
+        secret = "SECRET-TEXT-OF-AN-UNEXPECTED-ERROR"
+        with mock.patch.object(native_http, "ask", side_effect=RuntimeError(secret)):
+            code, out, err = self.run_model("mistral")
+        self.assertEqual((code, out), (1, ""))
+        rec = self.record(err)
+        self.assertEqual((rec["outcome"], rec["exit_code"]), ("error", 1))
+        self.assertIn("internal error (RuntimeError)", rec["detail"])
+        self.assertNotIn(secret, err + json.dumps(rec))
+
+    def test_a_bad_retry_waits_setting_is_1_with_a_record(self):
+        with FakeProvider([]) as srv:
+            self.point("mistral", srv)
+            code, out, err = self.run_model("mistral", AGENTS_INC_NATIVE_RETRY_WAITS="not-a-number")
+        self.assertEqual((code, out, srv.requests), (1, "", []))
+        self.assertEqual(self.record(err)["outcome"], "error")
+        self.assertNotIn("not-a-number", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_a_reply_whose_usage_field_is_not_an_object_still_answers(self):
+        for provider in PROVIDERS:
+            with self.subTest(provider=provider):
+                data = reply_body(provider)
+                data["usageMetadata" if provider == "gemini" else "usage"] = "oops"
+                with FakeProvider([Reply(200, data)]) as srv:
+                    self.point(provider, srv)
+                    code, out, err = self.run_model(provider)
+                self.assertEqual((code, out), (0, "the reply"), err)
+                self.assertEqual((self.record(err)["input_tokens"], self.record(err)["reasoning_tokens"]), (0, None))
+
+    def test_a_closed_stdout_still_counts_and_records_the_call(self):
+        class Closed(io.StringIO):
+            def write(self, text): raise BrokenPipeError("closed")
+        with FakeProvider([Reply(200, reply_body("mistral"))]) as srv:
+            self.point("mistral", srv)
+            code, _, err = self.run_model("mistral", out=Closed())
+        self.assertEqual(code, 1)
+        self.assertEqual(self.record(err)["outcome"], "error")
+        self.assertEqual((len(self.usage_rows()), free_caps.calls_today("mistral")), (1, 1))
+        self.assertEqual(free_health.load_health()["mistral"]["status"], "ok")
 
     def test_missing_key_is_3_and_names_places_not_values(self):
         native_http.key_store(self.home).unlink()
@@ -411,6 +504,22 @@ class Refusals(RunBareBase):
         with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
             self.run_model("mistral", ["--classification", "secret"])
         self.assertEqual(cm.exception.code, 2)
+
+    def test_a_timeout_that_is_not_above_zero_is_refused_before_any_work(self):
+        for value in ("0", "-1", "-0.5", "nan"):
+            with self.subTest(timeout=value):
+                self.refused(["--timeout", value], want_in_err=("--timeout",))
+
+    def test_a_stale_usage_out_record_never_survives_a_refusal(self):
+        target = self.ws / "stale.json"
+        for extra in (["--tools"], ["--timeout", "0"]):
+            with self.subTest(extra=extra):
+                target.write_text('{"old": true}\n', encoding="utf-8")
+                self.refused(["--usage-out", str(target), *extra])
+                self.assertFalse(target.exists())
+        target.write_text('{"old": true}\n', encoding="utf-8")
+        self.refused(["--usage-out", str(target)], stdin=b"")  # an empty prompt is refused after the check of the flags
+        self.assertFalse(target.exists())
 
     def test_run_directory_that_cannot_be_created_is_1(self):
         blocker = self.ws / "blocker"; blocker.write_text("a file", encoding="utf-8")
@@ -524,8 +633,12 @@ class Caps(RunBareBase):
         self.assertEqual((self.caps_json()["mistral"]["cap"], self.caps_json()["mistral"]["source"]), (2000, "settings"))
         data = json.loads(self.paths.settings.read_text(encoding="utf-8"))
         self.assertEqual(data, {"agent_gate": "advisory", "daily_caps": {"mistral": 2000}})
-        self.assertEqual(self.run_cli(["caps", "set", "mistral", "default"])[0], 0)
+        code, out, _ = self.run_cli(["caps", "set", "mistral", "default"])
+        self.assertEqual(code, 0)
         self.assertEqual(self.caps_json()["mistral"]["source"], "routing")
+        self.assertNotEqual(self.caps_json()["mistral"]["cap"], 2000)
+        self.assertIn(f"default cap {self.caps_json()['mistral']['cap']})", out)  # the default now in force, not the removed override
+        self.assertNotIn("default cap 2000", out)
         data = json.loads(self.paths.settings.read_text(encoding="utf-8"))
         self.assertEqual(data, {"agent_gate": "advisory", "daily_caps": {}})
         self.assertEqual(oct(self.paths.settings.stat().st_mode & 0o777), "0o600")
