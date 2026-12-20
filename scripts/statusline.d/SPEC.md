@@ -94,7 +94,7 @@ Session layout (payload carries `_session`; `_freehand_session`, which the Freeh
 
 Provider blocks, rows 1-6 of each:
 - Name field: CLAUDE and OPENAI 13 columns, FREE `fnw` columns. Six window cells follow, 5 columns each, right-aligned: `SESS 5H 1D 7D 28D ALL`.
-- Rows 1-4: four model rows. Name from the exact id (`Opus 5.5`, `GPT-5.6 Sol`; other ids pass through, 13 columns max; FREE uses `fname`), coloured by tier (`tier_color`). The model this session runs on is drawn in reverse video (CLAUDE and OPENAI only). Tokens: `tok` for SESS, 5H, 1D; `tokB` for 7D, 28D, ALL on CLAUDE and OPENAI; FREE uses `tok` in every column.
+- Rows 1-4: four model rows. Name from the exact id (`Opus 5.5`, `GPT-5.6 Sol`; other ids pass through, 13 columns max; FREE uses `fname`), coloured by rung (`rung_color`). The model this session runs on is drawn in reverse video (CLAUDE and OPENAI only). Tokens: `tok` for SESS, 5H, 1D; `tokB` for 7D, 28D, ALL on CLAUDE and OPENAI; FREE uses `tok` in every column.
 - Row 5, `Σ`: provider token totals. On CLAUDE and OPENAI the name field holds the 5H quota: a 5-cell bar (`lbar`, 5% steps) with `5H` inside, one space, the reset countdown (`lrst`, 5 columns, `—` when unknown), then ` Σ` at the right edge of the 13 columns. The bar label becomes `NN%5H` from 90 percent and `100%` at 100 or more. Percent and reset: CLAUDE from the payload `rate_limits.five_hour`, OAI from the Codex rollout (`codex.h5`). FREE has no quota: the name field is a right-aligned `Σ`.
 - Row 6, dollar row: provider dollars, `cost` formatter without the leading `$`. Name field holds the 7D quota the same way (`7D` label, `lrst` with a 604800 s window) and ends with ` $` on CLAUDE, ` ~` on OAI (estimated pricing). FREE has the same row with a right-aligned `$` and no quota; its figures are Anthropic-API equivalents.
 - Σ and dollar window cells: SESS is the sum of the four model rows. 5H, 1D, 7D, 28D, ALL are max(`provider_windows` value, sum of the four rows); a missing `provider_windows` value falls back to the row sum. 5H dollars come from the provider-level cache fields `claude_h5.cost` and `openai_h5.cost`; FREE sums its row 5H costs.
@@ -107,13 +107,11 @@ Provider blocks, rows 1-6 of each:
 |---|---|---|---|
 | Chrome | `CB` | 120,86,168 | Box borders (`╔═╗╚╝║`) |
 | Chrome | `CS` | 84,78,104 | Interior separators (`│`) |
-| Label + names | `CN` | 158,166,190 | Gauge labels, `Σ`, `$`, unclassified model names, neutral cells |
-| Model name, tier 1 | `CT1` | 130,245,205 (256: 195) | Model-row names: Carbon, Astra, Fable; also ultra, flagship, behemoth, Mistral Large, DeepSeek Pro |
-| Model name, tier 2 | `CT2` | 112,213,186 (256: 86) | Neon, Opus; also Pro, Maverick, DeepSeek V4, Mistral Medium, grok |
-| Model name, tier 3 | `CT3` | 95,182,167 (256: 79) | Argon, Sol, Sonnet; also Scout, standard, DeepSeek Chat, Mistral Small |
-| Model name, tier 4 | `CT4` | 77,151,148 (256: 73) | Terra; also fast, flash |
-| Model name, tier 5 | `CT5` | 60,120,130 (256: 66) | Helium, Luna, Haiku; also lite, ministral |
-| Model name, tier 6 | `CT6` | 43,89,112 (256: 23) | Hydrogen |
+| Label + names | `CN` | 158,166,190 | Gauge labels, `Σ`, `$`, model names with no rung (the neutral color), neutral cells |
+| Rung color, Principal | `CR1` | 130,245,205 (256: 195) | Model-row names: Fable, Astra |
+| Rung color, Senior | `CR2` | 95,182,167 (256: 79) | Opus, Sol |
+| Rung color, Associate | `CR3` | 77,151,148 (256: 73) | Sonnet, Terra |
+| Rung color, Junior | `CR4` | 60,120,130 (256: 66) | Haiku, Luna |
 | Name lightness | `CNM` / `CNC` / `CNO` | 245,245,253 / 199,199,207 / 158,158,166 | `DIR` value: `DomI` (bold, `CNM`), repo with `.domi-pin` (`CNC`), other (`CNO`) |
 | Branch main/master | `CNM` bold | 245,245,253 | Branch name on `main`, `master` |
 | Branch develop | `CNC` | 199,199,207 | Branch name on `develop`, `development`, `dev` |
@@ -121,20 +119,17 @@ Provider blocks, rows 1-6 of each:
 | Magnitude ramp | — | cyan 0,224,255 → magenta 255,102,214 (literals inside `ramp_c`) | Token/cost cells (below), percent bars (`level()` = pct×10 permille), gauges, countdowns, CLK, TPM |
 | Zero/unknown | `CD` | 128,128,136 | No data, null values, empty cells, stale window cells |
 
-Color tiers (operator ruling 2026-12-20). The color of a model name follows one of six tiers, brightest first. These are presentation classes, not rungs, and change no routing.
+Rung colors (D112, amends D107.9). The color of a model name follows its rung: four shades of green (the blue-green lightness scale `teal_color`), one per rung (Principal, Senior, Associate, Junior), brightest first and falling strictly, plus the neutral `CN` for a model with no rung. The scale stays off the cyan to magenta ramp. Text labels stay. This is presentation only and changes no routing.
 
-| Color tier | Color | Google Gemini | OpenAI | Anthropic |
-|---|---|---|---|---|
-| 1 Premier | `CT1` | Carbon | Astra | Fable |
-| 2 Flagship | `CT2` | Neon | | Opus |
-| 3 Advanced | `CT3` | Argon | Sol | Sonnet |
-| 4 Efficient | `CT4` | | Terra | |
-| 5 Lightweight | `CT5` | Helium | Luna | Haiku |
-| 6 (below Lightweight) | `CT6` | Hydrogen | | |
+| Rung | Color | Models |
+|---|---|---|
+| Principal | `CR1` brightest green | Fable, Astra, Gemini Neon |
+| Senior | `CR2` green | Opus, Sol, Gemini Carbon |
+| Associate | `CR3` green | Sonnet, Terra, Gemini Helium |
+| Junior | `CR4` dimmest green | Haiku, Luna, Gemini Hydrogen, free models (OpenRouter free, Mistral, Gemini flash and lite, gpt-5.4-mini, DeepSeek and kin): bottom-rung |
+| none | `CN` | Gemini Argon (enterprise only) and every other model |
 
-A Claude model served through Antigravity takes the same color as in the CLAUDE table.
-
-Classification: `tier_color` lowercases the name (ids become words) and takes the first match. The table's names come first (`sol` as a whole word, the rest as substrings), so a generic word cannot override them. Other models follow: lite/ministral `CT5`; fast/flash `CT4`; ultra/behemoth/flagship/mistral large/deepseek pro `CT1`; pro/maverick/deepseek v4/mistral medium/grok `CT2`; scout/standard/deepseek chat/mistral small `CT3`; anything else `CN`. Tier colours are one teal lightness scale (`teal_color`), separate from the cyan to magenta ramp. 256 mode uses the fixed cube indices above, so neighbouring tiers stay apart.
+Rung source: the Claude and Codex words mirror `MODEL_RUNG` in `skills/workerbee/scripts/dispatch_rungs.py`. Bash cannot import it without a fork per render, so `scripts/tests/test_statusline_colors.py` fails when the two differ. The Gemini and free-model words are display-only additions (D112 item 4) and are not in `MODEL_RUNG`. `rung_color` lowercases the name (ids become words), matches `sol` as a whole word and the rest as substrings, and takes the first match. A Claude model served through Antigravity takes the same color as in the CLAUDE table. `NO_COLOR` makes every rung color empty (the text label carries the meaning). 256 mode uses the fixed cube indices above, so neighbouring shades stay apart.
 
 Branch colour: name only, by kind (table above). The git dirty and ahead counts are computed but not drawn.
 

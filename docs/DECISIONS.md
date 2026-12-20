@@ -1303,6 +1303,8 @@ Amends D77
 11. The `GEMINI` table holds what Antigravity served, Claude models included, split by backend and never by model id alone. A Claude call served this way is in no `CLAUDE` figure. Gemini names carry the version from the model id; an id without a version gets none. Usage that no store records is not estimated.
 12. Scope. `CONTEXT.md` follows this entry, and a term now has a row in one of its two tables only. Other docs, strings and identifiers are not rewritten here, so `tools/check_terms.py` gets no new pattern for these words. Earlier records stay unchanged.
 
+Amended by D112 (2026-12-20 back-note, proposed: item 9 now colors a model name by its rung, four shades of green plus a neutral, and not by six brightness tiers; the model names and the other items stand).
+
 ## D108 — Scouts, triage and test runs go to the grunt rung; speckit implement runs on the workhorse (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D78 and D80)
 
 Amends D78
@@ -1359,3 +1361,16 @@ Parts 2 and 3 of issue #297. No behavior changes: every value below is already i
 3. Settings stay inside policy. A setting never grants access or Task Authority. A setting changes a default only; it cannot move a fixed limit.
 4. Resume caps stay as shipped (Junior 1, every other rung 2) until second-resume gains are measured. Measuring them is not part of this entry.
 5. Not in this entry. Code for explicit Lead choice. Today the choice is made in prose by the CoS (`skills/workerbee/SKILL.md`, `docs/HOW-IT-WORKS.md`), and no code ranks candidates. Part 4 of the issue (rung colors for the status line) is also separate.
+
+## D112 — Four rung colors in the status line (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D107.9; issue #297, part 4)
+
+Amends D107.9
+
+Part 4 of issue #297. Presentation only: no routing, limit or gate changes.
+
+1. Rung colors. The status line colors a model name by its rung (D110): four shades of green, one per rung, brightest for Principal and dimmest for Junior. A model with no rung gets the neutral color `CN`. Text labels stay.
+2. Why green shades. The operator ruled on 2026-12-20 that model names stay in the green they had before. The four shades are four of the six greens of D107.9 (the blue-green lightness scale), spaced so neighbours stay apart in truecolor and in the 256-color cube, and kept off the cyan to magenta pressure ramp and the blue-grey neutral. `NO_COLOR` still removes every color.
+3. Rung source. The rung of a model is the `MODEL_RUNG` table in `skills/workerbee/scripts/dispatch_rungs.py` (fable, astra; opus, sol; sonnet, terra; haiku, luna). The status line is Bash and reads no Python on each render, so `rung_color` repeats the eight words and `scripts/tests/test_statusline_colors.py` fails when they differ from the table.
+4. Gemini family, free models and no rung. Operator ruling 2026-12-20, status line only: Neon takes Principal (`CR1`), Carbon Senior (`CR2`), Helium Associate (`CR3`) and Hydrogen Junior (`CR4`). Argon takes the neutral `CN`, because it is enterprise only. A free model (OpenRouter free, Mistral, Gemini flash and lite, gpt-5.4-mini and the like) takes the Junior shade `CR4`, because free models are bottom-rung. Every other model takes `CN`. `MODEL_RUNG` and all routing and dispatch code stay unchanged. This drops the D107.9 tiers and the extra word classes (pro, mistral large and the like).
+5. Values. Principal `CR1` 130,245,205; Senior `CR2` 95,182,167; Associate `CR3` 77,151,148; Junior `CR4` 60,120,130. The 256-color indices and the table are in `scripts/statusline.d/SPEC.md`, "Color model".
+6. No change. Item 9's rule that color is presentation only, D107 items 1 to 8 and 10 to 12, and the rung names of D110.
