@@ -788,7 +788,7 @@ class DispatchCliTest(CliBase):
 
     def test_claude_model_ids_exact(self):
         self.assertEqual(dispatch.CLAUDE_MODELS, {
-            "fable": "claude-fable-5-1", "opus": "claude-opus-5-5",
+            "fable": "claude-fable-5-2", "opus": "claude-opus-5-5",
             "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"})
         self.assertEqual(dispatch.claude_argv("haiku", "plan")[3], "claude-haiku-5-5")
 
