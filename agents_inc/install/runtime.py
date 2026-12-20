@@ -654,14 +654,43 @@ def _run_streaming(argv, prompt, env, extra, on_line, on_start=None) -> subproce
     return _run_with_deadline(argv, prompt, env, None, extra, on_line, on_start)
 
 
+# Opt-in subscription billing boundary (run_codex subscription_only=True). The keys go into the isolated home's
+# config.toml and onto every command line (login check, exec, resume), so a resumed thread cannot change provider.
+SUBSCRIPTION_CONFIG = ('forced_login_method="chatgpt"', 'model_provider="openai"')
+SUBSCRIPTION_ARGS = [a for item in SUBSCRIPTION_CONFIG for a in ("-c", item)]
+CHATGPT_LOGIN_LINE = "Logged in using ChatGPT"
+LOGIN_CHECK_TIMEOUT_S = 30
+
+
+def chatgpt_login_refusal(executable: Path, env: dict, cwd: Path, timeout_s: float | None = None) -> int | None:
+    """None only when `codex login status` under env clearly reports a ChatGPT login; else the exit code to return.
+    Codex's output is never echoed: an API-key login prints part of the key."""
+    limit = min(timeout_s, LOGIN_CHECK_TIMEOUT_S) if timeout_s else LOGIN_CHECK_TIMEOUT_S
+    result = _run_with_deadline([str(executable), *SUBSCRIPTION_ARGS, "login", "status"], "", env, limit,
+                                {"cwd": str(cwd)})
+    if result.returncode == 124:
+        sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: `codex login status` timed out; no prompt sent\n")
+        return 124
+    lines = [line.strip() for line in f"{result.stdout}\n{result.stderr or ''}".splitlines() if line.strip()]
+    # Codex warns on stderr for a CODEX_HOME under the temp directory; warnings are the only other lines accepted.
+    said = [line for line in lines if not line.startswith("WARNING:")]
+    if result.returncode != 0 or said != [CHATGPT_LOGIN_LINE]:
+        sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: Codex did not confirm a ChatGPT login; no prompt sent\n")
+        return 3
+    return None
+
+
 def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, supported_efforts: dict[str, list[str]],
               no_tools: bool = False, write: bool = False, tools: bool = False, write_dir: Path | None = None,
               env: dict | None = None, lead_dir: Path | None = None, home_repo: str | None = None,
               extra_deny: tuple = (), isolate_home: bool = False, thread_out: dict | None = None,
               resume_thread: str | None = None, worker: tuple | None = None, extra_read: tuple = (),
               network: bool = False, timeout_s: float | None = None, on_line=None, host_tools: bool = False,
-              on_start=None, no_extensions: bool = False, read_parity: bool = False) -> int:
-    """timeout_s: kill the child's process group after that many seconds and return 124 (None: no deadline).
+              on_start=None, no_extensions: bool = False, read_parity: bool = False,
+              subscription_only: bool = False) -> int:
+    """subscription_only: run in an isolated home forced to the ChatGPT login and the openai provider, with a scrubbed
+    env, and send no prompt unless `codex login status` confirms that login (exit 3 otherwise).
+    timeout_s: kill the child's process group after that many seconds and return 124 (None: no deadline).
     on_line (spec 027): called with each JSONL stdout line while the child runs; json mode only.
     thread_out (D54): run with `--json -o`, store the thread id in thread_out["thread_id"], and write the last
     message, not the JSONL, to stdout. resume_thread: continue that thread with the prompt as the next turn."""
@@ -677,6 +706,9 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     if not slug:
         raise ValueError(f"unknown Codex model alias: {model}")
 
+    if subscription_only and (lead_dir is not None or write_dir is not None or worker is not None
+                              or host_tools or network):
+        raise ValueError("subscription_only excludes --lead, --run-dir, --host-tools, --network and the broker Worker")
     if lead_dir is not None:
         if no_tools:
             raise ValueError("--lead excludes --no-tools")
@@ -711,7 +743,8 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             sys.stderr.flush()
             return 3
     # A host-tools run loads no operator MCP server or config either (spec 028 FR-013): the Lead's isolated home.
-    lead_home = lead_codex_home(slug) if (lead_dir is not None or isolate_home or host_tools) else None
+    lead_home = (lead_codex_home(slug)
+                 if (lead_dir is not None or isolate_home or host_tools or subscription_only) else None)
     cleanup_failed = False
     out_dir = tool_tmp = None
     try:
@@ -732,7 +765,11 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
                          **({"codex_home": "isolated"} if lead_home is not None else {})}) + "\n")
         deny = tuple(extra_deny)
         if lead_home is not None:
-            if lead_dir is not None:
+            if subscription_only:  # minimal env: no API credential or provider override reaches Codex
+                env = lead_env(executable, lead_home, env)
+                with (lead_home / "config.toml").open("a", encoding="utf-8") as config:
+                    config.write("".join(f"{item}\n" for item in SUBSCRIPTION_CONFIG))
+            elif lead_dir is not None:
                 env = lead_env(executable, lead_home, env)
                 deny += (Path(lead_dir).resolve(),)  # the run directory is broker-owned: unreadable to the Lead
             else:  # a broker-launched Worker keeps its scrubbed env; only CODEX_HOME is added
@@ -741,6 +778,26 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
                 deny += (lead_home,)
         elif "CODEX_HOME" in (os.environ if env is None else env):  # D105: no isolated home, so no inherited profile
             env = {k: v for k, v in (os.environ if env is None else env).items() if k != "CODEX_HOME"}
+        if subscription_only:
+            # Project config can redefine providers or ChatGPT endpoints. Until effective
+            # config provenance is independently proven, refuse it rather than infer safety
+            # from CLI precedence. Never open the config (it may contain credentials).
+            workspace = Path(cwd).resolve()
+            for directory in (workspace, *workspace.parents):
+                project_config = directory / ".codex" / "config.toml"
+                try:
+                    project_config.lstat()
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_CONFIG: cannot inspect workspace Codex config; no prompt sent\n")
+                    return 3
+                sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_CONFIG: workspace/ancestor Codex config present; no prompt sent\n")
+                return 3
+        if subscription_only:  # before the prompt is read or any exec starts
+            refusal = chatgpt_login_refusal(executable, env, cwd, timeout_s)
+            if refusal is not None:
+                return refusal  # the finally block removes the isolated home
         prompt = prompt_stream.read()  # text, never the stream: StringIO has no fileno
         extra = {}
         if resume_thread is not None:
@@ -757,6 +814,8 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
                                     lead_dir, deny, lead_home, home_repo, json_out, worker, extra_read=extra_read,
                                     network=network, tool_tmp=tool_tmp, host_tools=host_tools, host_catalog=host_catalog,
                                     no_extensions=no_extensions, read_parity=read_parity)
+        if subscription_only:
+            argv[-1:-1] = SUBSCRIPTION_ARGS  # before the "-" or PROMPT positional, on start and resume alike
         line_cb = on_line if json_mode else None  # Lead runs (no --json) get lifecycle events only
         if timeout_s:
             result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start)

@@ -272,3 +272,26 @@ class OptOutMigratesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class FreehandWiringTest(unittest.TestCase):
+    def test_install_repair_and_removal_preserve_foreign_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            paths = InstallPaths.for_home(home)
+            root = home / '.freehand'
+            root.mkdir()
+            instructions = root / 'AGENTS.md'
+            instructions.write_text('My instructions\n')
+            config = root / 'config.json'
+            original = '{"hooks":{"pre_bash":[{"command":"foreign","timeout_s":3}]}}\n'
+            config.write_text(original)
+            receipt = install_host_wiring(paths, _receipt())
+            once = instructions.read_text()
+            receipt = install_host_wiring(paths, receipt)
+            self.assertEqual(instructions.read_text(), once)
+            self.assertIn('freehand guide', once)
+            self.assertEqual(config.read_text(), original)
+            self.assertNotIn('freehand:instructions', wiring_problems(paths))
+            remove_host_wiring(paths, receipt)
+            self.assertEqual(instructions.read_text(), 'My instructions\n')
+            self.assertEqual(config.read_text(), original)

@@ -484,6 +484,8 @@ def main(argv=None):
     p.add_argument("--allow-provider", action="append", choices=("gemini", "mistral", "openrouter")); p.add_argument("--allow-scope", action="append", choices=("all", "ask", "none"))
     p.add_argument("--guest-type", action="append", metavar="NICK=on|off", help="switch a Codex guest agent type on or off at install without a prompt; a switch already stored is kept (#260)")
     p = subs.add_parser("run"); p.add_argument("--model", required=True); p.add_argument("--effort", default="medium"); p.add_argument("--cwd", required=True); p.add_argument("--tools", action="store_true"); p.add_argument("--no-tools", action="store_true"); p.add_argument("--host-tools", action="store_true", help="tools off; the caller's host runs the tools the model names (the agents-inc:luna type)"); p.add_argument("--write", action="store_true"); p.add_argument("--network", action="store_true"); p.add_argument("--run-dir"); p.add_argument("--lead", metavar="RUN_DIR"); p.add_argument("--home-repo"); p.add_argument("--thread", metavar="FILE", help="keep one Codex thread in FILE: start it when missing or empty, resume it otherwise"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="kill Codex after SECONDS and exit 124 (the agents-inc:luna step limit)")
+    p = subs.add_parser("freehand", help="Bash-based Codex delegates for Freehand (ChatGPT login only)"); fsubs = p.add_subparsers(dest="verb", required=True); fsubs.add_parser("guide")
+    p = fsubs.add_parser("run", help="brief on stdin; read-only unless --write"); p.add_argument("--model", required=True, choices=("astra", "sol", "terra", "luna")); p.add_argument("--session", required=True); p.add_argument("--agent", required=True); p.add_argument("--cwd", required=True); p.add_argument("--write", action="store_true"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="kill Codex after SECONDS and exit 124")
     p = subs.add_parser("mcp", help="workspace-bound MCP server"); p.add_argument("--cwd", required=True); p.add_argument("--allow-writes", action="store_true", help="permit write tasks and host gate commands")
     p = subs.add_parser("dispatch"); p.add_argument("--rules", action="store_true", help="list every refusal rule id and statement"); p.add_argument("--print-template", action="store_true", help="print a worked slots file"); p.add_argument("--slots"); p.add_argument("--model"); p.add_argument("--effort"); p.add_argument("--cwd"); p.add_argument("--tier", choices=("grunt",)); p.add_argument("--run-dir"); p.add_argument("--dry-run", action="store_true"); p.add_argument("--resume"); p.add_argument("--message"); p.add_argument("--home-repo"); p.add_argument("--serve", metavar="RUN_DIR"); p.add_argument("--poll-interval", type=float, default=1.0); p.add_argument("--idle-timeout", type=float, default=600.0); p.add_argument("--cancel", metavar="RUN_DIR"); p.add_argument("--wait", nargs=2, metavar=("RUN_DIR", "REQUEST_ID")); p.add_argument("--timeout", type=float, default=600.0)
     p = subs.add_parser("events", help="follow or redact live delegate events (spec 027)"); p.add_argument("verb", choices=("follow", "redact")); p.add_argument("run_dir", nargs="?")
@@ -501,11 +503,14 @@ def main(argv=None):
     from . import statusline as _statusline; _statusline.add_parser(subs)
     subs.add_parser("example", help="offline example: plant one defect in a temporary workspace and catch it with a gate"); subs.add_parser("rollback"); p = subs.add_parser("uninstall"); p.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv); paths = _paths()
-    if args.command in OPERATOR_ONLY:
+    if args.command in OPERATOR_ONLY or (args.command == "freehand" and args.verb == "run"):  # same launch as `run`
         from .dispatch import caller_sandbox  # lazy: dispatch imports from cli
         if caller_sandbox(honor_override=False):
             print(operator_only_refusal(args.command, sys.argv[1:] if argv is None else list(argv)), file=sys.stderr); return 69
     try:
+        if args.command == "freehand" and args.verb == "guide":
+            from . import freehand
+            return freehand.guide()
         if args.command == "handles": return _handles(args)
         if args.command == "mcp":
             from . import public_mcp
@@ -626,6 +631,9 @@ def main(argv=None):
             return 0
         if not paths.receipt.exists(): print(NOT_INSTALLED.format(paths.receipt), file=sys.stderr); return 1
         receipt = InstallReceipt.load(paths.receipt)
+        if args.command == "freehand":
+            from . import freehand
+            return freehand.run(paths, args, receipt, _efforts(paths.current.resolve()))
         if args.command == "run":
             from .dispatch import CLAUDE_MODELS  # lazy: dispatch imports from cli
             if args.model in CLAUDE_MODELS:

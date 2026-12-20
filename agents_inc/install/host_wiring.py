@@ -36,6 +36,7 @@ HOSTS = (
     Host("claude", ".claude", ".claude/AGENTS.md", ".claude/settings.json", nudge=True, prompt_hook=True),
     Host("codex", ".codex", ".codex/AGENTS.md", ".codex/hooks.json"),
     Host("gemini", ".gemini", ".gemini/AGENTS.md", None),
+    Host("freehand", ".freehand", ".freehand/AGENTS.md", None),
 )
 GEMINI_SETTINGS = ".gemini/settings.json"
 
@@ -45,6 +46,11 @@ def detected(home: Path) -> tuple[Host, ...]:
 def block_text(paths: InstallPaths, host: str = "claude") -> str:
     """Heading plus at most 5 body lines (D78 R4). Launcher, health and repair text come from the SessionStart hook;
     the rules come from role_defaults, rendered with the `roles` settings in paths.settings (D80)."""
+    if host == "freehand":
+        return "\n".join((BEGIN, "## agents-inc delegation",
+            "- Delegate through Bash with `agents-inc freehand run`: independent Codex processes, not native Agent tools.",
+            "- ChatGPT subscription login only; run `agents-inc freehand guide` for arguments and exit codes.",
+            END, ""))
     roles = role_defaults.load(paths.settings)
     task_guidance = role_defaults.gate_line(roles) if host == "claude" else "Keep routine work local."
     return "\n".join((
