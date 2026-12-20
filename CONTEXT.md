@@ -18,7 +18,7 @@ One name per thing (D83). Two axes plus one relation: role (CEO, CoS, Lead, Work
 | Executive | rung | Top model class (fable, astra). Default duty judgment only (D78.2, D80). The CoS runs on this rung; the rung is a model class, the CoS is the role. | frontier as a rung name, ultra-tier (lint) |
 | Orchestrator | rung | Second class (opus, sol). Default duty design and scope judgment, review, gates (D78.1). | none |
 | Workhorse | rung | Third class (sonnet, terra). Default writer (D78.1). | none |
-| Grunt | rung | Fourth class (haiku, luna). May write when the task authorizes it; `grunt_read_only: true` is an opt-in restriction (D95, supersedes D78.1 and the D80 default). | cheap as a rung name, flash-tier (lint) |
+| Grunt | rung | Fourth class (haiku, luna). Default tasks: read-only scouts and issue-evidence checks, triage, test runs with a failure digest, checklist phases, first drafts of commit messages and PR bodies, reruns of a delegate's named checks (docs/governance/ROUTING-RANKING.md, Grunt task classes). May write when the task authorizes it; `grunt_read_only: true` is an opt-in restriction (D95, supersedes D78.1 and the D80 default). | cheap as a rung name, flash-tier (lint) |
 | Rung | rung | A model class. Sets ladder order for Lead choice, delegation rights and default duties; never grants Task Authority or special access. | Tier as a rung noun, mid as a rung name (lint) |
 | Family | other | One dispatching node and every node below it (D27). Short form "fam" is kept. | none |
 | Team | other | One session, under any harness, and the delegates and Syncs it started. Accepted 2026-11-19 (operator); the rest of D63 stays proposed. | none (the Worker-collective sense is retired in the Worker row) |
