@@ -627,6 +627,9 @@ def main(argv=None):
             if args.model in CLAUDE_MODELS:
                 print(f"Claude aliases go through: agents-inc dispatch --model {args.model} --effort {args.effort} --cwd {args.cwd}", file=sys.stderr)
                 return 2
+            if args.thread and args.lead:
+                print("agents-inc run: --thread cannot be combined with --lead", file=sys.stderr)
+                return 2
             efforts = _efforts(paths.current.resolve())
             if args.model not in load_model_map() and args.model not in efforts:  # before any Codex lookup: an install without Codex still gets the pointer
                 print(f"agents-inc run: unknown model {args.model!r}: not a Codex alias and not a Claude alias; free slugs: FREE_MODELS in agents_inc/install/free_launch.py", file=sys.stderr)
@@ -635,9 +638,6 @@ def main(argv=None):
                 if given:
                     print(f"agents-inc run: {flag} applies to a free slug only; {args.model} is a Codex model", file=sys.stderr)
                     return 2
-            if args.thread and args.lead:
-                print("agents-inc run: --thread cannot be combined with --lead", file=sys.stderr)
-                return 2
             prompt_in = sys.stdin
             if args.prompt_file:  # #234: replaces stdin; stdin is never read, so piped content is ignored
                 pf = Path(args.prompt_file)

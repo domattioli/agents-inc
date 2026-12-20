@@ -1,5 +1,6 @@
 """Tests for agents_inc.free_caps module (spec 012 T016)."""
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -575,7 +576,8 @@ class TestRecordCall:
         assert set(rows[0]) == {"ts", "backend", "model", "input_tokens", "output_tokens", "reasoning_tokens"}
         assert (rows[0]["backend"], rows[0]["model"], rows[0]["input_tokens"], rows[0]["output_tokens"],
                 rows[0]["reasoning_tokens"]) == ("mistral", "ministral-3b-latest", 5210, 3, 2)
-        assert oct(path.stat().st_mode & 0o777) == "0o600"
+        if os.name != "nt":  # POSIX file modes do not apply on Windows
+            assert oct(path.stat().st_mode & 0o777) == "0o600"
         assert free_caps.calls_today("mistral") == 1
         free_caps.record_call("mistral", "ministral-3b-latest", 5210, 3, None)
         assert free_caps.calls_today("mistral") == 2
