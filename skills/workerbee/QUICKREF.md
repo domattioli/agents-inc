@@ -27,7 +27,7 @@
 | executive | fable | astra | judgment only: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance; delegates all writing |
 | orchestrator | opus | sol | briefs that need design or scope judgment, review, gates |
 | workhorse | sonnet | terra | default for anything that writes: code, docs, git and PR mechanics |
-| grunt | haiku | luna | scouts, summaries, triage and task-authorized edits |
+| grunt | haiku | luna | scouts, summaries, triage and task-authorized edits. Default tasks: scouts over 3 calls and issue-evidence checks; test runs with a failure digest (luna); checklist and triage; commit-message and PR-body first drafts; delegate check reruns |
 
 The supervisor derives authority from the operator’s instruction or a trusted explicit declaration, records the intended scope in the dispatch, and sets `TASK_ACCESS` to `read` or `write`. A model or delegate cannot grant itself authority. `TASK_ACCESS: read` denies worker workspace writes; supervisor gates still run on the host; `TASK_ACCESS: write` requires FILES_IN_SCOPE. Existing slots without TASK_ACCESS keep their legacy permissions. The snapshot checks write scope after execution; it is not a filesystem sandbox.
 

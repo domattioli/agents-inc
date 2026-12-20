@@ -898,6 +898,7 @@ Evidence. Median cost per delegate run from local run records: haiku $0.01, sonn
 Amended by D80 (2026-12-01 back-note: operator settings override the defaults).
 Amended by D89 (2026-12-01 back-note: rule 3, dispatch by size, is superseded for interactive native delegation; the host's native delegate is preferred where permitted).
 Amended by D95 (2026-12-01 back-note: the grunt read-only default in rule 1 is historical; a grunt writes when the task authorizes it).
+Amended by D108 (2026-12-20 back-note, proposed: rule 3 gains a read route; scouts over three calls, triage and test runs go to the grunt rung; code edits stay on the workhorse).
 
 ## D79 — Native agent types are the one user-facing route (2026-11-11, status: accepted 2026-11-17 by the operator, with D89; amends D59; spec 038 FR-016, FR-020, SC-004)
 
@@ -918,6 +919,7 @@ The operator can change the D78 defaults without editing code. The settings live
 | `executive_judgment_only` | `true`, `false` | `true` | `false`: the Executive may write when a brief costs more than the edit |
 | `native_small_edit` | `true`, `false` | `true` | `false`: every edit goes through `agents-inc dispatch`; no native edit route |
 | `native_edit_model` | `"sonnet"`, `"opus"`, `"fable"`, `"haiku"` | `"sonnet"` | the model, and its rung name, for the native small edit |
+| `read_delegate_model` | `"haiku"`, `"sonnet"` | `"haiku"` | the model the gate line names for read-only scouts and triage (D108) |
 | `small_task_calls` | an integer from 1 to 10 | `3` | the tool-call count of the dispatch gate |
 
 Resolution. `agents_inc/role_defaults.py` stays the one place for the defaults. Its `load()` returns the defaults overlaid with the valid `roles` items. An unknown key, a wrong type or an out-of-range value is ignored, and the default is used. `"haiku"` as `native_edit_model` is valid only when `grunt_read_only` is `false`. A missing file or a missing `roles` object gives all defaults with no warning. The loader never raises into a hook.
@@ -927,6 +929,8 @@ What re-renders. The managed block (`install/host_wiring.py` `block_text`) rende
 Operator surface. `agents-inc doctor` prints one line per item with its effective value and its source (`default` or `settings`), plus one `WARNING` line for each ignored item, naming the key. `agents-inc repair --role KEY=VALUE` (repeatable; also on `install`) stores one item and re-renders the block in the same run, the same way `--legacy-routes` is stored. `--role KEY=default` removes the item. A bad key or value stops the command with exit code 2 before it writes anything.
 
 Grunt writes. The operator ruled on 2026-11-11: "read by default but if the user wants they can write". Superseded by D95 (2026-11-17): the grunt default is write-when-authorized and `grunt_read_only: true` is the opt-in restriction. Original 2026-11-11 text: the grunt rung is read-only by default. The operator opted in to grunt writes in three ways: `grunt_read_only: false`, `--tools --write` for luna (D49.1 stays), or an authorized directory for a free guest agent (D76 stays).
+
+Amended by D108 (2026-12-20 back-note, proposed: the `roles` object gains the item `read_delegate_model`).
 
 ## D81 — A slot may name the tool's own settings directory from a source checkout (2026-11-11, status: accepted 2026-11-11 (the operator approved it in the building session on 2026-11-11; an earlier "Fix the guard first" ruling reached that session only as a relay from another session and was not treated as approval), narrows D51 and the 025 slot screen)
 
@@ -1272,3 +1276,15 @@ Amends D77
 4. Free-provider guests. The stateless route (Gemini, Mistral, OpenRouter) uses an allow-list. A host note keeps only its sections that start with a known public head (auto-mode rules, environment, final-report delivery); everything else, unknown text included, is dropped, and a note with no public section goes whole. In a tool result a dropped note becomes `[host note removed]`. Before this change the route removed only a list of named noise reminders, so a free provider received instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. This fixes the D76 condition 2 promise that a free-provider agent does not receive the host's instruction files. It does not cover the brief, the files the agent reads or the output of its commands; those still go to the provider, and the mod README says so.
 5. Budgets in tests. `mods/agents-inc/hooks/native/prompt-budget.test.ts` measures the fixed part of a guest prompt on a synthetic fixture (153 tools, about 130 of them MCP). The Codex guest may use at most 50% of its baseline of 83,241 characters (now 27,168). The free-provider guest may not exceed its baseline of 17,565. A failure names the part and its size. A part that grows fails the test.
 6. No change. The D76 conditions on authorization, write directories and probes. The $0 rule.
+
+## D108 — Scouts, triage and test runs go to the grunt rung; speckit implement runs on the workhorse (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D78 and D80)
+
+Amends D78
+Amends D80
+
+1. Read route. The dispatch gate line (`gate_line` in `agents_inc/role_defaults.py`) now tells a session to send read-only scouts longer than the small-task limit, and triage, to a haiku subagent, and test runs with a failure digest to luna. Before this, the line named only the sonnet route for edits, so every delegation defaulted to sonnet or opus. A 30-day count (2026-11-20 to 2026-12-20) showed haiku at 17% of subagent launches and about 8% of turns, and luna at 4.5% of launches and 4 native Codex threads.
+2. Edits unchanged. A code edit never defaults to the grunt rung. The D78 workhorse default and the `native_edit_model` item stay as they were. The roughly 14 haiku code failures recorded in D78 are about writing code, and this ruling does not touch them.
+3. New setting. `roles.read_delegate_model` takes `"haiku"` (default) or `"sonnet"` and names the model in the read route of the gate line. It does not move the edit route. The Codex route line also names luna for test runs and scouts.
+4. Speckit pipeline. The `implement` phase runs on the workhorse (sonnet) by default and escalates to the orchestrator on the D27 triggers. `checklist`, `tasks-to-issues` and `split` stay on the grunt rung (haiku). This removes the contradiction between `skills/speckit-pipeline/SKILL.md` ("implement MUST go to a Haiku builder") and `role_defaults.py` ("a code edit never defaults to the grunt rung"). The legacy mode table follows: `implement` runs on sonnet there too.
+5. Docs. The QUICKREF ladder row and a Grunt task classes section in `docs/governance/ROUTING-RANKING.md` list the concrete grunt tasks: scouts, test runs with a failure digest, checklist and triage, commit-message and PR-body first drafts, and reruns of a delegate's gates. The managed block size cap in `tests/test_install_host_wiring.py` rises from 1,200 to 1,300 bytes for the added read route (1,280 bytes now).
+6. No change. The $0 rule, the D96 diff limit, the D95 grunt write rule, and the Codex guest prompt budget of D106.

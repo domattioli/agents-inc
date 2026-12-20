@@ -55,7 +55,7 @@ Insertable phases (FR-022), each at a fixed canonical position: `constitution` (
 Two modes select the Execution Policy table below. **New mode is DEFAULT** — no flag needed. `--legacy` opts into the old hardcoded-model table (retained for callers not ready to move). See `specs/008-pipeline-model-classes/spec.md` (consumer-side spec) for the rationale and the class→collision resolutions this table reflects.
 
 - **New mode (default)**: phases bind to a provider-agnostic CLASS (`Executive`/`Orchestrator`/`Workhorse`/`Grunt`/`free`) instead of a hardcoded model name. **agents-inc-native addition (D35, 2026-09-07):** CLASS → concrete model resolution is a real script, not eyeballed prose — run `python3 skills/speckit-pipeline/scripts/resolve_rung.py <CLASS>` (parses `docs/governance/ROUTING-RANKING.md` live, so it can never drift from canon; fails closed — non-zero exit, no guess — on an unrecognized rung or a missing/reshaped table). If `docs/governance/ROUTING-RANKING.md` is absent entirely (a repo without this repo's rung ladder), fall back to the legacy table's model column for that phase and emit one warning line. Default effort is `medium` everywhere (was `high` on constitution/specify/plan/analyze). `clarify-surrogate` is **disabled**: see Step 5. The analyze retry cap is **2** cycles, not 3: see Step 6. Preflight tolerates a missing `.specify/scripts/bash/check-prerequisites.sh`: see Step 3. **Every phase dispatch is also recorded into this repo's real dispatch ledger** — see Step 4's ledger sub-step — giving pipeline runs the same lineage/cost-rollup/lint visibility as any other governed dispatch in this repo, and threading a sha256 of each phase's deliverable through the same (imperfect, already-existing) artifact-hash path spec 006 documents, so Bindle can pick it up later with zero pipeline-side change once it's built (it is not built yet — this only readies the seam).
-- **Legacy mode (`--legacy`)**: unchanged dispatch targets (Plan/general-purpose/adversarial-reviewer/cavecrew-builder, same models), but default effort also drops `high` → `medium` on every row that previously said `high` (operator ruling, aligns with the same medium-by-default direction as new mode). Everything else in legacy mode (clarify-surrogate enabled, 3-cycle analyze retry cap, hard-required `check-prerequisites.sh`) is unchanged from v1.4.
+- **Legacy mode (`--legacy`)**: unchanged dispatch targets (Plan/general-purpose/adversarial-reviewer/cavecrew-builder, same models except `implement`, which now runs on sonnet like new mode), but default effort also drops `high` → `medium` on every row that previously said `high` (operator ruling, aligns with the same medium-by-default direction as new mode). Everything else in legacy mode (clarify-surrogate enabled, 3-cycle analyze retry cap, hard-required `check-prerequisites.sh`) is unchanged from v1.4.
 
 ## Execution Policy (dispatch map)
 
@@ -74,10 +74,10 @@ Canonical copy lives in `specs/017-speckit-workflow/spec.md` (`## Execution Poli
 | split | `general-purpose` | Grunt | low | dispatch max · issue light |
 | checklist | `general-purpose` | Grunt | low | dispatch max · none |
 | analyze | `adversarial-reviewer` | Workhorse (escalate Orchestrator if findings conflict) | medium | dispatch max · report max |
-| implement | `cavecrew-builder` preset (`general-purpose`/Grunt) | Grunt | medium (escalate Workhorse if broad, per D27 promotion) | dispatch max · **code normal** |
+| implement | `cavecrew-builder` preset (`general-purpose`/Workhorse) | Workhorse | medium (escalate Orchestrator if broad, per D27 promotion) | dispatch max · **code normal** |
 | commit | main session | session | low | `caveman-commit` |
 
-Class → concrete model is resolved from `docs/governance/ROUTING-RANKING.md` at dispatch time, not hardcoded here (avoids the drift 007 removes). `implement` still lands on a Grunt-rung builder by default per the coding-dispatch binding; escalation to Workhorse follows the same promotion triggers as any other rung (two failed checks, quota pause, or a Lead-assigned gate reason) — never on confidence alone.
+Class → concrete model is resolved from `docs/governance/ROUTING-RANKING.md` at dispatch time, not hardcoded here (avoids the drift 007 removes). `implement` lands on a Workhorse-rung builder (sonnet) by default, because code edits never default to the grunt rung (`role_defaults.py` WRITE_RUNG, D78). Escalation to Orchestrator follows the same promotion triggers as any other rung (two failed checks, quota pause, or a Lead-assigned gate reason), never on confidence alone. `checklist`, `tasks-to-issues` and `split` stay pinned to Grunt (haiku): do not move them up a rung on habit.
 
 **Legacy mode (`--legacy`):**
 
@@ -92,7 +92,7 @@ Class → concrete model is resolved from `docs/governance/ROUTING-RANKING.md` a
 | split | `general-purpose` | haiku | low | dispatch max · issue light |
 | checklist | `general-purpose` | haiku | low | dispatch max · none |
 | analyze | `adversarial-reviewer` | sonnet/opus | medium | dispatch max · report max |
-| implement | `cavecrew-builder` preset (`general-purpose`/haiku) | haiku | medium (escalate high if broad) | dispatch max · **code normal** |
+| implement | `cavecrew-builder` preset (`general-purpose`/sonnet) | sonnet | medium (escalate high if broad) | dispatch max · **code normal** |
 | commit | main session | session | low | `caveman-commit` |
 
 Not pipeline phases (excluded from skip/add): `resolve-issues` (internal analyze sub-loop, ≤3 cycles legacy / ≤2 cycles new mode), `summary` (`--summary` → `nested-notes`), `illustrate` (`--illustrate` → `accelerate`). Caveman is audience-scoped (#387): maximum intensity on machine-facing subagent dispatch prompts, light on human-facing recaps/clarify, never on generated artifacts or code.
@@ -129,8 +129,8 @@ For each phase, consult the Execution Policy table:
 
 - **Main-session-tier** (`constitution`, `specify`, `commit`, and `clarify` when `--yes` is NOT set): run inline via `Skill(skill="speckit-<id>")`.
 - **`clarify` under `--yes`**: dispatched to the `clarify-surrogate` persona via `Agent(agentType="clarify-surrogate")` — see Step 5.
-- **Subagent-tier** (`plan`, `tasks`, `checklist`, `analyze`, `implement`, `tasks-to-issues`, `split`): dispatch via `Agent` with the phase's own canonical Outline **transcluded fresh from disk** (`skills/<skill-dir>/SKILL.md`) into the prompt — never a baked-in copy, so the pipeline never drifts from the standalone phase skills (FR-025). `cavecrew-builder` is a preset (`general-purpose`/haiku), not a raw subagent type — resolve it. Code-writing (`implement`) MUST go to a Haiku builder subagent per the repo's coding-dispatch binding; the main session integrates and verifies.
-- **After every dispatch**: verify the expected on-disk artifact was produced (`git status`/diff on the expected path) before proceeding. A subagent's self-reported success is not trusted until the artifact is on disk (guards the Haiku false-completion mode).
+- **Subagent-tier** (`plan`, `tasks`, `checklist`, `analyze`, `implement`, `tasks-to-issues`, `split`): dispatch via `Agent` with the phase's own canonical Outline **transcluded fresh from disk** (`skills/<skill-dir>/SKILL.md`) into the prompt — never a baked-in copy, so the pipeline never drifts from the standalone phase skills (FR-025). `cavecrew-builder` is a preset (`general-purpose`/sonnet), not a raw subagent type — resolve it. Code-writing (`implement`) goes to a Workhorse (sonnet) builder subagent by default, escalating to Orchestrator on the D27 triggers; never to Grunt by default (D78). The main session integrates and verifies.
+- **After every dispatch**: verify the expected on-disk artifact was produced (`git status`/diff on the expected path) before proceeding. A subagent's self-reported success is not trusted until the artifact is on disk (guards the grunt false-completion mode).
 - Record each phase's outcome (ran/skipped/succeeded/failed) to `.specify/workflow-state.json` (FR-017/FR-026) so the ledger survives context compaction or resume.
 - **New mode only — record into this repo's real dispatch ledger (D35), record-only, never blocking:**
   1. Before the phase's `Agent`/`Skill` call: `python3 skills/speckit-pipeline/scripts/resolve_rung.py <CLASS>` to get the concrete model(s) for the phase's table row (escalate to `escalate_to` per the same D27 promotion trigger everything else in this repo uses — two failed checks on this phase, provider quota pause, or an explicit gate reason; never on confidence).
@@ -226,7 +226,7 @@ Resolver exit codes:
 | `nested-notes` | `--summary` renderer. |
 | `accelerate` | `--illustrate` renderer. |
 | `clarify-surrogate` (`.claude/agents/clarify-surrogate.md`) | Legacy mode only: answers `/speckit-clarify`'s questions in place of a human under `--yes`; inherits the orchestrating session's model. Disabled in new mode (default) — new mode halts at clarify for the operator regardless of `--yes` (P3). |
-| `cavecrew-builder` | The Haiku builder preset the `implement` phase dispatches to. |
+| `cavecrew-builder` | The builder preset the `implement` phase dispatches to (Workhorse, sonnet by default). |
 
 ## Files
 
