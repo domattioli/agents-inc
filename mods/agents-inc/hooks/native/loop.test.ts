@@ -2,7 +2,7 @@
 // The hooks are captured from registerLoop through a stand-in `on` and driven with a stand-in `$`.
 import { expect, test } from 'claude-code/testing'
 import type { Adapter } from './adapter'
-import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, fullTools, render, guestTools, instructionFiles, taskText, trimReminders, noVerdict, AUTO_NOTE, salvage, SALVAGE_CAP, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
+import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, fullTools, render, guestTools, instructionFiles, taskText, trimReminders, noVerdict, AUTO_NOTE, declaresBash, salvage, SALVAGE_CAP, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
 
 import { fakeAdapter, harness } from './loop-harness'
 import type { Run } from './loop-harness'
@@ -82,6 +82,20 @@ test('agent.spawn adds the auto-mode note only for a guest type in auto mode', a
   expect(await h.spawn('s2', a.nickname, 'default')).toBe('Count the lines.')
   expect(await h.spawn('s3', a.nickname)).toBe('Count the lines.')
   expect(await h.spawn('s4', a.nickname, 'auto', 'general-purpose')).toBe('Count the lines.')
+})
+
+test('a brief declares it needs Bash only with a NEEDS_BASH: yes line', () => {
+  expect(declaresBash('Count the lines.')).toBe(false)
+  expect(declaresBash('Count the lines.\nNEEDS_BASH: yes\nThen stop.')).toBe(true)
+  expect(declaresBash('NEEDS_BASH: no')).toBe(false)
+  expect(declaresBash('We discuss NEEDS_BASH: yes inline')).toBe(false)
+})
+
+test('the auto-mode note names the Bash refusal, the working directories and no scratchpad', () => {
+  expect(AUTO_NOTE).toContain('refuses your Bash calls')
+  expect(AUTO_NOTE).toContain('Write and Edit work inside')
+  expect(AUTO_NOTE).toContain('allow rule does not change that')
+  expect(AUTO_NOTE.toLowerCase()).not.toContain('scratchpad')
 })
 
 test('the prompt carries the adapter fragments and the run uses the adapter argv', async () => {

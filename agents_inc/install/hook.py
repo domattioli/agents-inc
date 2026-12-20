@@ -529,12 +529,13 @@ def agent_nudge(paths: InstallPaths, payload: dict) -> str:
     """Once per session, so a run of subagent spawns is not flooded with the same reminder."""
     return _context(_nudge_text(paths, payload), _guest_auto_warning(payload))
 
-GUEST_AUTO_WARNING = ("This agent runs on a Codex or free model. In auto mode the host refuses its Bash, Write and Edit calls "
-                      "outside the session scratchpad, and a retry gets the same refusal. Use it for read and review work, "
-                      "and a Claude agent for writes.")
+GUEST_AUTO_WARNING = ("This agent runs on a Codex or free model. In auto mode the host refuses its Bash calls (no classifier "
+                      "verdict), and a retry or an allow rule does not change that. Its Write and Edit calls work inside the "
+                      "session's working directories. Use it for read and review work and file writes there, and a Claude "
+                      "agent for work that needs Bash.")
 
 def _guest_auto_warning(payload: dict) -> str:
-    """Warn only, never deny: a guest agent in auto mode cannot write outside the scratchpad."""
+    """Warn only, never deny: the host refuses a guest agent's Bash calls in auto mode."""
     try:
         if payload.get("tool_name") not in AGENT_TOOLS or payload.get("permission_mode") != "auto": return ""
         subagent = _tool_input(payload).get("subagent_type")

@@ -6,6 +6,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
+
 ### Added
 
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).

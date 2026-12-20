@@ -1,9 +1,11 @@
-"""Codex-rung breaker for host no-verdict refusals (DomI introspect cb448ff6).
+"""Codex-rung breaker for host no-verdict refusals (DomI introspect cb448ff6; reworded for #302).
 
-Auto mode cannot review a guest agent's Bash, Write or Edit calls, so the host refuses them. This is how auto mode
-works, not an outage. The native loop (mods/agents-inc/hooks/native/loop.ts) stops a run at the first refusal and
-records one line per stop here. One stop makes a write dispatch to a Codex rung reroute to the matching Claude rung for
-the rest of THAT session; other sessions are unaffected and nothing expires by time. A read-only task still runs.
+Auto mode cannot review a guest agent's Bash calls, so the host refuses them (no classifier verdict) and a retry or an
+allow rule does not change that. This is how auto mode works, not an outage. Write and Edit inside the session's working
+directories are not refused. The native loop (mods/agents-inc/hooks/native/loop.ts) stops a run at the first refusal and
+records one line per stop here, with the refused tool. One recorded Bash refusal makes a dispatch that DECLARES it needs
+Bash reroute to the matching Claude rung for the rest of THAT session; other sessions are unaffected and nothing expires
+by time. A dispatch that does not declare it (the default) keeps its Codex rung, as does a refusal of any other tool.
 Files only; never raises into a caller.
 """
 from __future__ import annotations
@@ -45,25 +47,26 @@ def _rows(paths: InstallPaths) -> list[dict]:
 
 
 def refused_rungs(paths: InstallPaths, session: str | None) -> list[str]:
-    """Codex rungs whose writes auto mode refused in this session, in first-seen order. No session: none."""
+    """Codex rungs whose Bash calls auto mode refused in this session, in first-seen order. No session: none."""
     if not session: return []
     seen: list[str] = []
     for row in _rows(paths):
-        if row["session"] == session and row["rung"] in native_names.CODEX_NICKS and row["rung"] not in seen: seen.append(row["rung"])
+        if (row["session"] == session and row.get("tool") == "Bash" and row["rung"] in native_names.CODEX_NICKS
+                and row["rung"] not in seen): seen.append(row["rung"])
     return seen
 
 
 def status_line(paths: InstallPaths, session: str | None = None) -> str:
     rungs = refused_rungs(paths, session)
     if not rungs: return "codex rungs: no auto-mode refusals recorded"
-    return "; ".join(f"auto mode refused writes from {r} in this session; use {REROUTE[r]}" for r in rungs)
+    return "; ".join(f"auto mode refused Bash from {r} in this session; use {REROUTE[r]} for work that needs Bash" for r in rungs)
 
 
-def gate(paths: InstallPaths, rung: str, write: bool, session: str | None = None) -> dict:
-    """Decision for one dispatch. allow: a non-Codex rung, a read-only task, or no refusal in this session. reroute: the Claude rung to use."""
-    if rung not in native_names.CODEX_NICKS or rung not in refused_rungs(paths, session) or not write:
+def gate(paths: InstallPaths, rung: str, bash: bool, session: str | None = None) -> dict:
+    """Decision for one dispatch. allow: a non-Codex rung, a dispatch that does not declare it needs Bash, or no Bash refusal in this session. reroute: the Claude rung to use."""
+    if rung not in native_names.CODEX_NICKS or rung not in refused_rungs(paths, session) or not bash:
         return {"action": "allow", "rung": rung, "text": ""}
     claude = REROUTE[rung]
-    text = (f"Auto mode refused writes from {rung} in this session; use {claude} ({MAPPING}). "
-            f"Write dispatch to {rung} refused. Read-only tasks may still use {rung}.")
+    text = (f"Auto mode refused Bash from {rung} in this session; use {claude} for work that needs Bash ({MAPPING}). "
+            f"Bash-needing dispatch to {rung} refused. Read, Grep, Glob, Write and Edit work may still use {rung}.")
     return {"action": "reroute", "rung": rung, "to": claude, "text": text}

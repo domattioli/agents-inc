@@ -223,7 +223,7 @@ if __name__ == "__main__":
 
 
 class GuestAutoWarningTest(_Home):
-    SCRATCH = "outside the session scratchpad"
+    SCRATCH = "refuses its Bash calls"
 
     def call(self, subagent, mode, session):
         data = payload("review code", session=session)
@@ -242,3 +242,8 @@ class GuestAutoWarningTest(_Home):
         self.assertNotIn(self.SCRATCH, self.call("agents-inc:terra", None, "d2"))
         self.assertNotIn(self.SCRATCH, self.call("general-purpose", "auto", "d3"))
         self.assertNotIn(self.SCRATCH, self.call("claude", "auto", "d4"))
+
+    def test_text_names_bash_refusal_and_never_claims_a_scratchpad(self):
+        self.assertIn("Write and Edit calls work inside the session's working directories", hook.GUEST_AUTO_WARNING)
+        self.assertIn("allow rule does not change that", hook.GUEST_AUTO_WARNING)
+        self.assertNotIn("scratchpad", hook.GUEST_AUTO_WARNING)
