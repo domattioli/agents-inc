@@ -28,6 +28,37 @@ def run_collector(args, env=None):
     return result
 
 
+@pytest.mark.parametrize("reset", [None, 1788650999])
+def test_claude_five_hour_unknown_without_live_window(temp_dir, config_file, reset):
+    args = ["--session-id", "s", "--config", str(config_file), "--out", str(temp_dir / "out.json"),
+            "--now", "1788651000", "--force"]
+    if reset is not None:
+        args += ["--claude-h5-resets-at", str(reset)]
+    result = run_collector(args)
+    assert result.returncode == 0
+    output = json.loads(result.stdout)
+    assert output["claude_h5"]["tokens"] is None
+    assert output["provider_windows"]["claude"]["h5"]["tokens"] is None
+
+
+def test_gpt_guest_is_openai_even_without_openai_roster():
+    import runpy
+    collector = runpy.run_path(str(COLLECTOR))
+    assert collector["model_provider"]("gpt-6-luna", ["gpt-6-luna"], []) == "openai"
+
+
+def test_collector_failure_preserves_previous_cache(temp_dir, config_file):
+    config = json.loads(config_file.read_text())
+    config["cache_ttl_s"] = "invalid"
+    config_file.write_text(json.dumps(config))
+    cache = temp_dir / "previous.json"
+    previous = '{"session_id":"previous","generated_at":123}'
+    cache.write_text(previous)
+    result = run_collector(["--session-id", "s", "--config", str(config_file), "--out", str(cache), "--force"])
+    assert result.returncode == 0
+    assert cache.read_text() == previous
+
+
 @pytest.fixture
 def temp_dir():
     with tempfile.TemporaryDirectory() as tmp:
@@ -186,7 +217,7 @@ def test_collector_happy_path(temp_dir, config_file, transcript_file, usage_db, 
     required_keys = {
         "schema", "session_id", "generated_at", "codex", "models",
         "model_pins", "openai_total_d7", "claude_d7", "claude_today", "openai_today", "claude_h5", "openai_h5", "free_top4_d7", "cum_use",
-        "claude_all", "openai_all", "free_all", "history_days", "free_windows", "provider_windows", "cache_pct",
+        "claude_all", "openai_all", "free_all", "history_days", "free_windows", "gemini_windows", "gemini_rows", "provider_windows", "cache_pct",
         "session_list_cost", "sub_ratio_d7", "blended_usd_per_mtok_d7", "openai_gaps", "gap_logged"
     }
     assert set(out.keys()) == required_keys
@@ -1068,3 +1099,22 @@ def test_openai_all_and_session_cost_use_category_method(temp_dir, prices_file):
     assert m["session"]["cost"] == pytest.approx(cat + 0.5)
     assert out["provider_windows"]["openai"]["all"]["cost"] == pytest.approx(cat + 0.5)
     assert out["openai_all"]["cost"] == pytest.approx(cat + 0.5)
+
+
+def test_live_openai_model_overrides_config_pin(temp_dir):
+    out = _run_rank(temp_dir, _RANK_OPENAI, toml_text='model = "gpt-5.6-luna"\n', claude_model='gpt-6.2-sol')
+    assert 'gpt-6.2-sol' in out['models']
+
+
+def test_new_live_model_invalidates_same_session_ttl(temp_dir):
+    _run_rank(temp_dir, _RANK_OPENAI)
+    result = run_collector(['--session-id', 's', '--config', str(temp_dir / 'rank_config.json'), '--out', str(temp_dir / 'rc.json'), '--current-claude-model', 'gpt-6.2-sol'])
+    assert result.returncode == 0
+    assert 'gpt-6.2-sol' in json.loads((temp_dir / 'rc.json').read_text())['models']
+
+
+def test_subscription_gemini_rows_survive_large_optional_provider_history(temp_dir):
+    out = _run_rank(temp_dir, [('openrouter', 'large-history:free', 99999999), ('gemini', 'gemini-4-neon-medium', 23198)])
+    assert out['free_top4_d7'][0]['model'] == 'gemini-4-neon-medium'
+    # Gemini SESS is counted like every other free row (was always null, a permanent dash).
+    assert isinstance(out['free_top4_d7'][0]['session']['tokens'], int)

@@ -20,6 +20,15 @@
 5. Use governed dispatch for authorized cross-provider work, scripts and broker
    Workers. Apply the slot contract below. No paid API fallback.
 
+## Freehand: Google/Gemini subscription models
+
+Carbon, Neon, Hydrogen and other explicitly supported model IDs; no silent
+family substitution. For authorized subscription text delegation, read
+[references/antigravity.md](references/antigravity.md). Use the source adapter,
+not standalone Gemini or a paid API. Require a workspace data grant; stop on
+unknown/exhausted quota. Returned work is unverified. This route changes no
+native tools, governed roster, or default provider.
+
 ## Ladder
 
 | rung | Anthropic | Codex | use |

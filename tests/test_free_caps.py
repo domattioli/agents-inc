@@ -579,7 +579,8 @@ class TestRecordCall:
         if os.name != "nt":  # POSIX file modes do not apply on Windows
             assert oct(path.stat().st_mode & 0o777) == "0o600"
         assert free_caps.calls_today("mistral") == 1
-        free_caps.record_call("mistral", "ministral-3b-latest", 5210, 3, None)
+        # distinct row identity: the Windows clock can repeat ts, and calls_today dedupes on it
+        free_caps.record_call("mistral", "ministral-3b-latest", 5211, 3, None)
         assert free_caps.calls_today("mistral") == 2
 
     def test_unknown_reasoning_leaves_the_key_out(self, hermetic, tmp_path):

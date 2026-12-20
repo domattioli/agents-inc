@@ -67,23 +67,38 @@ Ranking key = (`d28.tokens` desc, `all.tokens` desc, id); a pin outside the top 
 
 ## Renderer layout
 
-`statusline.sh` draws a 6-row box: border `║`, four cells split by `│`, border `║`. Cells: left column, ANTROP, OAI, FREE. Widths `19 43 43 <fnw+30>`; `fnw` = longest `fname` free-model label (cap 8), minimum 7. The top border carries the labels: `═ <session name> ` padded to 20 columns (`sess_name`, 14 columns max, default `STATUS`), then `═ ANTROP `, `═ OAI `, `═ FREE ` each followed by the right-aligned window labels `SESS`, `5H`, `1D`, `7D`, `28D`, `ALL`. Bottom border `╚═╝` spans the same width.
+`statusline.sh` draws a 6-row box: border `║`, four cells split by `│`, border `║`. Cells: left column, CLAUDE, OPENAI, OTHER (GEMINI in the session layout; see "Layout and sections" for other orders). Widths `19 43 43 <fnw+30>`; `fnw` = longest `fname` free-model label (cap 8), minimum 8 (13 for GEMINI): 148 columns by default. The top border carries the labels: `═ <session name> ` padded to 20 columns (`sess_name`, 14 columns max, default `STATUS`), then `═ CLAUDE `, `═ OPENAI `, `═ OTHER ` (or `═ GEMINI `; default titles, see "Layout and sections") each followed by the right-aligned window labels `SESS`, `5H`, `1D`, `7D`, `28D`, `ALL`. Bottom border `╚═╝` spans the same width. Narrow terminal: when `COLUMNS` is set and below the full box width, whole tables drop from the right (OTHER/GEMINI, then OPENAI, then CLAUDE) until the box fits; cells are never cut.
 
-Left column (19 wide), one item per row; gauges are `sub2` cells (`<LBL> <5-cell bar>` with a 2-digit value inside the bar, `--` when unknown):
+Left column (19 wide), one item per row; gauges are `sub2` cells (`<LBL> <5-cell bar>` with a value of up to 2 digits inside the bar, right-aligned, zero shows `0`, `--` when unknown):
 - Row 1: `CLK` session time (`45s`, `23m`, `1h23m`, `13.7h`, `2d3h`) then `DSK` gauge (disk percent of `/System/Volumes/Data`).
 - Row 2: `DIR` project name (5 columns max, middle-ellipsis) then `RAM` gauge (percent used).
-- Row 3: branch name only (no label; last path segment, `development` and `develop` stay as given, 9 columns max with `…`; no dirty or ahead markers are drawn) then `CPU` gauge.
-- Row 4: `TPM` (non-cache session tokens per minute) then `GPU` gauge. When the cache is stale and readable (`win_stale=1`, `cache_ok=1`), the TPM cell shows `AGE <n><unit>` instead (cache age since `generated_at`, `<n>s`, `<n>m`, `<n>h` or `<n>d`, largest unit giving a whole number of at least 1), value in `CD`, same 10-column cell.
+- Row 3: `A1D` (Claude input cache-hit percent, local today, `cache_pct.claude`) in `CD`, 9 columns plus one space (value right-aligned in 5 columns by character, so a `—` keeps the width), then `CPU` gauge.
+- Row 4: `O1D` (OpenAI cache-hit percent, `cache_pct.openai`) the same way, then `GPU` gauge. When the cache is stale and readable (`win_stale=1`, `cache_ok=1`), the row 4 cell shows `AGE <n><unit>` instead (cache age since `generated_at`, `<n>s`, `<n>m`, `<n>h` or `<n>d`, largest unit giving a whole number of at least 1), value in `CD`, same 10-column cell.
 - Row 5: `TOK` (all-time tokens, `tok6`) then `EFF` gauge (effort level: bar 20/40/60/80/100 percent for low to max; inside text `LO ME HI XH MX`, else `--`).
 - Row 6: `DOL` (all-time dollars) then `CTX` gauge (context percent scaled to the auto-compact window: `modelSettings.<model-id>.autoCompactWindow` (what `/autocompact` writes; `auto` = no scaling), else top-level `autoCompactWindow`, else the context window).
 
+Session layout (payload carries `_session`; `_freehand_session`, which the Freehand harness sends, is read when `_session` is absent. `_session` is set by the entry point `statusline.d/session_cache.py`, which finds `statusline.sh` one directory up, so a checkout and an installed copy both work; the operator's old path `~/.claude/scripts/statusline-freehand.py` is a thin shim that runs it):
+- Left column 20 wide; gauges are 6 cells (`GAUGE_WIDTH=6`). Rows: 1 `WARM` + `DSK`, 2 `RISK` + `RAM`, 3 `LAST` + `CPU`, 4 `SESS` + `GPU` (`AGE` replaces `SESS` when the cache is stale), 5 `SAVE` + `EFF`, 6 `WRIT` + `CTX`. `WARM` = time left on the main session's prompt cache (5-minute or 1-hour lifetime from the latest cache write), `cold` once expired; `RISK` = the latest main call's whole prompt, written again after expiry (cyan up to 20k, magenta from 200k). Each metric is a 10-column cell: label 4, value right-aligned 4, one space.
+- When a provider's 7D quota reads 100, its 5H cell shows a full `LOCK` bar with the 7D countdown. Gemini rows come from cache key `gemini_rows` (every Gemini family id and every `claude-*` id of backend `gemini`); `free_top4_d7` stays the top 4 free ids.
+- Source `_session.cache`: Claude prompt-cache counts over the main transcript and every subagent transcript `<dir>/<session_id>/**/*.jsonl`; assistant rows only, message ids deduped across files, last usage line per id. `LAST` = cache read share of the latest main-transcript call; `SESS` = read / (input + read + write) over the session; `SAVE` = 1 - (input + 0.1 read + 1.25 five-minute write + 2 one-hour write) / (input + read + write), negative when writes have cost more than reads saved; `WRIT` = cache-write tokens.
+- Colour: `LAST`, `SESS` by log miss rate, permille = clamp(500 + 250 log2(miss / 5%), 0, 1000). `SAVE` cyan from 80 percent up to magenta at 0 or below; `WRIT` by the uncached share (100 - hit) on the same log ramp.
+- The wrapper sends no per-model values; SESS cells come from the collector cache like the classic layout. A non-empty `_session.models` (another producer) still overrides the cache session values.
+- The 4th table is `GEMINI` (`antigravity_panel.py` projection). It holds what Antigravity served: the Gemini families and Claude models.
+  - Rows: the top 4 by 28-day tokens, then all-time tokens, then id, among one candidate per Gemini family and one per Claude model. Effort variants are summed. Empty slots go to the unused families Neon, Carbon, Helium, Hydrogen, in that order. Argon takes a row only with real usage.
+  - Names: family and version from the model id (`Neon 4`, `Carbon 4`); Helium ids carry no version (`Helium`), and an unused family has no id, so no version. Claude reads as in the CLAUDE table (`Opus 5.5`). A family shows its newest used version only; older versions are not merged into that row and stay in Σ and `~`.
+  - Classification is by the backend that served the call, never by the model id: a `claude-*` row of backend `gemini` is left out of every CLAUDE cell, total, dollar figure and pace baseline, and a Claude row of backend `claude` is never shown here.
+  - Σ and `~` rows: window cells, SESS included, from `gemini_windows` (every `backend = gemini` row, not only the four shown); the dollar row ends in `~` (Anthropic-equivalent estimate; a Claude model uses its own API price).
+  - Name field: Antigravity's "Gemini Models" 5H and weekly quota from `~/.claude/statusline-antigravity-quota.json` (`agy usage --json`, polled at most once a minute). These bars, and `LOCK`, say nothing about the Claude models in the table: Claude answered through Antigravity while the Gemini quota was used up (seen 2026-12-20). The clock is the reset countdown while `resets_at` is in the future; a missing reset keeps the last percent; a window whose reset has passed is dropped with a null reset and the clock shows the observation age `~<n><unit>`. An observation older than 15 min renders dim.
+  - What is recorded: calls of the agents-inc Antigravity adapter with `--record-status` (`gemini-4-*` ids only), and calls made through `scripts/agy_run.py --model <id> [--timeout S]` (prompt from stdin or `-p`; any model, so Helium and Claude appear too; it does not change what the adapter may call). A direct `agy` call is not recorded. The wrapper writes counts, model id, time and a unique id as `backend = gemini`, with the adapter's uid scheme, and records nothing when agy reports no usage. agy does not document whether `input_tokens` includes cache reads or `output_tokens` includes thinking: the wrapper settles it per call from `total_tokens` or from a part larger than its whole, otherwise counts both as included (totals may then be low) and says so on stderr. `ingest_usage.py --rebuild` drops these rows: agy has no source file to read them back from.
+- Header: same session name as the classic layout (`sess_name`), never the folder name; other agents address the session by it.
+
 Provider blocks, rows 1-6 of each:
-- Name field: ANTROP and OAI 13 columns, FREE `fnw` columns. Six window cells follow, 5 columns each, right-aligned: `SESS 5H 1D 7D 28D ALL`.
-- Rows 1-4: four model rows. Name from the exact id (`Opus 5.5`, `GPT-5.6 Sol`; other ids pass through, 13 columns max; FREE uses `fname`), coloured by tier (`tier_color`). The model this session runs on is drawn in reverse video (ANTROP and OAI only). Tokens: `tok` for SESS, 5H, 1D; `tokB` for 7D, 28D, ALL on ANTROP and OAI; FREE uses `tok` in every column.
-- Row 5, `Σ`: provider token totals. On ANTROP and OAI the name field holds the 5H quota: a 5-cell bar (`lbar`, 5% steps) with `5H` inside, one space, the reset countdown (`lrst`, 5 columns, `—` when unknown), then ` Σ` at the right edge of the 13 columns. The bar label becomes `NN%5H` from 90 percent and `100%` at 100 or more. Percent and reset: ANTROP from the payload `rate_limits.five_hour`, OAI from the Codex rollout (`codex.h5`). FREE has no quota: the name field is a right-aligned `Σ`.
-- Row 6, dollar row: provider dollars, `cost` formatter without the leading `$`. Name field holds the 7D quota the same way (`7D` label, `lrst` with a 604800 s window) and ends with ` $` on ANTROP, ` ~` on OAI (estimated pricing). FREE has the same row with a right-aligned `$` and no quota; its figures are Anthropic-API equivalents.
+- Name field: CLAUDE and OPENAI 13 columns, FREE `fnw` columns. Six window cells follow, 5 columns each, right-aligned: `SESS 5H 1D 7D 28D ALL`.
+- Rows 1-4: four model rows. Name from the exact id (`Opus 5.5`, `GPT-5.6 Sol`; other ids pass through, 13 columns max; FREE uses `fname`), coloured by tier (`tier_color`). The model this session runs on is drawn in reverse video (CLAUDE and OPENAI only). Tokens: `tok` for SESS, 5H, 1D; `tokB` for 7D, 28D, ALL on CLAUDE and OPENAI; FREE uses `tok` in every column.
+- Row 5, `Σ`: provider token totals. On CLAUDE and OPENAI the name field holds the 5H quota: a 5-cell bar (`lbar`, 5% steps) with `5H` inside, one space, the reset countdown (`lrst`, 5 columns, `—` when unknown), then ` Σ` at the right edge of the 13 columns. The bar label becomes `NN%5H` from 90 percent and `100%` at 100 or more. Percent and reset: CLAUDE from the payload `rate_limits.five_hour`, OAI from the Codex rollout (`codex.h5`). FREE has no quota: the name field is a right-aligned `Σ`.
+- Row 6, dollar row: provider dollars, `cost` formatter without the leading `$`. Name field holds the 7D quota the same way (`7D` label, `lrst` with a 604800 s window) and ends with ` $` on CLAUDE, ` ~` on OAI (estimated pricing). FREE has the same row with a right-aligned `$` and no quota; its figures are Anthropic-API equivalents.
 - Σ and dollar window cells: SESS is the sum of the four model rows. 5H, 1D, 7D, 28D, ALL are max(`provider_windows` value, sum of the four rows); a missing `provider_windows` value falls back to the row sum. 5H dollars come from the provider-level cache fields `claude_h5.cost` and `openai_h5.cost`; FREE sums its row 5H costs.
-- Row source: ANTROP = first 4 `claude*` ids of the cache `models`, OAI = first 4 other ids, FREE = first 4 of `free_top4_d7` (collector order, see `models` above). Without a cache the placeholder roster shows dashes.
+- Row source: CLAUDE = first 4 `claude*` ids of the cache `models`, OPENAI = first 4 other ids, FREE = first 4 of `free_top4_d7` (collector order, see `models` above). Without a cache the placeholder roster shows dashes.
 - Free-model labels (`fname`): drop `vendor/` prefix, `:free` suffix, size tokens and noise words (`latest preview instruct free exp it`); numerals keep their digits without dots; words use the alias table or first letter plus up to 3 consonants; hard cut at 8.
 
 **Color model.** Palette assigns colours to roles, not widgets.
@@ -93,11 +108,12 @@ Provider blocks, rows 1-6 of each:
 | Chrome | `CB` | 120,86,168 | Box borders (`╔═╗╚╝║`) |
 | Chrome | `CS` | 84,78,104 | Interior separators (`│`) |
 | Label + names | `CN` | 158,166,190 | Gauge labels, `Σ`, `$`, unclassified model names, neutral cells |
-| Model tier (ultra) | `CT1` | 130,245,205 | Model-row names: Fable, Astra, ultra, flagship, Mistral Large, DeepSeek Pro |
-| Model tier (flagship) | `CT2` | 112,213,186 | Opus, Sol, Pro, Maverick, DeepSeek V4, Mistral Medium, grok |
-| Model tier (workhorse) | `CT3` | 95,182,167 | Sonnet, Terra, Scout, standard, DeepSeek Chat, Mistral Small |
-| Model tier (flash) | `CT4` | 77,151,148 | Haiku, Luna, fast, flash |
-| Model tier (bottom) | `CT5` | 60,120,130 | lite, ministral |
+| Model name, tier 1 | `CT1` | 130,245,205 (256: 195) | Model-row names: Carbon, Astra, Fable; also ultra, flagship, behemoth, Mistral Large, DeepSeek Pro |
+| Model name, tier 2 | `CT2` | 112,213,186 (256: 86) | Neon, Opus; also Pro, Maverick, DeepSeek V4, Mistral Medium, grok |
+| Model name, tier 3 | `CT3` | 95,182,167 (256: 79) | Argon, Sol, Sonnet; also Scout, standard, DeepSeek Chat, Mistral Small |
+| Model name, tier 4 | `CT4` | 77,151,148 (256: 73) | Terra; also fast, flash |
+| Model name, tier 5 | `CT5` | 60,120,130 (256: 66) | Helium, Luna, Haiku; also lite, ministral |
+| Model name, tier 6 | `CT6` | 43,89,112 (256: 23) | Hydrogen |
 | Name lightness | `CNM` / `CNC` / `CNO` | 245,245,253 / 199,199,207 / 158,158,166 | `DIR` value: `DomI` (bold, `CNM`), repo with `.domi-pin` (`CNC`), other (`CNO`) |
 | Branch main/master | `CNM` bold | 245,245,253 | Branch name on `main`, `master` |
 | Branch develop | `CNC` | 199,199,207 | Branch name on `develop`, `development`, `dev` |
@@ -105,7 +121,20 @@ Provider blocks, rows 1-6 of each:
 | Magnitude ramp | — | cyan 0,224,255 → magenta 255,102,214 (literals inside `ramp_c`) | Token/cost cells (below), percent bars (`level()` = pct×10 permille), gauges, countdowns, CLK, TPM |
 | Zero/unknown | `CD` | 128,128,136 | No data, null values, empty cells, stale window cells |
 
-Model tier classification: `tier_color` lowercases the name (ids become words) and matches by substring, first match wins: lite/ministral `CT5`; fast/flash/haiku/luna `CT4`; fable/astra/ultra/behemoth/flagship/mistral large/deepseek pro `CT1`; opus/sol/pro/maverick/deepseek v4/mistral medium/grok `CT2`; sonnet/terra/scout/standard/deepseek chat/mistral small `CT3`; anything else `CN`. Tier colours are one teal lightness scale (`teal_color`), separate from the cyan to magenta ramp.
+Color tiers (operator ruling 2026-12-20). The color of a model name follows one of six tiers, brightest first. These are presentation classes, not rungs, and change no routing.
+
+| Color tier | Color | Google Gemini | OpenAI | Anthropic |
+|---|---|---|---|---|
+| 1 Premier | `CT1` | Carbon | Astra | Fable |
+| 2 Flagship | `CT2` | Neon | | Opus |
+| 3 Advanced | `CT3` | Argon | Sol | Sonnet |
+| 4 Efficient | `CT4` | | Terra | |
+| 5 Lightweight | `CT5` | Helium | Luna | Haiku |
+| 6 (below Lightweight) | `CT6` | Hydrogen | | |
+
+A Claude model served through Antigravity takes the same color as in the CLAUDE table.
+
+Classification: `tier_color` lowercases the name (ids become words) and takes the first match. The table's names come first (`sol` as a whole word, the rest as substrings), so a generic word cannot override them. Other models follow: lite/ministral `CT5`; fast/flash `CT4`; ultra/behemoth/flagship/mistral large/deepseek pro `CT1`; pro/maverick/deepseek v4/mistral medium/grok `CT2`; scout/standard/deepseek chat/mistral small `CT3`; anything else `CN`. Tier colours are one teal lightness scale (`teal_color`), separate from the cyan to magenta ramp. 256 mode uses the fixed cube indices above, so neighbouring tiers stay apart.
 
 Branch colour: name only, by kind (table above). The git dirty and ahead counts are computed but not drawn.
 
@@ -132,7 +161,7 @@ Branch colour: name only, by kind (table above). The git dirty and ahead counts 
   - ALL cell (operator, 2026-10-02, sixth pass): log share across the 3 providers' ALL values, the same mapping as model cells (max magenta, max/1000 or less cyan). Applies to Σ and `$` ALL alike; OpenAI `$` is priced by category like Claude (spec 043 T025a); price tables still differ, so the `$` comparison is rough. Zero or missing renders `CD`.
   - Noise floor (operator, 2026-10-02, fifth pass): only a zero, missing or non-numeric cell renders `CD`, or every cell of a provider whose `d28` is zero. No $1 / 1M-token cell floor; it greyed real low use (OAI 5H 498k against about 1.3M expected).
   - The OAI `$` row label is `~` (estimated pricing). Cells stay 5 wide; no per-cell marker.
-- TPM: non-cache session tokens (`session.tokens_noncache`, input + output + cache write) per elapsed minute. Fixed bands: lo 2k, mid 20k, hi 200k. `—` when the session is untrusted.
+- TPM (computed, not drawn since rows 3-4 became A1D/O1D; kept for a future cell): non-cache session tokens (`session.tokens_noncache`, input + output + cache write) per elapsed minute. Fixed bands: lo 2k, mid 20k, hi 200k. `—` when the session is untrusted.
 - TOK (all-time tokens): neutral `CN` (operator, 2026-10-02). `CD` when the cache is unreadable.
 - DOL (all-time cost): neutral `CN`. It sums three pricing methods and supports no decision.
 - CLK (session length, operator 2026-10-02): hue ramp, log scale. permille = clamp(500 + 500 × log(s / 3600) / log 6, 0, 1000), s = session seconds: 10 min or less cyan, 1 h mid, 6 h or more magenta. Bold kept.
@@ -142,18 +171,36 @@ Branch colour: name only, by kind (table above). The git dirty and ahead counts 
 
 **Trust rules.** Unknown is not zero.
 
+Session counts (collector): transcript lines are deduped by message id, last line wins. `gpt-*` calls in this session's transcripts (Codex-run subagents, `msg_hook_*` ids) count toward the OpenAI SESS cells directly; the matching usage.db rows are skipped. All-time sums classify a free-backend row (`gemini mistral openrouter ollama`) as free even if its id was also logged under backend `claude`.
+
 - `cache_ok=0` (cache unreadable): every figure renders `—`.
-- `sess_ok=0` (payload `session_id` empty or different from the cache `session_id`, or cache older than 300 s): SESS and TPM render `—`, and session sums are `—`. Exception (spec 042 FR-030, operator ruling 2026-11-16 "Age in the left column"): with a readable cache that is stale, the TPM cell shows `AGE <n><unit>` (cache age) in `CD` instead of the dash, so a stored value is never taken for a live one; a fresh cache keeps TPM, an unreadable cache keeps the dash, and no glyph, legend or width change is added.
+- `sess_ok=0` (payload `session_id` empty or different from the cache `session_id`, or cache older than 300 s): SESS and TPM render `—`, and session sums are `—`. Exception (spec 042 FR-030, operator ruling 2026-11-16 "Age in the left column"): with a readable cache that is stale, the TPM cell shows `AGE <n><unit>` (cache age) in `CD` instead of the dash, so a stored value is never taken for a live one; the AGE cell replaces row 4 (O1D, or SESS in the session layout); a fresh cache keeps O1D, an unreadable cache shows its dash, and no glyph, legend or width change is added.
 - `win_stale=1` (cache older than 300 s): window cells render `CD`. No `~` prefix, so widths stay fixed.
 - A model key absent from the cache renders `—`, not `0`. A sum with no known term renders `—`.
 
 **Colour modes.** `NO_COLOR` (non-empty): no colour sequences; bars draw `█` full, `▒` edge, `░` track. `COLORTERM` set to anything except `truecolor`/`24bit`, or `STATUSLINE_COLORS=256`: 256-colour escapes (`38;5;n`). Otherwise truecolor (also when `COLORTERM` is unset). Box width is identical in every mode.
+
+## Layout and sections
+
+User file `~/.config/agents-inc/statusline.json` (path override: `AGENTS_INC_STATUSLINE_SECTIONS`). It is not the collector config: `AGENTS_INC_STATUSLINE_CONFIG` still names the collector's `config.json` replacement. `sections.py` reads and validates it; `agents-inc statusline set|show|list` and `sections.py set|layout|show|list|reset` write and show it. No file: no Python call from `statusline.sh`, and the output is byte for byte the default.
+
+- `layout`: `session` or `classic`. Absent: session through `session_cache.py`, classic when `statusline.sh` runs alone (it has no cache metrics then). `classic` makes `session_cache.py` pass the payload through unchanged and `statusline.sh` ignore `_session` and `_freehand_session`.
+- `sections`: 1 to 3 entries, drawn left to right after the left column. Built-ins: `anthropic` (CLAUDE), `openai` (OPENAI), `free` (OTHER, top 4 of `free_top4_d7`), `gemini` (GEMINI, the `antigravity_panel.py` projection and Antigravity quota described above). `free` and `gemini` fill the same data table, so a config shows one of them; the later one is skipped with a warning. Unknown, duplicate or malformed entries are skipped; no usable entry means the default. Default: `anthropic`, `openai`, then `gemini` when the payload has `_session` or `_freehand_session` (and `antigravity_panel.py` exists), else `free`. `gemini` without `antigravity_panel.py` draws the `free` table.
+- `titles`: object mapping a built-in name to its header, for example `{"anthropic": "WORK"}`. Defaults: `anthropic` CLAUDE, `openai` OPENAI, `gemini` GEMINI, `free` OTHER. A header is printable ASCII, at most 10 characters; `sections.py` strips other characters and cuts longer text, an empty result keeps the default, and each case is a warning in `show`. The CLAUDE and OPENAI tables keep their width. A `free` or `gemini` name column grows to fit its header, so only a `free` header longer than 5 characters can widen the box. Set with `agents-inc statusline set --title SECTION=NAME` or `sections.py title SECTION NAME`.
+- Custom entry: `{"title": "NAME", "command": ["argv", ...], "width": 30, "ttl_s": 60}`. Runs without a shell, stdin closed, 2 s timeout, at most once per `ttl_s` (cache `~/.cache/agents-inc/statusline-custom.json`; a failed or timed-out run keeps the last good lines). The first 6 stdout lines fill rows 1-6, printable ASCII only, cut to `width` (10-60). The header is `═ NAME ` padded with `═`. Custom cells never trip `STATUSLINE_STRICT`.
+- Table widths: anthropic and openai 43, free and gemini `fnw+30`, custom its `width`. The narrow-terminal rule drops whole tables from the right in config order.
+- Not ported from the sections prototype (agents-inc-statusline-sections): the `google`, `mistral` and `openrouter` per-backend tables and `google+free`. They need per-backend groups in the collector, which has since diverged; the GEMINI table covers the Antigravity models.
+
+## Install for other users
+
+`agents-inc statusline install` copies `statusline.sh`, `statusline.d/` (package data `agents_inc._statusline`) and the price file into `~/.local/share/agents-inc/statusline/` (repo layout kept, so the collector finds `skills/codex-bridge/reference/prices.json` two levels up), then sets `statusLine` in `~/.claude/settings.json` to `python3 <copy>/scripts/statusline.d/session_cache.py`. It keeps a timestamped backup of settings.json and a receipt `~/.config/agents-inc/statusline-receipt.json` with the previous `statusLine`; every other key is kept. `agents-inc statusline remove` restores the previous value only when the current one is still the installed one. `agents-inc install` asks once on a TTY (default no). Needs `bash`, `jq`, `python3`.
 
 ## Open items
 
 1. Free models run from the delegate pane are stored under backend `claude` and counted as Claude (free ALL is short by about 400k). Not approved by the operator; record only, do not implement.
 2. Claude 5H ended-window fault: the collector computes the Claude 5H window start as `resets_at` minus 5 h without comparing `resets_at` with now, so a reset time already in the past keeps showing the ended window's figures. The OpenAI path was fixed in spec 043 (5H is 0 and the reset is null); the Claude path was not changed.
 3. Stale quota percent: when the 5H reset time is in the past or null, the quota percent still shows the last value read for the ended window (seen 2026-11-16: Codex 69 percent with a null reset).
+4. Antigravity usage that is not recorded (2026-12-20): direct `agy` calls (not through `scripts/agy_run.py` or the adapter) leave usage only in agy's own per-conversation store (`~/.gemini/antigravity-cli/conversations/*.db`, undocumented protobuf). No usage is estimated. The adapter's `antigravity_usage.record` also assumes that `input_tokens` includes cache reads and refuses a call where they are larger; not verified against agy.
 
 ## Gates
 1. `bash -n` + `shellcheck -S warning` clean on any .sh touched. 2. `python3 -m pytest scripts/tests/test_collect_usage.py -q` all pass.

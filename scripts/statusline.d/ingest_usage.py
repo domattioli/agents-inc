@@ -136,7 +136,7 @@ def ingest_claude_transcripts(db_path):
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ''', (uid, ts_iso, day, 'claude', model, input_tok, output_tok, cache_read, cache_write))
                         count_new += cursor.rowcount
-                    except (json.JSONDecodeError, KeyError, ValueError):
+                    except (json.JSONDecodeError, KeyError, ValueError, TypeError, AttributeError, sqlite3.InterfaceError, sqlite3.ProgrammingError):
                         continue
 
             # Update ingest state
@@ -219,7 +219,7 @@ def ingest_delegated_usage(db_path):
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     ''', (uid, ts_iso, day, backend, model, input_tokens, output_tokens, reasoning_tokens))
                     count_new += cursor.rowcount
-                except (json.JSONDecodeError, KeyError, ValueError):
+                except (json.JSONDecodeError, KeyError, ValueError, TypeError, AttributeError, sqlite3.InterfaceError, sqlite3.ProgrammingError):
                     continue
 
         # Update ingest state

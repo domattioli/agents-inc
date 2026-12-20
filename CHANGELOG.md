@@ -9,6 +9,13 @@ All notable changes to this project are recorded here. The format follows
 ### Added
 
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
+- `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
+- A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
+- `scripts/agy_run.py` runs `agy` headless and records the token counts it returns, so those calls show in the status line. A call with no usage records nothing.
+- An Antigravity adapter sends text-only briefs to Google subscription models through `agy`, with a workspace data grant, size and time limits and no paid fallback.
+- `agents-inc freehand guide|run` starts Codex delegates from Freehand through Bash. The run uses an isolated home forced to the ChatGPT login and sends no prompt unless `codex login status` confirms it.
+- Freehand gets a status panel adapter, a run watch that lists dispatch `run.json` records, and an ask-user-question bridge.
+- `render_dispatch.py --prompt-mode extensive|compact|reference` and a private prompt audit compare prompt sizes. The default stays `extensive`.
 - `agents-inc ledger append --evidence <url-or-path>` (repeatable) stores pointers to a delegate's output on the return row. A pointer is never fetched or checked and never counts as a verdict (#250).
 - `agents-inc run --prompt-file <path>` reads the prompt from a file instead of stdin. A missing or non-regular file exits 2 before any model call (#234).
 - `agents-inc run --model <free slug>` sends your prompt unchanged as one message to a free Gemini, Mistral or OpenRouter model and prints only the reply. It writes a usage record (`usage.json` in a run directory, and `--usage-out <file>`), counts toward the daily cap and exits 75 at the cap. `--classification` checks a `native deny` record and a confidential grant. `agents-inc caps` shows each cap and today's count, and a `daily_caps` setting in `settings.json` overrides the cap for every free route (#244).
@@ -28,10 +35,15 @@ All notable changes to this project are recorded here. The format follows
 - A Codex guest agent (luna, terra, sol, astra) gets a prompt about 67% smaller: 27,168 characters against 83,241 on a synthetic fixture of 153 tools. It gets every instruction file at up to 12,000 characters each, full entries for the core tools and the tools the brief names, names only for the rest, and a short sandbox note. The first call to a name-only tool is held until its full entry is sent. Deferred tools are out of reach (D106).
 - `hooks/native/prompt-budget.test.ts` fails when a guest prompt part grows past its limit and names the part and its size (D106).
 - README states the license limits, pipx and virtual-environment steps and what each operating system isolates (#281).
+- Status line table headers default to `CLAUDE`, `OPENAI` and `GEMINI`, and you can rename them.
+- Model names are colored by tier, and Gemini rows show the model version. Claude models served through `agy` count under `GEMINI`, not `CLAUDE`.
+- One word per concept (D107): `Planner`, `Executor`, `Reviewer` and `Scout` name tasks, "harness" names the agent CLI, and `Freehand` names only the Freehand harness.
 
 ### Fixed
 
 - Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
+- The speckit pipeline preflight finds skills through `SPECKIT_SKILL_ROOTS`.
+- An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
 - A brief draft with both a bad citation and an uncited sentence ends `returned`, not `needs-review`. The receipt still lists the uncited sentences (#255).
 - Cancel stops a resumed turn that still runs; before, it printed `nothing to cancel` (#276).
@@ -44,6 +56,7 @@ All notable changes to this project are recorded here. The format follows
 - `CODEX_HOME` is not followed: one resolver, `agents-inc doctor` warns `CODEX_HOME_IGNORED`, the secret denies stay (D105, #278).
 - The doctor reports a Claude login it cannot read as `could-not-test` (#281). The pipeline receipt names the reviewing model and `accepted=not-recorded` (#279).
 - The status line SESS column for GPT models shows this session's guest-agent tokens and cost; it was always 0.
+- The status line's Claude, Codex and Gemini usage and quota figures are corrected. A Gemini 5-hour bar shows `LOCK` with a countdown when the 7-day quota is used up.
 
 - Auto-mode refusals of guest agent writes: auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls outside the session scratchpad, so they are refused every time. The native loop now stops at the first refusal (it waited for three) and says it is not an outage. In auto mode a guest agent's prompt carries a note to do read and review work and return changes as a diff, and the Agent hook warns before such a spawn. One recorded stop reroutes Codex write dispatch to the Claude rung (terra to sonnet, sol and astra to opus, luna to haiku) for the rest of that session only; there is no time window and a new session starts clean. The stop hand-back still carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap).
 

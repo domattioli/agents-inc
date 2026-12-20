@@ -9,14 +9,40 @@ EOF
 [ -n "$cwd" ] || cwd="$PWD"; [ -n "$project_dir" ] || project_dir="$cwd"
 project=$(basename "$project_dir" 2>/dev/null)
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd 2>/dev/null)
+# User layout and sections (statusline.d/sections.py; SPEC.md "Layout and sections"). No user file: no Python call, default output.
+# AGENTS_INC_STATUSLINE_SECTIONS overrides the path; AGENTS_INC_STATUSLINE_CONFIG is the collector's own config, a different file.
+SL_USER_CFG="${AGENTS_INC_STATUSLINE_SECTIONS:-$HOME/.config/agents-inc/statusline.json}"
+sl_layout=""; skind=(); sw_cfg=(); stitle=(); clt=()
+# Table headers; the user file's "titles" overrides them (sections.py limits each to 10 printable ASCII characters).
+t_anthropic=CLAUDE; t_openai=OPENAI; t_gemini=GEMINI; t_free=OTHER
+if [ -f "$SL_USER_CFG" ] && [ -f "$SELF_DIR/statusline.d/sections.py" ]; then
+  while IFS=$'\t' read -r _t _a _b _c; do
+    case "$_t" in
+      LAYOUT) sl_layout=$_a;;
+      TITLE) case "$_a" in anthropic) t_anthropic=$_b;; openai) t_openai=$_b;; gemini) t_gemini=$_b;; free) t_free=$_b;; esac;;
+      SLOT) skind+=("$_a"); case "$_b" in ''|*[!0-9]*) _b=0;; esac; sw_cfg+=("$_b"); stitle+=("$_c");;
+      CL) case "$_a$_b" in ''|*[!0-9]*) ;; *) clt[_a*6+_b]=$_c;; esac;;
+    esac
+  done <<EOF
+$(AGENTS_INC_STATUSLINE_SECTIONS="$SL_USER_CFG" python3 "$SELF_DIR/statusline.d/sections.py" shell 2>/dev/null)
+EOF
+fi
 CACHE="${HOME}/.claude/statusline-domi-cache.json"
 # Per-session cache: concurrent sessions must not overwrite each other's session_id (SESS showed a dash).
 if [ -n "$sid" ]; then mkdir -p "${HOME}/.claude/statusline-cache" 2>/dev/null && CACHE="${HOME}/.claude/statusline-cache/${sid}.json"; fi
 
-# Plan-limit readings for agents (they never see the stdin payload). Atomic write; skipped when absent.
-if [ -n "$cl5_raw$cl7_raw" ]; then
-  RL_FILE="${HOME}/.claude/statusline-rate-limits.json"
-  printf '%s' "$input" | jq -c --argjson at "$(date +%s)" --arg sid "$sid" '{written_at:$at,session_id:$sid,five_hour:.rate_limits.five_hour,seven_day:.rate_limits.seven_day}' >"$RL_FILE.$$" 2>/dev/null && mv -f "$RL_FILE.$$" "$RL_FILE" || rm -f "$RL_FILE.$$"
+# Quota observations are independent per window. Repeated rendering is not new evidence.
+cl5_observed=""; cl7_observed=""; cl5_stale=""; cl7_stale=""
+[ -z "$cl5_raw" ] && cl5_stale=1
+[ -z "$cl7_raw" ] && cl7_stale=1
+RL_FILE="${HOME}/.claude/statusline-rate-limits.json"
+if [ -f "$SELF_DIR/statusline.d/quota_snapshot.py" ]; then
+  quota_snapshot=$(printf '%s' "$input" | python3 "$SELF_DIR/statusline.d/quota_snapshot.py" "$RL_FILE" 2>/dev/null)
+  if [ -n "$quota_snapshot" ]; then
+    IFS=$'\037' read -r cl5_raw cl5_reset cl7_raw cl7_reset cl5_observed cl7_observed <<EOF
+$(printf '%s' "$quota_snapshot" | jq -r '[.five_hour.used_percentage//"",.five_hour.resets_at//"",.seven_day.used_percentage//"",.seven_day.resets_at//"",.five_hour.observed_at//"",.seven_day.observed_at//""]|join("\u001f")' 2>/dev/null)
+EOF
+  fi
 fi
 
 # Epoch mtime, portable + arithmetic-safe.
@@ -34,12 +60,13 @@ mtime(){
   printf '%s' "$m"
 }
 
-session_start=""
+session_start=0
 if [ -n "$tpath" ] && [ -f "$tpath" ]; then
   ts=$(grep -m1 -o '"timestamp":"[^"]*"' "$tpath" 2>/dev/null | cut -d'"' -f4)
   clean="${ts%%.*}"
   [ -n "$clean" ] && session_start=$(date -j -u -f '%Y-%m-%dT%H:%M:%S' "$clean" +%s 2>/dev/null || date -u -d "$ts" +%s 2>/dev/null || true)
 fi
+case "$session_start" in ''|*[!0-9]*) session_start=0;; esac
 
 # Frozen collector invocation and 60-second same-session cache skip.
 run_collector=1
@@ -48,8 +75,11 @@ if [ -f "$CACHE" ] && [ -n "$sid" ]; then
   age=$(($(date +%s)-mt))
   cache_sid=$(sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CACHE" 2>/dev/null | head -1)
   [ "$age" -lt 60 ] && [ "$cache_sid" = "$sid" ] && run_collector=0
+  if [ "$run_collector" -eq 0 ] && [ -n "$cur_id_raw" ]; then
+    jq -e --arg id "$cur_id_raw" '.models | has($id)' "$CACHE" >/dev/null 2>&1 || run_collector=1
+  fi
 fi
-[ "$run_collector" -eq 1 ] && find "${HOME}/.claude/statusline-cache" -name "*.json" -mtime +7 -delete 2>/dev/null
+[ "$run_collector" -eq 1 ] && find "${HOME}/.claude/statusline-cache" \( -name "*.json" -o -name "*.session-memo" -o -name "*.freehand-cache" \) -mtime +7 -delete 2>/dev/null
 if [ "$run_collector" -eq 1 ] && [ -n "$sid" ] && [ -f "$SELF_DIR/statusline.d/collect_usage.py" ]; then
   if command -v timeout >/dev/null 2>&1; then runner=timeout
   elif command -v gtimeout >/dev/null 2>&1; then runner=gtimeout
@@ -73,15 +103,32 @@ if [ "$ingest_due" -eq 1 ] && [ -f "$SELF_DIR/statusline.d/ingest_usage.py" ]; t
   ( python3 "$SELF_DIR/statusline.d/ingest_usage.py" >/dev/null 2>&1 & ) 2>/dev/null
 fi
 
-dump=$(jq -r '
+native_session=$(printf '%s' "$input" | jq -c '._session//._freehand_session//null' 2>/dev/null)
+[ -n "$native_session" ] || native_session=null
+[ "$sl_layout" = classic ] && native_session=null
+panel_data=$(cat "$CACHE" 2>/dev/null)
+# Default sections: anthropic, openai, then the Gemini panel in the session layout, the free table otherwise.
+# free and gemini fill the same data table (index 8-11), so a config shows at most one of them (sections.py enforces it).
+if [ "${#skind[@]}" -eq 0 ]; then _third=free; [ "$native_session" != null ] && _third=gemini; skind=(anthropic openai "$_third"); sw_cfg=(0 0 0); stitle=("" "" ""); fi
+gemini_panel=0
+case " ${skind[*]} " in *" gemini "*) [ -f "$SELF_DIR/statusline.d/antigravity_panel.py" ] && gemini_panel=1;; esac
+if [ "$gemini_panel" -eq 1 ]; then
+ projected=$(printf '%s' "$panel_data" | python3 "$SELF_DIR/statusline.d/antigravity_panel.py" 2>/dev/null)
+ [ -n "$projected" ] && panel_data=$projected
+ ag_mark="$HOME/.claude/statusline-antigravity-quota.attempt"
+ if [ ! -f "$ag_mark" ] || [ "$(( $(date +%s) - $(mtime "$ag_mark") ))" -ge 60 ]; then ( python3 "$SELF_DIR/statusline.d/antigravity_panel.py" --refresh >/dev/null 2>&1 & ) 2>/dev/null; fi
+fi
+dump=$(printf '%s' "$panel_data" | jq --argjson native "$native_session" -r '
+ if $native != null and (($native.models // {}) | type == "object" and length > 0) then .models |= with_entries(.value.session = ($native.models[.key] // {tokens:null,cost:null,tokens_noncache:null})) else . end |
  def s:if .==null then "—" else tostring end;
  "META\t"+([(.codex.h5.used_pct|s),(.codex.h5.resets_at|s),(.codex.observed_at|s),(.codex.d7.used_pct|s),(.codex.d7.resets_at|s),(.cum_use.tokens//0),(.cum_use.cost|s),(.claude_d7.cost|s),(.sub_ratio_d7.claude|s),(.openai_total_d7.tokens|s),(.generated_at|s),(.claude_today.tokens//0),(.claude_today.cost|s),(.openai_today.tokens//0),(.openai_today.cost|s),(.claude_h5.tokens//0),(.claude_h5.cost|s),(.openai_h5.tokens//0),(.openai_h5.cost|s),(.claude_all.tokens//0),(.claude_all.cost|s),(.openai_all.tokens//0),(.openai_all.cost|s),(.free_all.tokens//0),(.free_all.equiv_cost|s),(.session_id|s)]|join("\t")),
  "PWT\t"+([("claude","openai","free") as $p|("h5","d1","d7","d28","all") as $w|(.provider_windows[$p][$w].tokens|s)]|join("\t")),
  "PWC\t"+([("claude","openai","free") as $p|("h5","d1","d7","d28","all") as $w|(.provider_windows[$p][$w].cost|s)]|join("\t")),
  "HIST\t"+([(.history_days.claude|s),(.history_days.openai|s),(.history_days.free|s)]|join("\t")),
- (.models|to_entries[]|.key as $id|.value as $v|"MODEL\t"+([$id,($v.session.tokens|s),($v.session.cost|s),($v.d1.tokens|s),($v.d1.cost|s),($v.d7.tokens|s),($v.d7.cost|s),($v.d28.tokens|s),($v.d28.cost|s),($v.all.tokens|s),($v.all.cost|s),($v.h5.tokens|s),($v.session.tokens_noncache|s),($v.h5.cost|s),($v.pace.usd_per_day|s),($v.pace.days|s),($v.pace.hist_days|s),($v.pace.all_cost|s)]|join("\t"))),
- ((.free_top4_d7//[])[]|"FREE\t"+([(.model//""),(.tokens//0),(.session.tokens//0),((.session.equiv_cost//.session.cost)|s),(.d7.tokens//0),((.d7.equiv_cost//.d7.cost)|s),(.h5.tokens//0),(.d1.tokens//0),(.d1.equiv_cost|s),(.d28.tokens//0),(.d28.equiv_cost|s),(.all.tokens//0),(.all.equiv_cost|s),(.h5.equiv_cost|s),(.pace.usd_per_day|s),(.pace.days|s),(.pace.hist_days|s),(.pace.all_cost|s)]|join("\t")))
-' "$CACHE" 2>/dev/null)
+ ((.models//{})|to_entries[]|.key as $id|.value as $v|"MODEL\t"+([$id,($v.session.tokens|s),($v.session.cost|s),($v.d1.tokens|s),($v.d1.cost|s),($v.d7.tokens|s),($v.d7.cost|s),($v.d28.tokens|s),($v.d28.cost|s),($v.all.tokens|s),($v.all.cost|s),($v.h5.tokens|s),($v.session.tokens_noncache|s),($v.h5.cost|s),($v.pace.usd_per_day|s),($v.pace.days|s),($v.pace.hist_days|s),($v.pace.all_cost|s)]|join("\t"))),
+ "GSESS\t"+([(.gemini_windows.session.tokens|s),(.gemini_windows.session.cost|s)]|join("\t")),
+ ((.free_top4_d7//[])[]|"FREE\t"+([(.model//""),(.tokens|s),(.session.tokens|s),((.session.equiv_cost//.session.cost)|s),(.d7.tokens|s),((.d7.equiv_cost//.d7.cost)|s),(.h5.tokens|s),(.d1.tokens|s),(.d1.equiv_cost|s),(.d28.tokens|s),(.d28.equiv_cost|s),(.all.tokens|s),(.all.equiv_cost|s),(.h5.equiv_cost|s),(.pace.usd_per_day|s),(.pace.days|s),(.pace.hist_days|s),(.pace.all_cost|s)]|join("\t")))
+' 2>/dev/null)
 sncache=(— — — — — — — —); mtok=(0 0 0 0 0 0 0 0 0 0 0 0); mcost=(— — — — — — — — — — — —)
 h5tok=(0 0 0 0 0 0 0 0 0 0 0 0); h5cost=(— — — — — — — — — — — —)  # 0-3 ANT, 4-7 OAI, 8-11 FREE top4 (ALL)
 d1tok=(0 0 0 0 0 0 0 0 0 0 0 0); d1cost=(— — — — — — — — — — — —)
@@ -102,6 +149,7 @@ while IFS=$'\t' read -r kind a b c d e f g h i j k l m n o p q r s t u v w x y z
  MODEL) # exact ids from the cache, ranked by the collector: first 4 claude-* rows -> ANT (0-3), first 4 others -> OAI (4-7)
   case "$a" in claude*) if [ "$ci" -lt 4 ]; then x=$ci; ci=$((ci+1)); else x=; fi;; *) if [ "$oi" -lt 4 ]; then x=$((oi+4)); oi=$((oi+1)); else x=; fi;; esac
   [ -n "$x" ] && { mids[x]=$a; mtok[x]=$b; mcost[x]=$c; d1tok[x]=$d; d1cost[x]=$e; dtok[x]=$f; dcost[x]=$g; motok[x]=$h; mocost[x]=$i; altok[x]=$j; alcost[x]=$k; h5tok[x]=${l:-0}; sncache[x]=${m:-—}; h5cost[x]=${n:-—}; ppd[x]=${o:-—}; pdy[x]=${p:-—}; phs[x]=${q:-—}; pal[x]=${r:-—}; };;
+ GSESS) gs_tok=$a; gs_cost=$b;;
  FREE) [ "$fi" -lt 4 ] && { fmod[fi]=$a; ftok[fi]=$b; fstok[fi]=$c; fscost[fi]=$d; fdtok[fi]=$e; fdcost[fi]=$f; x=$((fi+8)); mtok[x]=$c; mcost[x]=$d; dtok[x]=$e; dcost[x]=$f; h5tok[x]=${g:-0}; d1tok[x]=${h:-0}; d1cost[x]=${i:-—}; motok[x]=${j:-0}; mocost[x]=${k:-—}; altok[x]=${l:-0}; alcost[x]=${m:-—}; h5cost[x]=${n:-—}; ppd[x]=${o:-—}; pdy[x]=${p:-—}; phs[x]=${q:-—}; pal[x]=${r:-—}; fi=$((fi+1)); };;
  esac
 done <<EOF
@@ -114,7 +162,9 @@ else for k in 0 1 2 3 4 5 6 7; do [ -n "${mids[k]}" ] || { mtok[k]=—; mcost[k]
 
 # Integer helpers (bash 3.2, no awk): iround <float-string> -> nearest int.
 iround(){ local v=$1 ip fp; case "$v" in -*) v=${v#-};; esac; ip=${v%%.*}; fp=${v#*.}; [ "$fp" = "$v" ] && fp=0; ip=${ip:-0}; case "${fp:0:1}" in 5|6|7|8|9) ip=$((ip+1));; esac; printf %s "$ip"; }
-pct(){ case "$1" in ""|—|null|*[!0-9.]*) printf —;; *) iround "$1";; esac; }
+pct(){ case "$1" in ""|—|null|*[!0-9.]*) printf —;; *) local v w; v=$(iround "$1"); w=${1%%.*}; [ "$v" = 100 ] && [ "${w:-0}" -lt 100 ] && v=99; printf %s "$v";; esac; }
+# qlocked <5H pct> <7D pct>: the weekly quota is full, so the 5H window cannot be used whatever it reads.
+qlocked(){ case "$2" in ""|*[!0-9]*) return 1;; esac; [ "$2" -ge 100 ] || return 1; case "$1" in ""|—) return 0;; *[!0-9]*) return 1;; esac; [ "$1" -lt 100 ]; }
 # tok: 10B / 1.9B / 12M / 1.9M / 45k / 166 (nearest unit). Integer arithmetic on the integer part.
 tok(){ local n; case "$1" in ""|—|null) printf '—'; return;; esac; n=${1%%.*}; n=${n:-0}; case "$n" in *[!0-9]*) printf '—'; return;; esac
  if [ "$n" -ge 9950000000 ];then printf '%dB' "$(((n+500000000)/1000000000))"
@@ -166,6 +216,8 @@ fg(){ esc 38 "$1" "$2" "$3"; }
 # Palette = ONE ramp, cyan(0,224,255) -> magenta(255,102,214). Position on the ramp carries every
 # meaning (low->high amount, pressure, effort, recency, model tier). Chrome keeps the original violet.
 R=$'\033[0m'; CB=$(fg 120 86 168); CN=$(fg 158 166 190); CS=$(fg 84 78 104); CD=$(fg 128 128 136); TRK=$(esc 48 44 42 56)
+DIM=$'\033[2m'; REV=$'\033[7m'
+[ "$CMODE" = 0 ] && { R=; DIM=; REV=; }
 # Pressure ramp (bars, %, effort, session clock, reset countdown): cyan(0,224,255) -> magenta(255,102,214).
 # t = per-mille integer 0..1000 (no awk fork). Floats (0.55) still accepted for constants.
 # ramp_c <permille> -> sets _c (no fork). ramp_color prints it (costs a subshell at the call site; use ramp_c in loops).
@@ -176,9 +228,10 @@ ramp2_color(){ local t=$1 v; case "$t" in *.*) t=$(awk -v t="$t" 'BEGIN{printf "
 ramp_color(){ ramp_c "$1"; printf %s "$_c"; }
 # Percent colour for bars: the cyan -> magenta pressure ramp (operator: bars keep this mapping). Missing or non-numeric: dim.
 level(){ case "$1" in ""|—|null|*[!0-9.]*) printf %s "$CD";; *) ramp_color "$((${1%.*}*10))";; esac; }
-# Model-name tier scale: teal lightness (blue-green, separate from the cyan->magenta pressure ramp). Top tier brightest.
-teal_color(){ local t=$1; fg "$((60+70*t/1000))" "$((120+125*t/1000))" "$((130+75*t/1000))"; }
-CT1=$(teal_color 1000); CT2=$(teal_color 750); CT3=$(teal_color 500); CT4=$(teal_color 250); CT5=$(teal_color 0)
+# Model-name tier scale: teal lightness (blue-green, separate from the cyan->magenta pressure ramp). Six steps, brightness
+# falls strictly. 256 mode names its cube index: the computed cube gives neighbours that look the same.
+teal_color(){ local t=$1; if [ "$CMODE" = 256 ]; then printf '\033[38;5;%dm' "$2"; else fg "$((60+70*t/1000))" "$((120+125*t/1000))" "$((130+75*t/1000))"; fi; }
+CT1=$(teal_color 1000 195); CT2=$(teal_color 750 86); CT3=$(teal_color 500 79); CT4=$(teal_color 250 73); CT5=$(teal_color 0 66); CT6=$(teal_color -250 23)
 # Colour rules (SPEC.md "Token colour model"). Window order SESS 5H 1D 7D 28D ALL; value i of a call belongs to column (i mod 6).
 # Both helpers: missing, zero, negative or non-numeric ("—", "null", "") -> NA (renders CD) and is left out of the column's set.
 # Tokens, sharecols: LOG share of the column max. Used for the ALL column only (model cells in SESS to 28D use modelpace, Σ and dollar cells use pacecols). Set = the 12 model cells (Σ cells leave the set). permille = clamp(int(1000*(1+log10(v/max)/3)),0,1000); v>=max -> exactly 1000 (float guard).
@@ -215,19 +268,28 @@ modelpace(){ local ss=$1 mm=$2; shift 2; printf '%s\n' "$@" | awk -v ss="$ss" -v
    e=u*h/24}
   t=500+250*log(x/e)/log(2);if(t>1000)t=1000;if(t<0)t=0;print int(t)}}'; }
 ramp_t(){ case "$1" in NA) _c=$CD;; *) ramp_c "$1";; esac; }
-# Tier color: classify by model display name (case-insensitive substring match)
-tier_color(){ local name="$1" lower; lower=" $(printf '%s' "$name" | LC_ALL=C tr '[:upper:]-_:/' '[:lower:]    ') "  # ids -> words, padded so " pro " matches as a word
+# Presentation tier colors: by model name (SPEC.md "Color model"), brightest first.
+#   CT1 Carbon, Astra, Fable · CT2 Neon, Opus · CT3 Argon, Sol, Sonnet · CT4 Terra · CT5 Helium, Luna, Haiku · CT6 Hydrogen
+# This display mapping does not change governed routing or model availability.
+# Tier color: classify by model display name (case-insensitive, first match wins). Named models first, so a generic word cannot override them.
+tier_color(){ local name="$1" lower; lower=" $(printf '%s' "$name" | LC_ALL=C tr '[:upper:]-_:/' '[:lower:]    ') "  # ids -> words, padded so " pro " and " sol " match as words
  case "$lower" in
+  *carbon*|*astra*|*fable*) printf %s "$CT1";;
+  *neon*|*opus*) printf %s "$CT2";;
+  *argon*|*" sol "*|*sonnet*) printf %s "$CT3";;
+  *terra*) printf %s "$CT4";;
+  *helium*|*luna*|*haiku*) printf %s "$CT5";;
+  *hydrogen*) printf %s "$CT6";;
   *lite*|*ministral*) printf %s "$CT5";;
-  *fast*|*flash*|*haiku*|*luna*) printf %s "$CT4";;
-  *fable*|*astra*|*ultra*|*behemoth*|*flagship*|*"mistral large"*|*"deepseek pro"*) printf %s "$CT1";;
-  *opus*|*sol*|*" pro "*|*maverick*|*"deepseek v4"*|*"mistral medium"*|grok) printf %s "$CT2";;
-  *sonnet*|*terra*|*scout*|*standard*|*"deepseek chat"*|*"mistral small"*) printf %s "$CT3";;
+  *fast*|*flash*) printf %s "$CT4";;
+  *ultra*|*behemoth*|*flagship*|*"mistral large"*|*"deepseek pro"*) printf %s "$CT1";;
+  *" pro "*|*maverick*|*"deepseek v4"*|*"mistral medium"*|grok) printf %s "$CT2";;
+  *scout*|*standard*|*"deepseek chat"*|*"mistral small"*) printf %s "$CT3";;
   *) printf %s "$CN";;
  esac
 }
 # Name colors: neutral lightness axis (hue is reserved for pressure and amounts).
-CNM=$(ramp2_color 1); CNC=$(ramp2_color 0.6); CNO=$(ramp2_color 0.25); BOLD=$'\033[1m'
+CNM=$(ramp2_color 1); CNC=$(ramp2_color 0.6); CNO=$(ramp2_color 0.25); BOLD=; [ "$CMODE" != 0 ] && BOLD=$'\033[1m'
 # DIR = repo role: upstream DomI (bold), consumer with .domi-pin, other.
 dir_color(){ local name="$1" lower; lower=$(printf '%s' "$name" | LC_ALL=C tr '[:upper:]' '[:lower:]')
  if [ "$lower" = domi ];then printf '%s%s' "$BOLD" "$CNM"; elif [ -f "$project_dir/.domi-pin" ];then printf %s "$CNC"; else printf %s "$CNO"; fi; }
@@ -359,6 +421,11 @@ for o in 0 4 8; do
   if [ "$w" != mcost ]; then wi=$((${#CSUM[@]}%6-1)); pv=${pwc[pb+wi]:-—}; pwnum "$pv" && v=$(pwmax "$pv" "$v"); fi
   CSUM+=("$v"); done
 done
+# GEMINI SESS covers every agy/Gemini call of the session, including models outside the four rows.
+if [ "$gemini_panel" -eq 1 ] && [ "$sess_ok" -eq 1 ]; then
+ pwnum "${gs_tok:-}" && TSUM[12]=$(pwmax "$gs_tok" "${TSUM[12]}")
+ pwnum "${gs_cost:-}" && CSUM[12]=$(pwmax "$gs_cost" "${CSUM[12]}")
+fi
 # Model cells: one sharecols (log share) call over the 72 model values; only the ALL column (i mod 6 = 5) takes its colour. Window columns are set by modelpace below.
 _i=0; for x in $(sharecols "${_hv[@]}"); do if [ $((_i%6)) -eq 5 ]; then ramp_t "$x"; MH+=("$_c"); else MH+=("$CD"); fi; _i=$((_i+1)); done
 # Σ and $ cells (provider totals): pace colour per provider (pacecols) on TSUM tokens and CSUM dollars; 28D neutral. ALL cells get log share across the 3 providers.
@@ -371,8 +438,24 @@ TH=("${CH[@]}")
 # Model cells SESS 5H 1D 7D 28D: pace on the row's dollars against its own or family baseline (cache pace block). 12 rows x 5 windows.
 _mr=(); for k in 0 1 2 3 4 5 6 7 8 9 10 11; do _mr+=("${mcost[k]} ${h5cost[k]} ${d1cost[k]} ${dcost[k]} ${mocost[k]} ${ppd[k]} ${pdy[k]} ${phs[k]} ${pal[k]}"); done
 _i=0; for x in $(modelpace "$_sd" "$_mm" "${_mr[@]}"); do _j=$(( (_i/5)*6 + _i%5 )); if [ "$x" = N ]; then MH[_j]=$CN; else ramp_t "$x"; MH[_j]=$_c; fi; _i=$((_i+1)); done
+# Newly observed Gemini models may have no priced historical pace baseline.
+# Color positive token counts by the existing per-column quantity ramp instead;
+# unknown/zero remain dim, and the stale-cache override below still wins.
+if [ "$gemini_panel" -eq 1 ]; then
+ _token_share=($(sharecols "${_hv[@]}"))
+ for ((i=48;i<72;i++)); do
+  if [ "${MH[i]}" = "$CD" ] && [ "${_token_share[i]}" != NA ]; then
+   ramp_t "${_token_share[i]}"; MH[i]=$_c
+  fi
+ done
+fi
 # ALL cells: log share across the 3 providers (sharecols column 5 = indices 5, 11, 17).
 _as=($(sharecols "${TSUM[@]}")); _ac=($(sharecols "${CSUM[@]}")); for i in 5 11 17; do ramp_t "${_as[i]}"; TH[i]=$_c; ramp_t "${_ac[i]}"; CH[i]=$_c; done
+if [ "$gemini_panel" -eq 1 ]; then
+ for i in 12 13 14 15 16 17; do
+  if [ "${TH[i]}" = "$CD" ] && [ "${_as[i]}" != NA ]; then ramp_t "${_as[i]}"; TH[i]=$_c; fi
+ done
+fi
 # hc <heat-array-name> <index> <text>: color one 5-wide right-justified value.
 hc(){ local a="$1[$2]" t=$3; printf '%s%*s%s%s' "${!a}" "$((5-${#t}))" '' "$t" "$R"; }
 # tokB: tok (k/M) below 100M, billions from 100M (13B, 1.1B, .52B, .10B), 4 chars max. Used for 7D/28D/ALL.
@@ -389,9 +472,9 @@ if [ "$cur_k" -lt 0 ]; then cur_disp=$(printf '%s' "$(ascii "$model")" | LC_ALL=
 if [ "$win_stale" -eq 1 ]; then for i in $(seq 0 $(( ${#MH[@]}-1 ))); do [ $((i%6)) -ne 0 ] && MH[i]=$CD; done; for i in $(seq 0 $(( ${#TH[@]}-1 ))); do [ $((i%6)) -ne 0 ] && { TH[i]=$CD; CH[i]=$CD; }; done; fi
 ant_rows=(); oai_rows=()
 for k in 0 1 2 3; do
- hl=; [ "$cur_k" -eq "$k" ] && hl=$'\033[7m'  # reverse video = model this session runs on
+ hl=; [ "$cur_k" -eq "$k" ] && hl=$REV  # reverse video = model this session runs on
  ant_rows[k]=$(NW=$onw mrow "$(tier_color "${lbls[k]}")$hl" "${lbls[k]}" "$k")
- hl=; [ "$cur_k" -eq "$((k+4))" ] && hl=$'\033[7m'
+ hl=; [ "$cur_k" -eq "$((k+4))" ] && hl=$REV
  oai_rows[k]=$(NW=$onw mrow "$(tier_color "${lbls[k+4]}")$hl" "${lbls[k+4]}" "$((k+4))")
 done
 # $ row drops the "$" sign (the row label carries it) so $3.4k fits 4 cols + 1 space.
@@ -399,13 +482,13 @@ nod(){ local v; v=$("$@"); printf '%s' "${v#\$}"; }
 # Countdown: neutral slate (time to reset is a clock, not an amount); a missing or zero resets_at is a dash. Name cells: Σ row = 5H bar+countdown, $ row = 7D bar+countdown; bar at left, one space, countdown left-aligned 5 chars, then " Σ"/" $" (13 visible).
 lrst(){ local t; case "$1" in ""|—|null|0|0.*|*[!0-9.]*) printf '%s—    %s' "$CD" "$R"; return;; esac; t=$(reset_in "$1"); t=${t// /}; local el=$(( (${2:-0} - (${1%.*}-NOW)) * 1000 / ${2:-1} )); [ "$el" -lt 0 ] && el=0; [ "$el" -gt 1000 ] && el=1000; ramp_c "$el"; printf '%s%-5s%s' "$_c" "${t:0:5}" "$R"; }
 # lbar <pct> <label>: 5-cell bar with 5% steps and shaded-edge blending; label right-aligned inside.
-lbar(){ local p=$1 L=$2 c n=0 q=0 i k ch bg out= s=0 r=0 rs gs bs rb gb bb blend_bg=0 blend_bg_str; c=$(level "$p"); case "$p" in ""|—|null) ;; *) q=${p%.*}; s=$(((q*20+50)/100)); [ "$s" -lt 0 ] && s=0; [ "$s" -gt 20 ] && s=20; [ "$q" -gt 0 ] && [ "$s" -eq 0 ] && s=1; n=$((s/4)); r=$((s%4));; esac
- bg=${c/\[38;/[48;}; k=$((5-${#L})); local dk=$'\033[1;30m' fg; case "$c" in *"38;2;"*) dk=$'\033[1;38;2;44;42;56m';; esac
+lbar(){ local p=$1 L=$2 W=${3:-5} c n=0 q=0 i k ch bg out= s=0 r=0 rs gs bs rb gb bb blend_bg=0 blend_bg_str; c=$(level "$p"); case "$p" in ""|—|null) ;; *) q=${p%.*}; s=$(((q*W*4+50)/100)); [ "$s" -lt 0 ] && s=0; [ "$s" -gt "$((W*4))" ] && s=$((W*4)); [ "$q" -gt 0 ] && [ "$s" -eq 0 ] && s=1; n=$((s/4)); r=$((s%4));; esac
+ bg=${c/\[38;/[48;}; k=$((W-${#L})); local dk=$'\033[1;30m' fg; case "$c" in *"38;2;"*) dk=$'\033[1;38;2;44;42;56m';; esac
  case "$c" in *"38;2;"*) local rgb; rgb=${c#*38;2;}; rgb=${rgb%m}; rs=${rgb%%\;*}; rgb=${rgb#*\;}; gs=${rgb%%\;*}; bs=${rgb#*\;}; if [ "$r" -gt 0 ]; then rb=$((44+(rs-44)*r/4)); gb=$((42+(gs-42)*r/4)); bb=$((56+(bs-56)*r/4)); blend_bg_str=$'\033[48;2;'"${rb};${gb};${bb}m"; fi; blend_bg=1;; *) blend_bg=0;; esac
- for i in 0 1 2 3 4; do ch=' '; [ "$i" -ge "$k" ] && ch=${L:$((i-k)):1}
+ for ((i=0;i<W;i++)); do ch=' '; [ "$i" -ge "$k" ] && ch=${L:$((i-k)):1}
   if [ "$CMODE" = 0 ]; then
-   if [ "$i" -lt "$n" ]; then if [ "$ch" = ' ' ]; then out+='█'; else out+=$'\033[7m'"${ch}${R}"; fi
-   elif [ "$i" -eq "$n" ] && [ "$r" -gt 0 ]; then if [ "$ch" = ' ' ]; then out+='▒'; else out+=$'\033[7m'"${ch}${R}"; fi
+   if [ "$i" -lt "$n" ]; then if [ "$ch" = ' ' ]; then out+='█'; else out+="${REV}${ch}${R}"; fi
+   elif [ "$i" -eq "$n" ] && [ "$r" -gt 0 ]; then if [ "$ch" = ' ' ]; then out+='▒'; else out+="${REV}${ch}${R}"; fi
    else if [ "$ch" = ' ' ]; then out+='░'; else out+="$ch"; fi; fi
    continue
   fi
@@ -415,16 +498,37 @@ lbar(){ local p=$1 L=$2 c n=0 q=0 i k ch bg out= s=0 r=0 rs gs bs rb gb bb blend
   else out+="${TRK}${c}${ch}${R}"; fi; done; printf '%s' "$out"; }
 # hotlbl <pct> <name>: pct empty/—/null or <90 -> name; 90..99 -> "NN%name"; >=100 -> "100%" (row label identifies the window).
 hotlbl(){ local p=${1%.*}; case "$p" in ""|—|null|*[!0-9]*) printf '%s' "$2"; return;; esac; if [ "$p" -ge 100 ]; then printf '100%%'; elif [ "$p" -ge 90 ]; then printf '%s%%%s' "$p" "$2"; else printf '%s' "$2"; fi; }
-tsum(){ local b=$1 i out; if [ "$2" = - ]; then out="$CN$(pad_left "${NW:-12}" Σ)$R"; else out="$(lbar "$2" "$(hotlbl "$2" 5H)") $(lrst "$3" 18000)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}Σ$R"; fi; for i in 0 1 2 3 4 5; do if [ "$i" -ge 3 ] && [ "$2" != - ]; then f=tokB; else f=tok; fi; out+=$(hc TH $((b+i)) "$($f "${TSUM[b+i]}")"); done; printf '%s' "$out"; }
-csum(){ local b=$1 cf=$2 i out lb=${LBL:-\$}; if [ "$3" = - ]; then out="$CN$(pad_left "${NW:-12}" "$lb")$R"; else out="$(lbar "$3" "$(hotlbl "$3" 7D)") $(lrst "$4" 604800)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}${lb}$R"; fi; for i in 0 1 2 3 4 5; do out+=$(hc CH $((b+i)) "$(nod $cf "${CSUM[b+i]}")"); done; printf '%s' "$out"; }
-ant_rows[4]=$(NW=$onw tsum 0 "$cl5" "$cl5_reset"); oai_rows[4]=$(NW=$onw tsum 6 "$ch5" "${ch5_reset:-}"); ant_rows[5]=$(NW=$onw csum 0 cost "$cl7" "$cl7_reset"); oai_rows[5]=$(LBL="~" NW=$onw csum 6 ecost "$cd7" "${cd7_reset:-}")
+# Cached quota bars are dim; their clock is observation age, not reset countdown.
+qbar(){ local out dim=$DIM; out=$(lbar "$@"); if [ -n "${QSTALE:-}" ]; then out=${out//$R/$R$dim}; printf '%s%s%s' "$dim" "$out" "$R"; else printf '%s' "$out"; fi; }
+qclock(){
+ local _r=${1%.*} _o
+ if [ -n "${QCD:-}" ] && [ -n "${QSTALE:-}" ]; then case "$_r" in ''|*[!0-9]*) ;; *) if [ "$_r" -gt "$NOW" ]; then _o=$(lrst "$@"); [ -n "$DIM" ] && _o=${_o//$R/$R$DIM}; printf '%s%s%s' "$DIM" "$_o" "$R"; return; fi;; esac; fi
+ if [ -n "${QOBS:-}" ] && { [ -n "${QSTALE:-}" ] || { [ -n "${QCD:-}" ] && [ -z "$_r" ]; }; }; then
+  local seconds=$((NOW-${QOBS%.*})) age
+  [ "$seconds" -lt 0 ] && seconds=0
+  if [ "$seconds" -lt 60 ]; then age="${seconds}s"
+  elif [ "$seconds" -lt 3600 ]; then age="$((seconds/60))m"
+  elif [ "$seconds" -lt 86400 ]; then age="$((seconds/3600))h"
+  else age="$((seconds/86400))d"; fi
+  printf '%s%-5s%s' "$DIM" "~$age" "$R"
+ else lrst "$@"; fi
+}
+tsum(){ local b=$1 i out; if [ "$2" = - ]; then out="$CN$(pad_left "${NW:-12}" Σ)$R"; elif qlocked "$2" "${LOCK7:-}"; then out="$(lbar 100 LOCK) $(lrst "${LOCKR:-}" 604800)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}Σ$R"; else out="$(qbar "$2" "$(hotlbl "$2" 5H)") $(qclock "$3" 18000)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}Σ$R"; fi; for i in 0 1 2 3 4 5; do if [ "$i" -ge 3 ] && [ "$2" != - ]; then f=tokB; else f=tok; fi; out+=$(hc TH $((b+i)) "$($f "${TSUM[b+i]}")"); done; printf '%s' "$out"; }
+csum(){ local b=$1 cf=$2 i out lb=${LBL:-\$}; if [ "$3" = - ]; then out="$CN$(pad_left "${NW:-12}" "$lb")$R"; else out="$(qbar "$3" "$(hotlbl "$3" 7D)") $(qclock "$4" 604800)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}${lb}$R"; fi; for i in 0 1 2 3 4 5; do out+=$(hc CH $((b+i)) "$(nod $cf "${CSUM[b+i]}")"); done; printf '%s' "$out"; }
+ant_rows[4]=$(LOCK7=$(pct "$cl7") LOCKR=$cl7_reset QSTALE=$cl5_stale QOBS=$cl5_observed NW=$onw tsum 0 "$cl5" "$cl5_reset"); oai_rows[4]=$(LOCK7=$(pct "$cd7") LOCKR=${cd7_reset:-} NW=$onw tsum 6 "$ch5" "${ch5_reset:-}"); ant_rows[5]=$(QSTALE=$cl7_stale QOBS=$cl7_observed NW=$onw csum 0 cost "$cl7" "$cl7_reset"); oai_rows[5]=$(LBL="~" NW=$onw csum 6 ecost "$cd7" "${cd7_reset:-}")
 # Free-model label (<=8 chars, same name width as Fable51/Haiku45 in cols 4-5).
 # 1. drop vendor/ prefix, :free suffix, size tokens (120b, a12b) and noise words (latest, preview, instruct, free, exp, it)
 # 2. numeric tokens are kept verbatim with dots removed (3.8 -> 38)
 # 3. word tokens use the alias table when present, else first letter + up to 3 consonants (model -> Mdl)
 # 4. join and hard-cut at 8
 # gemini-flash-lite-latest -> GemFlLt · gemini-3.8-flash -> Gem38Fl · nvidia/nemotron-3-super-120b-a12b:free -> Nemo3Sup · codestral-latest -> Codstral
-fname(){ printf '%s' "$1" | awk -v L=8 'BEGIN{a["gemini"]="Gem";a["gemma"]="Gemma";a["flash"]="Fl";a["lite"]="Lt";a["pro"]="Pro";a["ultra"]="Ult";a["nano"]="Nano";a["mini"]="Mini"
+fname(){
+ # Gemini ids: family and version from the id ("Neon 4"; Helium ids carry no version). Effort variants share one name.
+ local id=$1 f re='^gemini-(([0-9]+(\.[0-9]+)?)-)?(neon|carbon|helium|hydrogen|argon)(-|$)'
+ if [[ $id =~ $re ]]; then f=${BASH_REMATCH[4]}; printf '%s%s' "$(printf %s "${f:0:1}" | LC_ALL=C tr a-z A-Z)${f:1}" "${BASH_REMATCH[2]:+ ${BASH_REMATCH[2]}}"; return; fi
+ # Claude served through Antigravity reads as in the CLAUDE table.
+ case "$id" in claude-*) for f in low medium high xhigh max thinking; do id=${id%-$f}; done; model_label "$id"; printf %s "$_lbl"; return;; esac
+ printf '%s' "$1" | awk -v L=8 'BEGIN{a["gemini"]="Gem";a["gemma"]="Gemma";a["flash"]="Fl";a["lite"]="Lt";a["pro"]="Pro";a["ultra"]="Ult";a["nano"]="Nano";a["mini"]="Mini"
   a["nemotron"]="Nemo";a["super"]="Sup";a["codestral"]="Codstral";a["mistral"]="Mist";a["ministral"]="Mnst";a["devstral"]="Devst";a["magistral"]="Magst"
   a["llama"]="Llama";a["deepseek"]="DS";a["qwen"]="Qwen";a["coder"]="Code";a["code"]="Code";a["chat"]="Chat";a["thinking"]="Thk";a["reasoning"]="Rsn";a["vision"]="Vis"
   a["small"]="Sm";a["medium"]="Md";a["large"]="Lg";a["moe"]="MoE"}
@@ -438,10 +542,15 @@ fname(){ printf '%s' "$1" | awk -v L=8 'BEGIN{a["gemini"]="Gem";a["gemma"]="Gemm
   else{c=substr(t,2);gsub(/[aeiou]/,"",c);w[m]=toupper(substr(t,1,1)) substr(c,1,3)}}
  out="";for(i=1;i<=m;i++)out=out w[i];print substr(out,1,L)}'; }
 
-# Column widths: 19 (col1) + 43 (ANTROP) + 43 (OAI) + FREE (42 default; reset below to longest free name + 30) + 3 separators.
+# Column widths: 19 (col1) + 43 (CLAUDE) + 43 (OPENAI) + FREE (42 default; reset below to longest free name + 30) + 3 separators.
 ws=(19 43 43 42); SEP="${CS}│${R}"
 cell(){ local w=$1 label=$2 value=$3 color=$4 vw name=${5:-cell};if [ -z "$label" ];then printf '%s' "$color";pad "$w" "$value" "$name" "$6";printf %s "$R";return;fi;vw=$((w-${#label}-1));printf '%s%s%s %s' "$CN" "$label" "$R" "$color";pad "$vw" "$value" "$name" "$6";printf %s "$R"; }
-row(){ shift;printf '%s║%s' "$CB" "$R";local k=0;while [ "$k" -lt 4 ];do [ "$k" -gt 0 ]&&printf %s "$SEP";if [ "$k" -eq 3 ];then cell "${ws[k]}" "$1" "$2" "$3" "${1:-col4}" free;else cell "${ws[k]}" "$1" "$2" "$3" "${1:-col$((k+1))}";fi;shift 3;k=$((k+1));done;printf '%s║%s\n' "$CB" "$R"; }
+# row <1-6> <col1 label> <col1 value> <col1 colour> [...]: the left column, then one cell per shown slot (skind).
+# Arguments after the left column are ignored: each slot takes its own row. free, gemini and custom are lenient (never trip STATUSLINE_STRICT).
+row(){ local r=$1 k=0 v lax; shift; printf '%s║%s' "$CB" "$R"; cell "${ws[0]}" "$1" "$2" "$3" "${1:-col1}"
+ while [ "$k" -lt "${NCOL:-0}" ]; do printf %s "$SEP"; lax=
+  case "${skind[k]}" in anthropic) v=${ant_rows[r-1]};; openai) v=${oai_rows[r-1]};; free|gemini) v=${free_rows[r-1]}; lax=free;; *) v=$(ascii "${clt[k*6+r-1]:-}"); v="$CN${v:0:${sw[k]}}"; lax=free;; esac
+  cell "${sw[k]}" '' "$v" "$R" "col$((k+2))" $lax; k=$((k+1)); done; printf '%s║%s\n' "$CB" "$R"; }
 rep(){ local s; s=$(printf '%*s' "$2" ''); printf '%s' "${s// /$1}"; }
 model=$(ascii "$model"); project=$(ascii "$project"); project=$(trunc "$project" 5)
 # DIR row: "<proj:<=5>" left, CTX bar right (lines up with RAM/CPU), value budget 15.
@@ -449,7 +558,7 @@ model=$(ascii "$model"); project=$(ascii "$project"); project=$(trunc "$project"
 branch=${branch_full:-}
 [ "${#branch}" -gt 9 ] && branch="${branch:0:8}…"
 # sub2 <LBL> <pct> [text]: "<LBL> <bar>", 9 visible; 2-char value (NN, 99 caps 100; or text) sits inside the bar like the 5H/7D labels.
-sub2(){ local v=$2 s=$3; [ -n "$s" ] || case "$v" in ""|—|null) s='--';; *) v=${v%.*}; [ "$v" -gt 99 ] && v=99; s=$(printf %02d "$v");; esac; printf '%s%s%s %s' "$CN" "$1" "$R" "$(lbar "$2" "$s")"; }
+sub2(){ local v=$2 s=$3; [ -n "$s" ] || case "$v" in ""|—|null) s='--';; *) v=${v%.*}; [ "$v" -gt 99 ] && v=99; s=$(printf %2d "$v");; esac; printf '%s%s%s %s' "$CN" "$1" "$R" "$(lbar "$2" "$s" "${GAUGE_WIDTH:-5}")"; }
 dir_val="$(dir_color "$project")${project}${R}$(printf '%*s' $((6-${#project})) '')$(sub2 RAM "$ram_pct")"
 case "$effort" in low) eff_s=LOW;; medium) eff_s=MED;; high) eff_s=HIGH;; xhigh) eff_s=XHIGH;; max) eff_s=MAX;; ultra|ultracode) eff_s=ULT;; *) eff_s=$(printf %s "${effort:0:3}" | tr a-z A-Z);; esac
 case "$effort" in low) eff_t=0;; medium) eff_t=250;; high) eff_t=500;; xhigh) eff_t=750;; max|ultra|ultracode) eff_t=1000;; *) eff_t=NA;; esac
@@ -468,12 +577,24 @@ else sess_time="${sess_s}s"; fi
 _clkp=$(awk -v s="$sess_s" 'BEGIN{if(s<=0){print 0;exit}t=500+500*log(s/3600)/log(6);if(t<0)t=0;if(t>1000)t=1000;print int(t)}'); ramp_c "$_clkp"; sess_color=$BOLD$_c
 # Top border carries the col4/col5 column labels. Col4 starts at inner offset 58, col5 at 94.
 thdr(){ local L o="═ $1 $(rep ═ $((${2:-12}-3-${#1})))"; for L in SESS 5H 1D 7D 28D ALL; do o+="$(rep ═ $((5-${#L})))$L"; done; printf '%s' "$o"; }  # 42 visible
-# FREE has no countdown/bar cell, so its name column shrinks to the longest name (min 7 for the "═ FREE " header); Σ/$ sit under the last letter.
-fnw=7; for k in 0 1 2 3; do [ -n "${fmod[k]}" ] && { x=$(fname "${fmod[k]}"); [ "${#x}" -gt "$fnw" ] && fnw=${#x}; }; done; ws[3]=$((fnw+30))
+# FREE has no countdown/bar cell, so its name column shrinks to the longest name (min: its "═ <title> " header); Σ/$ sit under the last letter.
+other_header=$t_free; [ "$gemini_panel" -eq 1 ] && other_header=$t_gemini
+fnw=8; [ "$gemini_panel" -eq 1 ] && fnw=13; for k in 0 1 2 3; do [ -n "${fmod[k]}" ] && { x=$(fname "${fmod[k]}"); [ "${#x}" -gt "$fnw" ] && fnw=${#x}; }; done; [ "$((${#other_header}+3))" -gt "$fnw" ] && fnw=$((${#other_header}+3)); ws[3]=$((fnw+30))
 # sess_name: this session's name for the top-left slot (copy-paste address for other agents). STATUSLINE_SESSION_NAME overrides; else walk $PPID up <=6 hops to ~/.claude/sessions/<pid>.json, else match sessionId (payload session_id or transcript basename). ascii, trunc 14 cols, empty -> STATUS.
 sess_name(){ local p=$PPID i=0 f="" n="${STATUSLINE_SESSION_NAME:-}" s=$sid d="$HOME/.claude/sessions"; [ -n "$s" ]||{ s=${tpath##*/}; s=${s%.jsonl}; }; if [ -z "$n" ];then while [ "$i" -lt 6 ]&&[ "${p:-0}" -gt 1 ];do [ -f "$d/$p.json" ]&&{ f="$d/$p.json";break; };p=$(ps -o ppid= -p "$p" 2>/dev/null|tr -d ' ');i=$((i+1));done;[ -z "$f" ]&&[ -n "$s" ]&&f=$(grep -l "\"sessionId\":\"$s\"" "$d"/*.json 2>/dev/null|head -1);[ -n "$f" ]&&n=$(jq -r '.name//""' "$f" 2>/dev/null);fi;n=$(ascii "$n"|tr -s " ");n=${n% };n=${n# };[ -n "$n" ]||n=STATUS;trunc "$n" 14; }
+if [ "$native_session" != null ]; then ws[0]=20; fi
 sn=$(sess_name); vlen "$sn"  # slot: "═ <name> " + (16-len) ═ = 20 cols, same as "═ STATUS ═══════════"
-hdr="═ $sn $(rep ═ $((16-_len)))═$(thdr ANTROP "$onw")═$(thdr OAI "$onw")═$(thdr FREE "$fnw")"
+# Slot widths: anthropic and openai 43, free/gemini the longest free name + 30, custom its configured width.
+nsl=${#skind[@]}; sw=(); for ((k=0;k<nsl;k++)); do case "${skind[k]}" in anthropic|openai) sw[k]=${ws[1]};; free|gemini) sw[k]=${ws[3]};; *) sw[k]=${sw_cfg[k]:-30};; esac; done
+# Narrow terminal (COLUMNS below the full box): drop whole tables from the right, never cut a cell. NCOL = tables shown.
+NCOL=$nsl; case "${COLUMNS:-}" in ''|*[!0-9]*) ;; *) _bw=$((ws[0]+nsl+2)); for ((k=0;k<nsl;k++)); do _bw=$((_bw+sw[k])); done; while [ "$NCOL" -gt 0 ] && [ "$_bw" -gt "$COLUMNS" ]; do NCOL=$((NCOL-1)); _bw=$((_bw-sw[NCOL]-1)); done;; esac
+hdr="═ $sn $(rep ═ $((ws[0]-3-_len)))"
+for ((k=0;k<NCOL;k++)); do case "${skind[k]}" in
+ anthropic) hdr+="═$(thdr "$t_anthropic" "$onw")";;
+ openai) hdr+="═$(thdr "$t_openai" "$onw")";;
+ free|gemini) hdr+="═$(thdr "$other_header" "$fnw")";;
+ *) hdr+="══ ${stitle[k]} $(rep ═ $((sw[k]-3-${#stitle[k]})))";;
+esac; done
 printf '%s╔%s╗%s\n' "$CB" "$hdr" "$R"
 # Grand total across Anthropic + OpenAI + free (equiv) all-time usage.
 # Lives in col1 rows 5-6 (tokens over cost).
@@ -482,10 +603,61 @@ printf '%s╔%s╗%s\n' "$CB" "$hdr" "$R"
 # FREE table: top-4 free models by all-time tokens, same layout as ANT/OAI; no plan limits so Σ/$ name cells are plain.
 # Free volumes are small, so 7D/28D/ALL stay in k/M (tokB would floor them all to .01B).
 free_rows=(); for k in 0 1 2 3; do [ -n "${fmod[k]}" ] && free_rows[k]=$(NW=$fnw mrow "$(tier_color "${fmod[k]}")" "$(fname "${fmod[k]}")" "$((k+8))" tok); done
-free_rows[4]=$(NW=$fnw tsum 12 -); free_rows[5]=$(NW=$fnw csum 12 ecost -)
+if [ "$gemini_panel" -eq 1 ]; then
+ IFS=$'\037' read -r g5 g5r g5o g7 g7r g7o <<EOF
+$(printf '%s' "$panel_data" | jq -r '[.gemini_quota.five_hour.used_percentage//"—",.gemini_quota.five_hour.resets_at//"",.gemini_quota.five_hour.observed_at//"",.gemini_quota.seven_day.used_percentage//"—",.gemini_quota.seven_day.resets_at//"",.gemini_quota.seven_day.observed_at//""]|join("\u001f")')
+EOF
+ # Gemini quota is polled at most once a minute: an observation counts as stale after 15 min.
+ g5s=; g7s=; [ -n "$g5o" ] && [ "$((NOW-${g5o%.*}))" -gt 900 ] && g5s=1
+ [ -n "$g7o" ] && [ "$((NOW-${g7o%.*}))" -gt 900 ] && g7s=1
+ free_rows[4]=$(LOCK7=$(pct "$g7") LOCKR=$g7r QCD=1 QSTALE=$g5s QOBS=$g5o NW=$fnw tsum 12 "$(pct "$g5")" "$g5r")
+ free_rows[5]=$(QCD=1 QSTALE=$g7s QOBS=$g7o LBL="~" NW=$fnw csum 12 ecost "$(pct "$g7")" "$g7r")
+else
+ free_rows[4]=$(NW=$fnw tsum 12 -); free_rows[5]=$(NW=$fnw csum 12 ecost -)
+fi
+# Session layout: 10-character metric + 10-character six-cell gauge.
+if [ "$native_session" != null ]; then GAUGE_WIDTH=6; fi
+IFS=$'\037' read -r nm_now nm_hit nm_save nm_writ pm_now pm_hit pm_save pm_writ <<EOF
+$(printf '%s' "$native_session" | jq -r '[(.cache.now//"—"),(.cache.hit//"—"),(.cache.save//"—"),(.cache.writ//"—"),(.cache.now_pm//""),(.cache.hit_pm//""),(.cache.save_pm//""),(.cache.writ_pm//"")]|map(tostring)|join("\u001f")' 2>/dev/null)
+EOF
+# session_metric <label> <raw> <pct|save|tok> [permille]: LAST and SESS are coloured by log miss rate.
+session_metric(){
+ local label=$1 raw=$2 mode=$3 value color=$CN v
+ case "$mode" in
+  pct) value=$(pct "$raw"); case "$value" in —) color=$CD;; *) ramp_c "${4:-0}"; color=$_c; value="${value}%";; esac;;
+  save) case "$raw" in —|"") value=—; color=$CD;; *) v=$(printf '%.0f' "$raw"); [ "$v" -lt -99 ] && v=-99; value="${v}%"; ramp_c "${4:-0}"; color=$_c;; esac;;
+  *) value=$(tok "$raw"); if [ "$value" = — ]; then color=$CD; elif [ -n "${4:-}" ]; then ramp_c "$4"; color=$_c; fi;;
+ esac
+ printf '%s%-4s %s%s%s %s' "$CN" "$label" "$color" "$(pad_left 4 "$value")" "$R" "$R"
+}
+# Session layout left column, rows 1-6: WARM (time left on the prompt cache), RISK (tokens written again after that), LAST, SESS, SAVE, WRIT.
+if [ "$native_session" != null ]; then
+ IFS=$'\037' read -r cold_at cold_ttl redo redo_pm <<EOF
+$(printf '%s' "$native_session" | jq -r '[(.cache.cold_at//""),(.cache.ttl//""),(.cache.redo//"—"),(.cache.redo_pm//"")]|map(tostring)|join("\u001f")' 2>/dev/null)
+EOF
+ cold_v=—; cold_c=$CD
+ case "$cold_at$cold_ttl" in ''|*[!0-9]*) ;; *)
+  left=$((cold_at-NOW))
+  if [ "$left" -le 0 ]; then cold_v=cold; ramp_c 1000
+  else ramp_c "$((1000-left*1000/cold_ttl))"; if [ "$left" -ge 60 ]; then cold_v="$((left/60))m"; else cold_v="${left}s"; fi; fi
+  cold_c=$_c;;
+ esac
+ warm_cell=$(printf '%sWARM %s%s%s ' "$CN" "$cold_c" "$(pad_left 4 "$cold_v")" "$R")
+ risk_cell=$(session_metric RISK "$redo" tok "$redo_pm")
+fi
+if [ "$native_session" != null ]; then
+ row 1 '' "${warm_cell}$(sub2 DSK "$dsk_pct")" "$R" '' "${ant_rows[0]}" "$R" '' "${oai_rows[0]}" "$R" '' "${free_rows[0]}" "$R"
+ row 2 '' "${risk_cell}$(sub2 RAM "$ram_pct")" "$R" '' "${ant_rows[1]}" "$R" '' "${oai_rows[1]}" "$R" '' "${free_rows[1]}" "$R"
+else
 row 1 CLK "$(printf '%-5s ' "$sess_time")${R}$(sub2 DSK "$dsk_pct")" "$sess_color" '' "${ant_rows[0]}" "$R" '' "${oai_rows[0]}" "$R" '' "${free_rows[0]}" "$R"
 row 2 DIR "$dir_val" "" '' "${ant_rows[1]}" "$R" '' "${oai_rows[1]}" "$R" '' "${free_rows[1]}" "$R"
-row 3 '' "${branch_base_color}$(pad 10 "$branch")${R}$(sub2 CPU "$cpu_pct")" "$R" '' "${ant_rows[2]}" "$R" '' "${oai_rows[2]}" "$R" '' "${free_rows[2]}" "$R"
+fi
+cache_ant=$(jq -r '.cache_pct.claude//"—"' "$CACHE" 2>/dev/null)
+cache_oai=$(jq -r '.cache_pct.openai//"—"' "$CACHE" 2>/dev/null)
+# pad_left, not printf %5s: printf pads by bytes, so a 3-byte "—" came out 2 columns short and shifted the gauges.
+cache_cell(){ local value; value=$(pct "$2"); [ "$value" != "—" ] && value="${value}%"; printf '%s%-3s %s%s ' "$CD" "$1" "$(pad_left 5 "$value")" "$R"; }
+if [ "$native_session" != null ]; then left_read=$(session_metric LAST "$nm_now" pct "$pm_now"); else left_read=$(cache_cell A1D "$cache_ant"); fi
+row 3 '' "${left_read}$(sub2 CPU "$cpu_pct")" "$R" '' "${ant_rows[2]}" "$R" '' "${oai_rows[2]}" "$R" '' "${free_rows[2]}" "$R"
 # Col1 left rows 4-6: tokens/min this session, all-time tokens, all-time $ (ANT+OAI). Log-scale color.
 # tok6: like tok with one more digit, max 5 chars (9.87B, 11.0B, 432M) for the wider ALL cell.
 tok6(){ awk -v n="${1%%.*}" 'BEGIN{n+=0;if(n>=1e9){v=n/1e9;u="B"}else if(n>=1e6){v=n/1e6;u="M"}else if(n>=1e3){v=n/1e3;u="k"}else{printf "%d",n;exit}
@@ -504,13 +676,19 @@ if [ "$cache_ok" -eq 1 ]; then tok_c=$CN; dol_c=$CN; fi
 age_txt(){ local s=$1; if [ "$s" -ge 86400 ]; then _age="$((s/86400))d"; elif [ "$s" -ge 3600 ]; then _age="$((s/3600))h"; elif [ "$s" -ge 60 ]; then _age="$((s/60))m"; else _age="${s}s"; fi; }
 if [ "$cache_ok" -eq 1 ] && [ "$win_stale" -eq 1 ] && [ "$gen_age" -ne 999999 ] && [ "$gen_age" -ge 0 ]; then age_txt "$gen_age"; c1_tpm=$(pad 10 "$(kv AGE "$CD" "$_age")")
 else c1_tpm=$(pad 10 "$(kv TPM "$tpm_c" "$(tok "$tpm_raw")")"); fi
-c1_atok=$(pad 10 "$(kv TOK "$tok_c" "$tok_all")")
-c1_acost=$(pad 10 "$(kv DOL "$dol_c" "$dol_all")")
-row 4 '' "${c1_tpm}$(sub2 GPU "$gpu_pct")" "$R" '' "${ant_rows[3]}" "$R" '' "${oai_rows[3]}" "$R" '' "${free_rows[3]}" "$R"
+c1_atok=$(pad $((ws[0]-4-${GAUGE_WIDTH:-5})) "$(kv TOK "$tok_c" "$tok_all")")
+c1_acost=$(pad $((ws[0]-4-${GAUGE_WIDTH:-5})) "$(kv DOL "$dol_c" "$dol_all")")
+if [ "$native_session" != null ]; then
+ c1_atok=$(session_metric SAVE "$nm_save" save "$pm_save"); c1_acost=$(session_metric WRIT "$nm_writ" tok "$pm_writ")
+fi
+if [ "$native_session" != null ]; then left_new=$(session_metric SESS "$nm_hit" pct "$pm_hit"); else left_new=$(cache_cell O1D "$cache_oai"); fi
+[ "$cache_ok" -eq 1 ] && [ "$win_stale" -eq 1 ] && [ "$gen_age" -ne 999999 ] && left_new=$(pad $((ws[0]-4-${GAUGE_WIDTH:-5})) "$c1_tpm")
+row 4 '' "${left_new}$(sub2 GPU "$gpu_pct")" "$R" '' "${ant_rows[3]}" "$R" '' "${oai_rows[3]}" "$R" '' "${free_rows[3]}" "$R"
 row 5 '' "${c1_atok}$(sub2 EFF "$eff_pct" "${eff_l:---}")" "$R" '' "${ant_rows[4]}" "$R" '' "${oai_rows[4]}" "$R" '' "${free_rows[4]}" "$R"
 row 6 '' "${c1_acost}$(sub2 CTX "$ctx_ac")" "$R" '' "${ant_rows[5]}" "$R" '' "${oai_rows[5]}" "$R" '' "${free_rows[5]}" "$R"
 # Row 5: Σ (sums)
 # Row 6: Dollar costs and cache bars in col2
-printf '%s╚%s╝%s' "$CB" "$(rep ═ $((ws[0]+ws[1]+ws[2]+ws[3]+3)))" "$R"
+_bw=$((ws[0]+NCOL)); for ((k=0;k<NCOL;k++)); do _bw=$((_bw+sw[k])); done
+printf '%s╚%s╝%s' "$CB" "$(rep ═ "$_bw")" "$R"
 [ -f "$SL_LOG" ] && printf 'end   %s pid=%s sid=%s\n' "$(date +%H:%M:%S)" "$$" "${sid:0:8}" >&2
 exit 0

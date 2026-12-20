@@ -1,8 +1,8 @@
 ---
 name: workerbee
-version: 1.4.0
+version: 1.4.1
 benchmark: unverified_delegate_claims_accepted_per_session
-description: Use before delegating any task, spawning a subagent, or asking another model for a second opinion, and whenever astra, sol, terra, luna, Codex, Gemini, Mistral, or OpenRouter is named. Choose the authorized host-native or governed route, scope the brief, and verify delegate results.
+description: Use before delegating any task, spawning a subagent, or asking another model for a second opinion, and whenever astra, sol, terra, luna, Codex, Google, Gemini, Carbon, Neon, Hydrogen, Antigravity, Mistral, or OpenRouter is named. Choose the authorized host-native or governed route, scope the brief, and verify delegate results.
 ---
 
 # workerbee
@@ -125,6 +125,11 @@ prompt so it spends its tokens on judgment instead of exploration.
   gate. Registered guests use `subagent_type: agents-inc:<nickname>`. See
   `agents-inc native status`. Use the guest's actual nickname in descriptions.
 - Gemini uses an offered native subagent when supported by the session.
+- Freehand/Bash: for explicitly authorized Google/Gemini models through a Google OAuth
+  Antigravity subscription, read [references/antigravity.md](references/antigravity.md).
+  Source adapter only; not native Agent, governed dispatch, or Gemini API.
+  Workspace data grant required; $0 incremental; quota pause, no paid fallback.
+  Do not change default routing or infer account-side billing controls.
 - Scripts, automation and broker Workers use governed dispatch within their
   grants. The relay, Model Context Protocol (MCP) tool and `@alias` routes
   require `--legacy-routes`.

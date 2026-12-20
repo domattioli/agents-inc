@@ -13,6 +13,14 @@ from agents_inc.install.runtime import MODEL_ALIASES, build_codex_argv, resolve_
 
 
 class RuntimeTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        env = mock.patch.dict(os.environ, {"HOME": temp.name, "TMPDIR": temp.name})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("AGENTS_INC_MODEL_MAP", None)
+
     @unittest.skipIf(os.name == "nt", "asserts a POSIX executable path")
     def test_aliases_and_isolated_argv(self):
         tiers = json.loads((Path(__file__).parents[1] / "agents_inc/routing.json").read_text(encoding="utf-8"))["tiers"]

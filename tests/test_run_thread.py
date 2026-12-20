@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,13 +41,14 @@ class RunThreadTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         fake = self.dir / "codex"
-        fake.write_text(FAKE, encoding="utf-8")
+        fake.write_text(FAKE.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1), encoding="utf-8")
         fake.chmod(0o755)
         self.receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3").absolute(), codex_path=fake)
         self.log = self.dir / "argv.jsonl"
-        env = mock.patch.dict(os.environ, {"FAKE_ARGV_LOG": str(self.log)})
+        env = mock.patch.dict(os.environ, {"FAKE_ARGV_LOG": str(self.log), "HOME": str(self.dir), "TMPDIR": str(self.dir)})
         env.start()
         self.addCleanup(env.stop)
+        os.environ.pop("AGENTS_INC_MODEL_MAP", None)
 
     def run_thread(self, thread_file, message="hello"):
         out, err = io.StringIO(), io.StringIO()
@@ -294,6 +296,11 @@ class BurnWatchTest(unittest.TestCase):
 
 
 class RunThreadCliTest(unittest.TestCase):
+    def setUp(self):  # these cases test argument routing, not the in-sandbox refusal of `run`
+        patch = mock.patch.dict(os.environ, {"SANDBOX_RUNTIME": "", "CODEX_SANDBOX": ""})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_run_timeout_reaches_run_codex_thread(self):
         from agents_inc.install import cli
         with tempfile.TemporaryDirectory() as raw, mock.patch.object(cli, "InstallReceipt") as receipt, \
