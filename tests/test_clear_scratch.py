@@ -43,7 +43,10 @@ class ClearScratchTests(unittest.TestCase):
         if path.is_dir() and not path.is_symlink():
             for directory, dirs, files in os.walk(path, followlinks=False):
                 for name in dirs + files:
-                    os.utime(Path(directory) / name, (timestamp, timestamp), **nofollow)
+                    try:
+                        os.utime(Path(directory) / name, (timestamp, timestamp), **nofollow)
+                    except FileNotFoundError:
+                        continue  # git can delete its own temp files between os.walk and utime
         os.utime(path, (timestamp, timestamp), **nofollow)
 
     def repo(self):
