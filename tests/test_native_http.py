@@ -221,6 +221,18 @@ class BareRequest(unittest.TestCase):
                     self.call(provider, slug, var, srv, json_mode=False, meta=meta)
                 self.assertEqual(meta, {"model": None, "reasoning_tokens": None})
 
+    def test_a_usage_field_that_is_not_an_object_reads_as_empty(self):
+        for provider, slug, var in self.CASES:
+            for weird in ("oops", ["x"], 7):
+                with self.subTest(provider=provider, weird=weird):
+                    data = self.reply(provider)
+                    data["usageMetadata" if provider == "gemini" else "usage"] = weird
+                    meta = {}
+                    with FakeProvider([Reply(200, data)]) as srv:
+                        text, usage = self.call(provider, slug, var, srv, json_mode=False, meta=meta)
+                    self.assertEqual((text, usage["input_tokens"], usage["output_tokens"]), ("ok", 0, 0))
+                    self.assertEqual(meta["reasoning_tokens"], None)
+
 
 class KeyLookupOrder(unittest.TestCase):
     """Key store, then the wrapper's key file, then ~/Projects/.env (the gask.sh/mask.sh/oask.sh order and length rule)."""

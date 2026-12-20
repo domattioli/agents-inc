@@ -132,10 +132,10 @@ def _gemini_reply(data: dict) -> tuple[str, dict]:
     cands = data.get("candidates") or []
     parts = ((cands[0] or {}).get("content") or {}).get("parts") or [] if cands else []
     text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought"))
-    meta = data.get("usageMetadata") or {}
-    usage = {"input_tokens": int(meta.get("promptTokenCount") or 0),
-             "cached_input_tokens": int(meta.get("cachedContentTokenCount") or 0),
-             "output_tokens": int(meta.get("candidatesTokenCount") or 0) + int(meta.get("thoughtsTokenCount") or 0)}
+    meta = _obj(data.get("usageMetadata"))
+    usage = {"input_tokens": _count(meta.get("promptTokenCount")) or 0,
+             "cached_input_tokens": _count(meta.get("cachedContentTokenCount")) or 0,
+             "output_tokens": (_count(meta.get("candidatesTokenCount")) or 0) + (_count(meta.get("thoughtsTokenCount")) or 0)}
     if not text.strip():
         reason = (cands[0] or {}).get("finishReason") if cands else (data.get("promptFeedback") or {}).get("blockReason")
         raise StepError(EXIT_FAIL, f"WB_NATIVE_EMPTY_REPLY: the provider returned no text ({reason or 'no candidate'})")
@@ -161,11 +161,11 @@ def _chat_reply(data: dict) -> tuple[str, dict]:
     if isinstance(content, list):  # Mistral can answer with typed chunks
         content = "".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type", "text") == "text")
     text = content if isinstance(content, str) else ""
-    meta = data.get("usage") or {}
+    meta = _obj(data.get("usage"))
     details = meta.get("prompt_tokens_details")
     cached = details.get("cached_tokens") if isinstance(details, dict) else 0
-    usage = {"input_tokens": int(meta.get("prompt_tokens") or 0), "cached_input_tokens": int(cached or 0),
-             "output_tokens": int(meta.get("completion_tokens") or 0)}
+    usage = {"input_tokens": _count(meta.get("prompt_tokens")) or 0, "cached_input_tokens": _count(cached) or 0,
+             "output_tokens": _count(meta.get("completion_tokens")) or 0}
     if not text.strip():
         reason = first.get("finish_reason") or ((data.get("error") or {}).get("message") if isinstance(data.get("error"), dict) else None)
         raise StepError(EXIT_FAIL, f"WB_NATIVE_EMPTY_REPLY: the provider returned no text ({reason or 'no choice'})")
@@ -185,15 +185,20 @@ def _count(value) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _obj(value) -> dict:
+    """A provider field that should be an object; anything else reads as empty."""
+    return value if isinstance(value, dict) else {}
+
+
 def _fill_meta(provider: str, data: dict, meta: dict) -> None:
     """The answering model name and the reasoning part of the output tokens, from a parsed reply. None when the provider
     did not say: never a guess and never 0 (spec 060 FR-035)."""
     if provider == "gemini":
         name = data.get("modelVersion")
-        reasoning = _count((data.get("usageMetadata") or {}).get("thoughtsTokenCount"))
+        reasoning = _count(_obj(data.get("usageMetadata")).get("thoughtsTokenCount"))
     else:
         name = data.get("model")
-        details = (data.get("usage") or {}).get("completion_tokens_details")
+        details = _obj(data.get("usage")).get("completion_tokens_details")
         reasoning = _count(details.get("reasoning_tokens")) if isinstance(details, dict) else None
     meta["model"] = name if isinstance(name, str) and name else None
     meta["reasoning_tokens"] = reasoning
