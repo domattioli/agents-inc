@@ -591,9 +591,7 @@ function trimBody(body: string): string {
 // sections goes. Never throws: on a bad input the messages pass unchanged.
 export function trimReminders(messages: readonly Msg[]): Msg[] {
   try {
-    const trimBlock = (b: Block): Block | null => {
-      if (b.type !== 'text' || typeof b.text !== 'string') return b
-      const src = b.text
+    const trimText = (src: string): string => {
       let text = ''
       let at = 0
       for (const s of reminderSpans(src).spans) {
@@ -601,7 +599,23 @@ export function trimReminders(messages: readonly Msg[]): Msg[] {
         text += src.slice(at, s.start) + (trimmed.trim() === '' ? '' : `<system-reminder${s.attrs}>${trimmed}</system-reminder${s.attrs}>`)
         at = s.end
       }
-      text += src.slice(at)
+      return text + src.slice(at)
+    }
+    // A host reminder can ride inside a tool result (a Read of 5 lines came back with about 20k chars of agent list, MCP
+    // notes and skills list). The result block stays, even when emptied: its call needs an answer.
+    const trimResult = (content: unknown): unknown => {
+      if (typeof content === 'string') return trimText(content)
+      if (!Array.isArray(content)) return content
+      return content.map(c => (c && typeof c === 'object' && (c as Block).type === 'text' && typeof (c as Block).text === 'string' ? { ...c, text: trimText((c as Block).text as string) } : c))
+    }
+    const trimBlock = (b: Block): Block | null => {
+      if (b.type === 'tool_result') {
+        const content = trimResult(b.content)
+        return JSON.stringify(content) === JSON.stringify(b.content) ? b : { ...b, content }
+      }
+      if (b.type !== 'text' || typeof b.text !== 'string') return b
+      const src = b.text
+      const text = trimText(src)
       return text.trim() === '' && src.trim() !== '' ? null : { ...b, text }
     }
     return messages.map(m => ({ ...m, content: (m.content ?? []).map(trimBlock).filter((b): b is Block => b !== null) }))

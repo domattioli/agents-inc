@@ -18,6 +18,7 @@ All notable changes to this project are recorded here. The format follows
 - `render_dispatch.py --prompt-mode extensive|compact|reference` and a private prompt audit compare prompt sizes. The default stays `extensive`.
 - `agents-inc ledger append --evidence <url-or-path>` (repeatable) stores pointers to a delegate's output on the return row. A pointer is never fetched or checked and never counts as a verdict (#250).
 - `agents-inc run --prompt-file <path>` reads the prompt from a file instead of stdin. A missing or non-regular file exits 2 before any model call (#234).
+- `agents-inc run --model <free slug>` sends your prompt unchanged as one message to a free Gemini, Mistral or OpenRouter model and prints only the reply. It writes a usage record (`usage.json` in a run directory, and `--usage-out <file>`), counts toward the daily cap and exits 75 at the cap. `--classification` checks a `native deny` record and a confidential grant. `agents-inc caps` shows each cap and today's count, and a `daily_caps` setting in `settings.json` overrides the cap for every free route (#244).
 
 ### Breaking
 

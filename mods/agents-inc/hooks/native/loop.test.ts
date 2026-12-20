@@ -2,7 +2,7 @@
 // The hooks are captured from registerLoop through a stand-in `on` and driven with a stand-in `$`.
 import { expect, test } from 'claude-code/testing'
 import type { Adapter } from './adapter'
-import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, fullTools, guestTools, instructionFiles, taskText, trimReminders, noVerdict, AUTO_NOTE, salvage, SALVAGE_CAP, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
+import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, fullTools, render, guestTools, instructionFiles, taskText, trimReminders, noVerdict, AUTO_NOTE, salvage, SALVAGE_CAP, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
 
 import { fakeAdapter, harness } from './loop-harness'
 import type { Run } from './loop-harness'
@@ -681,6 +681,46 @@ test('stateless: both coordinator openings are dropped, with the id on both tags
 test('thread adapter: a skill section already cut to names stays unchanged', () => {
   const body = '\nThe following skills are available for use with the Skill tool:\nalpha, beta\n'
   expect(textOf(trimReminders([rem(body)] as never)[0] as never)).toBe(`<system-reminder>${body}</system-reminder>`)
+})
+
+// Host reminders appended inside a tool result reach the model too (luna Read, limit 5: 509 chars of file, ~20k of reminders).
+const readCall = (input: Record<string, unknown>) => ({ role: 'assistant', content: [{ type: 'tool_use', id: 'r1', name: 'Read', input }] })
+const readResult = (content: unknown) => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content }] })
+const FILE5 = '     1\talpha\n     2\tbeta\n     3\tgamma\n     4\tdelta\n     5\tepsilon\n'
+const EMBEDDED = '\n<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- alpha: does a thing\n- beta\n</system-reminder>\n<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded.\n\nWebFetch\nMonitor-DEFERRED-NAME\n</system-reminder>'
+test('thread adapter: a reminder inside a string tool result is trimmed, the file text stays byte-identical', () => {
+  const out = trimReminders([readCall({ limit: 5 }), readResult(FILE5 + EMBEDDED)] as never)
+  const content = (out[1].content[0] as { content: string }).content
+  expect(content.startsWith(FILE5)).toBe(true)
+  expect(content).toContain('alpha, beta')
+  expect(content).not.toContain('does a thing')
+  expect(content).not.toContain('Monitor-DEFERRED-NAME')
+  expect(out[1].content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'r1' })
+})
+test('thread adapter: a reminder inside a text block of a tool result is trimmed', () => {
+  const out = trimReminders([readResult([{ type: 'text', text: FILE5 + EMBEDDED }])] as never)
+  const text = ((out[0].content[0] as { content: { text: string }[] }).content[0]).text
+  expect(text.startsWith(FILE5)).toBe(true)
+  expect(text).not.toContain('Monitor-DEFERRED-NAME')
+})
+test('thread adapter: a tool result with no reminder is unchanged', () => {
+  const plain = [readCall({}), readResult(FILE5), readResult([{ type: 'text', text: 'ok' }, { type: 'image' }])]
+  expect(trimReminders(plain as never)).toEqual(plain)
+  const quoted = readResult('a file that mentions <system-reminder> as text, never closed')
+  expect(trimReminders([quoted] as never)).toEqual([quoted])
+})
+test('thread adapter: a tool result that was only a reminder stays, with empty text', () => {
+  const out = trimReminders([readResult('<system-reminder>\nThe following deferred tools are now available via ToolSearch.\nX-GONE\n</system-reminder>')] as never)
+  expect(out.length).toBe(1)
+  expect((out[0].content[0] as { content: string }).content).not.toContain('X-GONE')
+})
+test('render: a partial Read still carries its tag after the embedded reminder is trimmed', () => {
+  const msgs = trimReminders([readCall({ offset: 2, limit: 5 }), readResult(FILE5 + EMBEDDED)] as never)
+  const text = render(msgs)
+  expect(text).toContain('[partial Read (offset 2, limit 5)')
+  expect(text).toContain('epsilon')
+  expect(text).not.toContain('Monitor-DEFERRED-NAME')
+  expect(text.length).toBeLessThan(FILE5.length + 700)
 })
 
 test('thread adapter: a call to ToolSearch is not in the allowed names', async () => {
