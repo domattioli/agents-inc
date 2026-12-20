@@ -233,5 +233,23 @@ class TestPhaseRegistry(unittest.TestCase):
         self.assertEqual(base_lines, lines_with_args)
 
 
+    def test_implement_runs_on_workhorse_and_light_phases_stay_on_grunt(self):
+        """Code edits never default to the grunt rung (D78); checklist, tasks-to-issues and split stay on haiku."""
+        self.assertEqual(REGISTRY['implement'].model, 'sonnet')
+        for phase in ('checklist', 'tasks-to-issues', 'split'):
+            self.assertEqual(REGISTRY[phase].model, 'haiku', phase)
+
+    def test_skill_table_pins_implement_to_workhorse(self):
+        """The new-mode Execution Policy row names Workhorse for implement and Grunt for the light phases."""
+        text = (Path(__file__).parent.parent / 'SKILL.md').read_text(encoding='utf-8')
+        rows = {l.split('|')[1].strip(): l.split('|')[3].strip() for l in text.splitlines()
+                if l.startswith('| ') and l.count('|') >= 6 and l.split('|')[3].strip() in
+                ('Grunt', 'Workhorse', 'Orchestrator')}
+        self.assertEqual(rows['implement'], 'Workhorse')
+        for phase in ('checklist', 'tasks-to-issues', 'split'):
+            self.assertEqual(rows[phase], 'Grunt', phase)
+        self.assertNotIn('MUST go to a Haiku builder', text)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
