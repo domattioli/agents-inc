@@ -283,9 +283,12 @@ function resultText(content: unknown): string {
   return content.map(b => (b && typeof b === 'object' && typeof (b as Block).text === 'string' ? (b as Block).text : `[${(b as Block)?.type ?? 'block'}]`)).join('\n')
 }
 
+// The caller's declaration that a dispatch needs Bash: a line `NEEDS_BASH: yes` in the brief (no declaration: no Bash needed).
+export const declaresBash = (brief: string): boolean => /^\s*NEEDS[_ ]BASH:\s*(yes|true)\b/im.test(brief)
+
 const CLAUDE_FOR = 'terra to sonnet, sol and astra to opus, luna to haiku'
 
-// Auto mode cannot review a guest agent's Bash, Write or Edit calls, so the first refusal in the latest tool-result turn
+// Auto mode cannot review a guest agent's Bash calls, so the host refuses them; the first refusal in the latest tool-result turn
 // ends the run: a retry gets the same refusal. A user message with no tool result resets.
 export function noVerdict(messages: readonly Msg[]): string | null {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -297,7 +300,7 @@ export function noVerdict(messages: readonly Msg[]): string | null {
     if (!latest) return null
     const call = messages.flatMap(m => m.content ?? []).find(b => b.type === 'tool_use' && b.id === latest.tool_use_id)
     const name = typeof call?.name === 'string' ? call.name : 'tool'
-    return `the host refused this agent's ${name} call ("${resultText(latest.content).slice(0, 200)}"). Auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls. This is how auto mode works, not an outage, and a retry gets the same refusal. Send write work to a Claude agent (${CLAUDE_FOR}) or run without auto mode.`
+    return `the host refused this agent's ${name} call ("${resultText(latest.content).slice(0, 200)}"). Auto mode cannot review a Codex or free-model agent's Bash calls, so the host refuses them. This is how auto mode works, not an outage, and a retry or an allow rule gets the same refusal. Write and Edit inside the session's working directories work. Send work that needs Bash to a Claude agent (${CLAUDE_FOR}) or run without auto mode.`
   }
   return null
 }
@@ -1035,7 +1038,7 @@ export function registerLoop(on: Parameters<Register>[0], adapter: Adapter): voi
 
 // The hooks of every native type, registered once: the engine refuses a second registration of an event in one module
 // (`on("agent.spawn") registered twice`), so one set of hooks serves all adapters and picks the one that owns the agent.
-export const AUTO_NOTE = '\n\nNote: in auto mode the host refuses your Bash, Write and Edit calls outside the session scratchpad. Do read and review work, and put any file change in your report as a unified diff instead of writing it.'
+export const AUTO_NOTE = '\n\nNote: in auto mode the host refuses your Bash calls (no classifier verdict); a retry or an allow rule does not change that. Write and Edit work inside this session\'s working directories. Do read and review work and write files there, such as in a git-ignored .scratch/ folder, and leave work that needs Bash to a Claude agent: say in your report what you could not run.'
 
 export function registerLoops(on: Parameters<Register>[0], adapters: readonly Adapter[]): void {
   const byType = new Map<string, Adapter>(adapters.map(a => [stateFor(a).types[0], a]))
@@ -1107,7 +1110,8 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     }
     if (!stateFor(adapter).offered) return yield* next(e)
     const S = stateFor(adapter)
-    await ensureBegin($, adapter, id, taskText((await $.session.messages({ agentId: id, as: 'api' }).catch(() => [])) as Msg[]))
+    const brief0 = taskText((await $.session.messages({ agentId: id, as: 'api' }).catch(() => [])) as Msg[])
+    await ensureBegin($, adapter, id, brief0)
     await loadHandles($ as unknown as HandleIO, S, adapter)
     const bound = S.agents.get(id)
     if (bound && (bound.state === 'retired' || bound.provider !== adapter.provider || bound.nickname !== S.agent)) {
@@ -1119,12 +1123,13 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       return { turnId: e.turnId, index: e.index, answer: text, toolUses: [], stopReason: 'end_turn', usage: null }
     }
 
-    // Circuit breaker: after a no-verdict stop in this session, a write task is refused with the Claude rung to use; a
-    // read-only task (no write directories) runs. One gate call per agent; a failed call lets the step run.
+    // Circuit breaker: after a Bash refusal in this session, a dispatch whose brief declares it needs Bash (a line
+    // `NEEDS_BASH: yes`) is refused with the Claude rung to use; any other task runs. The brief is the carrier because it
+    // is the one thing the caller writes and this hook already reads. One gate call per agent; a failed call lets the step run.
     if (adapter.provider === 'codex' && !gated.has(id)) {
       gated.add(id)
-      const write = (S.dirs.get(id) ?? S.writeDirs).length > 0
-      const g = await verbCli($, adapter, ['gate', '--model', S.agent, '--session', S.sessionId, ...(write ? ['--write'] : [])]).then(r => (r.code === 0 ? JSON.parse(r.out) as { action?: string; text?: string } : null), () => null)
+      const bash = declaresBash(brief0)
+      const g = await verbCli($, adapter, ['gate', '--model', S.agent, '--session', S.sessionId, ...(bash ? ['--bash'] : [])]).then(r => (r.code === 0 ? JSON.parse(r.out) as { action?: string; text?: string } : null), () => null)
       if (g?.action === 'reroute' && g.text) {
         const text = `${S.log} ${g.text} Step not sent.`
         yield { kind: 'text', index: 0, text }

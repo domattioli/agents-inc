@@ -522,7 +522,7 @@ def run_cli(paths: InstallPaths, args) -> int:
             return 0
         if verb == "gate":
             if nick is None: raise ValueError("native gate needs --model")
-            print(json.dumps(no_verdict.gate(paths, nick, args.write, args.session)))
+            print(json.dumps(no_verdict.gate(paths, nick, args.bash, args.session)))
             return 0
         if verb == "status":
             if nick is None:

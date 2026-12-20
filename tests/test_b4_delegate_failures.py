@@ -94,10 +94,14 @@ class CircuitBreakerTest(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.paths = InstallPaths.for_home(Path(self._tmp.name))
 
-    def stop(self, ts, session='s1', rung='terra'):
-        no_verdict.record(self.paths, rung, 'Write', session, now=ts)
+    def stop(self, ts, session='s1', rung='terra', tool='Bash'):
+        no_verdict.record(self.paths, rung, tool, session, now=ts)
 
-    def test_one_stop_reroutes_that_session_only(self):
+    def test_bash_refusal_without_the_flag_keeps_the_rung(self):
+        self.stop(1000)
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', False, 's1')['action'], 'allow')
+
+    def test_bash_refusal_with_the_flag_reroutes_that_session_only(self):
         self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 's1')['action'], 'allow')
         self.stop(1000)
         g = no_verdict.gate(self.paths, 'terra', True, 's1')
@@ -106,17 +110,24 @@ class CircuitBreakerTest(unittest.TestCase):
         self.assertEqual(no_verdict.gate(self.paths, 'terra', True, None)['action'], 'allow')
         self.assertEqual(no_verdict.gate(self.paths, 'sol', True, 's1')['action'], 'allow')
 
+    def test_non_bash_refusal_with_the_flag_keeps_the_rung(self):
+        for tool in ('Write', 'Edit', ''):
+            self.stop(1000, tool=tool)
+        self.assertEqual(no_verdict.refused_rungs(self.paths, 's1'), [])
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 's1')['action'], 'allow')
+        self.assertEqual(no_verdict.status_line(self.paths, 's1'), 'codex rungs: no auto-mode refusals recorded')
+
     def test_no_time_expiry(self):
         self.stop(0)
         self.assertEqual(no_verdict.refused_rungs(self.paths, 's1'), ['terra'])
         self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 's1')['action'], 'reroute')
 
-    def test_reroute_mapping_and_read_only_allowed(self):
+    def test_reroute_mapping_and_unflagged_allowed(self):
         for rung, claude in (('terra', 'sonnet'), ('sol', 'opus'), ('astra', 'opus'), ('luna', 'haiku')):
             self.stop(0, rung=rung)
             g = no_verdict.gate(self.paths, rung, True, 's1')
             self.assertEqual((g['action'], g['to']), ('reroute', claude))
-            self.assertIn(f'Auto mode refused writes from {rung} in this session; use {claude}', g['text'])
+            self.assertIn(f'Auto mode refused Bash from {rung} in this session; use {claude}', g['text'])
             self.assertEqual(no_verdict.gate(self.paths, rung, False, 's1')['action'], 'allow')
         self.assertEqual(no_verdict.gate(self.paths, 'gemini', True, 's1')['action'], 'allow')
 
@@ -125,11 +136,12 @@ class CircuitBreakerTest(unittest.TestCase):
         for text in (no_verdict.status_line(self.paths, 's1'), no_verdict.status_line(self.paths, 'other'),
                      no_verdict.gate(self.paths, 'terra', True, 's1')['text']):
             self.assertNotIn('degraded', text.lower()); self.assertNotIn('outage', text.lower())
-        self.assertEqual(no_verdict.status_line(self.paths, 's1'), 'auto mode refused writes from terra in this session; use sonnet')
+            self.assertNotIn('scratchpad', text.lower())
+        self.assertEqual(no_verdict.status_line(self.paths, 's1'), 'auto mode refused Bash from terra in this session; use sonnet for work that needs Bash')
 
     def test_loop_records_gates_and_salvages(self):
         text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
-        for expected in ('export function salvage(', 'SALVAGE_CAP = 20 * 1024', "['no-verdict', '--model'", "['gate', '--model'", "'--session', S.sessionId", "g?.action === 'reroute'"):
+        for expected in ('export function salvage(', 'SALVAGE_CAP = 20 * 1024', "['no-verdict', '--model'", "['gate', '--model'", "'--session', S.sessionId", "['--bash']", "g?.action === 'reroute'"):
             self.assertIn(expected, text)
 
 
