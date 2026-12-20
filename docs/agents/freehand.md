@@ -94,12 +94,14 @@ Quota fallback is dim and shows observation age (`~3m`), not a fresh reading;
 
 ### Session-cache layout
 
-Freehand's four left-hand rows are HIT (latest model call's cached-input rate),
-AVG (session input-weighted rate), READ (cached input tokens this session), and
-NEW (uncached input excluding reported cache writes). Missing evidence is `—`.
-The adjacent gauges have six cells; the left column is one character wider to
-keep readable spacing. The border title is the working-folder basename.
-Restart Freehand to load the updated adapter's cache payload.
+Freehand's six left-hand rows use the D107 labels: WARM (time left on the
+prompt cache), RISK (the latest call's prompt, rewritten after expiry), LAST
+(latest model call's cached-input rate), SESS (session input-weighted rate),
+SAVE (saving against uncached input) and WRIT (cache-write tokens). Missing
+evidence is `—`. The adjacent gauges have six cells; the left column is
+one character wider to keep readable spacing. The border title is the
+working-folder basename. Restart Freehand to load the updated adapter's cache
+payload.
 
 The Gemini column displays shared 5H/weekly quota observations, not four
 separate per-model allowances. Background refresh is bounded and rate-limited

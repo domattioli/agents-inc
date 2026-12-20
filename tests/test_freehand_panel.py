@@ -122,7 +122,7 @@ class RendererSessionTests(unittest.TestCase):
             self.assertIsNotNone(token_color)
             self.assertNotEqual(token_color.group(1),'38;2;128;128;136')
             self.assertNotIn('1.0M', text)
-            for label in ('HIT', 'AVG', 'READ', 'NEW', 'CPU', 'GPU'):
+            for label in ('WARM', 'RISK', 'LAST', 'SESS', 'SAVE', 'WRIT', 'CPU', 'GPU'):
                 self.assertIn(label, text)
             self.assertEqual(len(set(len(line) for line in text.splitlines())), 1, repr([(len(line), line) for line in text.splitlines()]))
 
