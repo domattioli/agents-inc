@@ -180,9 +180,13 @@ Choose the layout and up to three tables:
 ```bash
 agents-inc statusline list                        # built-in tables and layouts
 agents-inc statusline set anthropic openai free   # tables, left to right
-agents-inc statusline set --layout classic        # or freehand (the default)
+agents-inc statusline set --layout classic        # or session (the default)
+agents-inc statusline set --title anthropic=WORK  # table header; anthropic= restores CLAUDE
 agents-inc statusline show
 ```
+
+The table headers default to CLAUDE, OPENAI and GEMINI (OTHER for `free`). A
+header is at most 10 printable ASCII characters.
 
 The choices live in `~/.config/agents-inc/statusline.json`
 (`AGENTS_INC_STATUSLINE_SECTIONS` overrides the path). A table can also show

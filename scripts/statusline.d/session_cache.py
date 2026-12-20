@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code entry point for the agents-inc status line (the settings.json statusLine command).
 
-Layout "freehand" (the default) adds `_freehand_session` to the stdin payload: prompt-cache stats
+Layout "session" (the default) adds `_session` to the stdin payload: prompt-cache stats
 from the session transcript and its subagent transcripts. Per-model session values are left to the
 status line's own collector (a cache copy here would be one render behind). Layout "classic"
 passes the payload through unchanged. The layout comes from the user file read by sections.py.
@@ -64,7 +64,7 @@ def cache_metrics(transcript, sid):
         if sid:
             files = sorted(glob.glob(os.path.join(os.path.dirname(transcript), sid, "**", "*.jsonl"), recursive=True))
         files.append(transcript)  # main transcript last: HIT is its latest call
-    memo_path = MEMO_DIR / (os.path.basename(sid or "nosid") + ".freehand-cache")
+    memo_path = MEMO_DIR / (os.path.basename(sid or "nosid") + ".session-memo")
     try:
         memo = json.loads(memo_path.read_text())
         if not isinstance(memo, dict):
@@ -155,13 +155,13 @@ def miss_permille(hit):
 
 
 def layout():
-    """The user's layout choice; "freehand" when unset or unreadable."""
+    """The user's layout choice; "session" when unset or unreadable."""
     try:
         sys.path.insert(0, str(HERE))
         import sections
-        return sections.resolve()[0] or "freehand"
+        return sections.resolve()[0] or "session"
     except Exception:
-        return "freehand"
+        return "session"
     finally:
         if sys.path and sys.path[0] == str(HERE):
             sys.path.pop(0)
@@ -200,7 +200,7 @@ def main():
     if redo:
         metrics["redo"] = redo  # colour: cyan up to 20k, magenta from 200k, log scale
         metrics["redo_pm"] = int(min(max(math.log10(redo / 20000) * 1000, 0), 1000))
-    payload["_freehand_session"] = {"cache": metrics}
+    payload["_session"] = {"cache": metrics}
     out = json.dumps(payload)
     sys.exit(subprocess.run(["bash", str(SCRIPT)], input=out, text=True).returncode)
 

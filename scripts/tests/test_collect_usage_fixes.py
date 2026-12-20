@@ -52,6 +52,31 @@ def test_free_rows_all_gemini_variants(temp_dir, config_file, usage_db):
     assert 'mistral-large' not in models
 
 
+# agy-served Claude (backend gemini) is Gemini-table usage: no native Claude cell, total or dollar figure may move.
+def test_agy_claude_stays_out_of_the_claude_figures(temp_dir, config_file, usage_db, codex_dir):
+    now = time.time()
+    add_rows(usage_db, [('n1', now - 60, 'claude', 'claude-opus-5-5', 100)])
+    arg = ('--claude-h5-resets-at', str(now + 3600), '--session-start', str(int(now - 600)))
+    before = run(temp_dir, config_file, *arg)
+    add_rows(usage_db, [('antigravity:a', now - 30, 'gemini', 'claude-opus-5-5-low', 7000),
+                        ('antigravity:b', now - 30, 'gemini', 'claude-sonnet-5-5', 500),
+                        ('antigravity:c', now - 30, 'gemini', 'gemini-helium-high', 30)])
+    after = run(temp_dir, config_file, *arg)
+    for key in ('claude_today', 'claude_h5', 'claude_d7', 'claude_all'):
+        assert before.get(key) == after.get(key), key
+    assert before['provider_windows']['claude'] == after['provider_windows']['claude']
+    for model, cells in before['models'].items():
+        if model.startswith('claude-'):
+            assert {w: cells[w] for w in ('h5', 'd1', 'd7', 'd28', 'all', 'pace')} == {w: after['models'][model][w] for w in ('h5', 'd1', 'd7', 'd28', 'all', 'pace')}, model
+    rows = {r['model']: r for r in after['gemini_rows']}
+    assert set(rows) == {'claude-opus-5-5-low', 'claude-sonnet-5-5', 'gemini-helium-high'}
+    for window in ('all', 'session'):
+        assert after['gemini_windows'][window]['tokens'] - before['gemini_windows'][window]['tokens'] == 7530, window
+    # priced as Opus despite the effort suffix, not at the free-tier estimate
+    price = after['models']['claude-opus-5-5']['all']['cost'] / 100
+    assert abs(rows['claude-opus-5-5-low']['all']['equiv_cost'] - 7000 * price) < 1e-9
+
+
 # T6: a codex-backend row carrying a Claude model id must not change the Claude 5H cell (shared h5_models_data).
 def test_codex_rows_do_not_leak_into_claude_h5(temp_dir, config_file, usage_db, codex_dir):
     now = time.time()

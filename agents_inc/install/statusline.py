@@ -261,8 +261,19 @@ def _run_cli(args, out) -> int:
                 print(err, file=sys.stderr)
                 return 2
             update["sections"] = list(args.names)
+        if args.reset_titles:
+            update["titles"] = None
+        elif args.title:
+            if not hasattr(sections, "title_update"):
+                print("the installed status line has no titles; run `agents-inc statusline install` first", file=sys.stderr)
+                return 2
+            value, err = sections.title_update([item.partition("=")[::2] for item in args.title], path)
+            if err:
+                print(err, file=sys.stderr)
+                return 2
+            update["titles"] = value
         if not update:
-            print("set needs section names, --layout or --reset-sections", file=sys.stderr)
+            print("set needs section names, --layout, --title, --reset-sections or --reset-titles", file=sys.stderr)
             return 2
         sections.write_config(update, path)
         print("\n".join(sections.describe(path)), file=out)
@@ -275,12 +286,14 @@ def add_parser(subs) -> None:
     v = p.add_subparsers(dest="verb", required=True)
     q = v.add_parser("install", help="copy the status line to ~/.local/share/agents-inc/statusline and set statusLine in ~/.claude/settings.json (backup kept)")
     q.add_argument("--settings", help="settings.json to edit (default ~/.claude/settings.json)")
-    q.add_argument("--layout", choices=("freehand", "classic"), help="also store this layout in the user file")
+    q.add_argument("--layout", choices=("session", "classic"), help="also store this layout in the user file")
     q = v.add_parser("remove", help="restore the previous statusLine and delete the copied files")
     q.add_argument("--settings", help="settings.json to edit (default: the one in the receipt)")
-    q = v.add_parser("set", help="choose up to 3 tables (see list) and/or the layout")
+    q = v.add_parser("set", help="choose up to 3 tables (see list), the layout and/or table headers")
     q.add_argument("names", nargs="*", metavar="SECTION")
-    q.add_argument("--layout", choices=("freehand", "classic"))
+    q.add_argument("--layout", choices=("session", "classic"))
+    q.add_argument("--title", action="append", metavar="SECTION=NAME", help="table header, at most 10 printable characters; an empty NAME restores the default (repeatable)")
+    q.add_argument("--reset-titles", action="store_true", help="drop all custom table headers")
     q.add_argument("--reset-sections", dest="reset", action="store_true", help="drop the section choice (default tables)")
     v.add_parser("show", help="print the user file, its effective layout and sections, and the install state")
     v.add_parser("list", help="list the built-in sections, the custom section format and the layouts")

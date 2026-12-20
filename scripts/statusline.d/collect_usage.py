@@ -29,6 +29,13 @@ DEFAULT_CONFIG = {
     "gap_log": "~/.claude/statusline-domi.log"
 }
 
+# Claude served through Antigravity (the adapter records backend "gemini") belongs to the Gemini table: the route that
+# served the call decides, not the model id. Every native Claude query carries this clause.
+NATIVE_ONLY = "NOT (coalesce(backend,'') = 'gemini' AND coalesce(model,'') LIKE 'claude-%')"
+# Antigravity ids carry the effort ("claude-opus-5-5-low"): one model, one price.
+CLAUDE_EFFORT = re.compile(r"^(claude-[a-z]+-\d+(?:-\d+)?)-(?:low|medium|high|xhigh|max|thinking)$")
+AGY_PANEL_ID = re.compile(r"^(?:claude-|gemini-(?:\d+(?:\.\d+)?-)?(?:neon|carbon|helium|hydrogen|argon)(?:-|$))")
+
 def null_pace():
     return {"usd_per_day": None, "days": None, "hist_days": None, "all_cost": None, "source": None}
 
@@ -173,6 +180,7 @@ def load_prices(price_paths):
 def strip_model_version(model_id):
     if not model_id:
         return model_id
+    model_id = CLAUDE_EFFORT.sub(r"\1", model_id)
     parts = model_id.split("-")
     if len(parts) > 1 and len(parts[-1]) == 8 and parts[-1].isdigit():
         return "-".join(parts[:-1])
@@ -681,6 +689,7 @@ def main():
         first_ts = {"claude": None, "openai": None, "free": None}
 
         first_by_id = {}   # exact id -> earliest epoch over usage.db rows (any backend) and Codex threads
+        agy_first = {}     # the same for agy-served Claude, kept apart
         thr_all = {}       # exact id -> {"tokens", "cost", "has"}: lifetime thread totals priced by category (rollout) or uncached input (no rollout)
 
         def note_id_first(mid, epoch):
@@ -794,8 +803,7 @@ def main():
                 query_7d_details = """
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                    WHERE day >= date('now','localtime','-6 days')
-                """
+                    WHERE day >= date('now','localtime','-6 days') AND """ + NATIVE_ONLY
                 cur.execute(query_7d_details)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     tot = (i or 0) + (o or 0) + (cr or 0) + (cw or 0)
@@ -827,8 +835,7 @@ def main():
                 cur.execute("""
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                    WHERE day >= date('now','localtime')
-                """)
+                    WHERE day >= date('now','localtime') AND """ + NATIVE_ONLY)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     base_m = normalize_model(m) if m else None
                     if b == "claude" or (base_m and base_m in cfg["claude_models"]):
@@ -850,8 +857,7 @@ def main():
                 cur.execute("""
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                    WHERE day >= date('now','localtime')
-                """)
+                    WHERE day >= date('now','localtime') AND """ + NATIVE_ONLY)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     base_m = normalize_model(m) if m else None
                     if base_m and base_m in d1_models_data:
@@ -868,8 +874,7 @@ def main():
                 cur.execute("""
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                    WHERE day >= date('now','localtime','-27 days')
-                """)
+                    WHERE day >= date('now','localtime','-27 days') AND """ + NATIVE_ONLY)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     base_m = normalize_model(m) if m else None
                     # Provider-wide d28: same classification and cost model as the all-time block.
@@ -903,7 +908,7 @@ def main():
                 cur.execute("""
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                """)
+                    WHERE """ + NATIVE_ONLY)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     base_m = normalize_model(m) if m else None
                     if base_m and base_m in all_models_data:
@@ -917,9 +922,15 @@ def main():
                             all_models_data[base_m]["has_cost"] = True
 
                 # First usage per exact id, over every row of the id whatever backend it was stored under.
-                cur.execute("SELECT model, MIN(ts) FROM usage WHERE model IS NOT NULL AND model != '' GROUP BY model")
+                cur.execute("SELECT model, MIN(ts) FROM usage WHERE model IS NOT NULL AND model != '' AND " + NATIVE_ONLY + " GROUP BY model")
                 for _m, _ts in cur.fetchall():
                     note_id_first(normalize_model(_m), parse_iso_to_epoch(_ts))
+                # agy-served Claude keeps its own first-seen, so it never moves a native pace baseline.
+                cur.execute("SELECT model, MIN(ts) FROM usage WHERE NOT (" + NATIVE_ONLY + ") GROUP BY model")
+                for _m, _ts in cur.fetchall():
+                    _mid, _at = normalize_model(_m), parse_iso_to_epoch(_ts)
+                    if _at and (_mid not in agy_first or _at < agy_first[_mid]):
+                        agy_first[_mid] = int(_at)
 
                 # All-time cumulative use, priced at Anthropic API equivalents.
                 cur.execute("""
@@ -979,7 +990,8 @@ def main():
                           WHERE backend IN ('gemini', 'mistral', 'openrouter', 'ollama'))
                     GROUP BY backend, model
                     HAVING all_toks > 0
-                    ORDER BY CASE WHEN backend = 'gemini' AND model LIKE 'gemini-4-%' THEN 0 ELSE 1 END, all_toks DESC
+                    ORDER BY CASE WHEN backend = 'gemini' AND (model LIKE 'gemini-4-%' OR model LIKE 'gemini-helium-%' OR model LIKE 'claude-%')
+                                  THEN 0 ELSE 1 END, all_toks DESC
                 """
                 cur.execute(query_free)
                 free_rows = cur.fetchall()
@@ -1095,8 +1107,8 @@ def main():
                         cur.execute("""
                             SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                             FROM usage
-                            WHERE ts >= ? AND (backend='claude' OR model IN ({})) AND coalesce(backend,'') NOT IN ('codex','openai')
-                        """.format(','.join(['?' for _ in cfg["claude_models"]])), [claude_h5_start_iso] + cfg["claude_models"])
+                            WHERE ts >= ? AND (backend='claude' OR model IN ({})) AND coalesce(backend,'') NOT IN ('codex','openai') AND {}
+                        """.format(','.join(['?' for _ in cfg["claude_models"]]), NATIVE_ONLY), [claude_h5_start_iso] + cfg["claude_models"])
                         for b, m, i, o, cr, cw in cur.fetchall():
                             base_m = normalize_model(m) if m else None
                             if base_m and base_m in cfg["claude_models"]:
@@ -1494,11 +1506,22 @@ def main():
         if _fw["all"]["tokens"] < (_fw["d28"]["tokens"] or 0):
             _fw["all"] = dict(_fw["d28"])
 
-        _ft = {r["_fid"]: (first_by_id.get(r["_fid"]), r["d28"]["equiv_cost"], r["all"]["equiv_cost"]) for r in free_top4_d7 if r.get("_fid")}
+        def _agy_claude(r):
+            return r["backend"] == "gemini" and r["model"].startswith("claude-")
+        def _first(r):
+            return (agy_first if _agy_claude(r) else first_by_id).get(r.get("_fid"))
+        _ft, _ft_agy = {}, {}
         for r in free_top4_d7:
-            _fid = r.pop("_fid", None)
-            r["first_seen"] = first_by_id.get(_fid) if _fid else None
-            r["pace"] = compute_pace(_fid, _ft, now) if _fid else null_pace()
+            if r.get("_fid"):
+                table = _ft_agy if _agy_claude(r) else _ft
+                _, d28c, allc = table.get(r["_fid"], (None, None, None))  # effort variants of one id add up
+                add = lambda a, b: b if a is None else a if b is None else a + b
+                table[r["_fid"]] = (_first(r), add(d28c, r["d28"]["equiv_cost"]), add(allc, r["all"]["equiv_cost"]))
+        for r in free_top4_d7:
+            _fid = r.get("_fid")
+            r["first_seen"] = _first(r) if _fid else None
+            r["pace"] = compute_pace(_fid, _ft_agy if _agy_claude(r) else _ft, now) if _fid else null_pace()
+            r.pop("_fid", None)
 
         output = {
             "schema": 1,
@@ -1534,7 +1557,7 @@ def main():
                 "cost": openai_h5_data["cost"] if openai_h5_data["has_cost"] else None
             },
             "free_top4_d7": free_top4_d7[:4],
-            "gemini_rows": [r for r in free_top4_d7 if r["backend"] == "gemini" and r["model"].startswith("gemini-4-")],
+            "gemini_rows": [r for r in free_top4_d7 if r["backend"] == "gemini" and AGY_PANEL_ID.match(r["model"])],
             "cum_use": {
                 "tokens": int(cum_other["tokens"] + cum_openai_db["tokens"]),
                 "cost": (cum_other["cost"] + cum_openai_db["cost"]) if (cum_other["tokens"] + cum_openai_db["tokens"]) > 0 else None

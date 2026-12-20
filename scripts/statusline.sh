@@ -13,10 +13,13 @@ SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd 2>/dev/null)
 # AGENTS_INC_STATUSLINE_SECTIONS overrides the path; AGENTS_INC_STATUSLINE_CONFIG is the collector's own config, a different file.
 SL_USER_CFG="${AGENTS_INC_STATUSLINE_SECTIONS:-$HOME/.config/agents-inc/statusline.json}"
 sl_layout=""; skind=(); sw_cfg=(); stitle=(); clt=()
+# Table headers; the user file's "titles" overrides them (sections.py limits each to 10 printable ASCII characters).
+t_anthropic=CLAUDE; t_openai=OPENAI; t_gemini=GEMINI; t_free=OTHER
 if [ -f "$SL_USER_CFG" ] && [ -f "$SELF_DIR/statusline.d/sections.py" ]; then
   while IFS=$'\t' read -r _t _a _b _c; do
     case "$_t" in
       LAYOUT) sl_layout=$_a;;
+      TITLE) case "$_a" in anthropic) t_anthropic=$_b;; openai) t_openai=$_b;; gemini) t_gemini=$_b;; free) t_free=$_b;; esac;;
       SLOT) skind+=("$_a"); case "$_b" in ''|*[!0-9]*) _b=0;; esac; sw_cfg+=("$_b"); stitle+=("$_c");;
       CL) case "$_a$_b" in ''|*[!0-9]*) ;; *) clt[_a*6+_b]=$_c;; esac;;
     esac
@@ -76,7 +79,7 @@ if [ -f "$CACHE" ] && [ -n "$sid" ]; then
     jq -e --arg id "$cur_id_raw" '.models | has($id)' "$CACHE" >/dev/null 2>&1 || run_collector=1
   fi
 fi
-[ "$run_collector" -eq 1 ] && find "${HOME}/.claude/statusline-cache" \( -name "*.json" -o -name "*.freehand-cache" \) -mtime +7 -delete 2>/dev/null
+[ "$run_collector" -eq 1 ] && find "${HOME}/.claude/statusline-cache" \( -name "*.json" -o -name "*.session-memo" -o -name "*.freehand-cache" \) -mtime +7 -delete 2>/dev/null
 if [ "$run_collector" -eq 1 ] && [ -n "$sid" ] && [ -f "$SELF_DIR/statusline.d/collect_usage.py" ]; then
   if command -v timeout >/dev/null 2>&1; then runner=timeout
   elif command -v gtimeout >/dev/null 2>&1; then runner=gtimeout
@@ -100,11 +103,11 @@ if [ "$ingest_due" -eq 1 ] && [ -f "$SELF_DIR/statusline.d/ingest_usage.py" ]; t
   ( python3 "$SELF_DIR/statusline.d/ingest_usage.py" >/dev/null 2>&1 & ) 2>/dev/null
 fi
 
-native_session=$(printf '%s' "$input" | jq -c '._freehand_session//null' 2>/dev/null)
+native_session=$(printf '%s' "$input" | jq -c '._session//._freehand_session//null' 2>/dev/null)
 [ -n "$native_session" ] || native_session=null
 [ "$sl_layout" = classic ] && native_session=null
 panel_data=$(cat "$CACHE" 2>/dev/null)
-# Default sections: anthropic, openai, then the Gemini panel in the freehand layout, the free table otherwise.
+# Default sections: anthropic, openai, then the Gemini panel in the session layout, the free table otherwise.
 # free and gemini fill the same data table (index 8-11), so a config shows at most one of them (sections.py enforces it).
 if [ "${#skind[@]}" -eq 0 ]; then _third=free; [ "$native_session" != null ] && _third=gemini; skind=(anthropic openai "$_third"); sw_cfg=(0 0 0); stitle=("" "" ""); fi
 gemini_panel=0
@@ -123,6 +126,7 @@ dump=$(printf '%s' "$panel_data" | jq --argjson native "$native_session" -r '
  "PWC\t"+([("claude","openai","free") as $p|("h5","d1","d7","d28","all") as $w|(.provider_windows[$p][$w].cost|s)]|join("\t")),
  "HIST\t"+([(.history_days.claude|s),(.history_days.openai|s),(.history_days.free|s)]|join("\t")),
  ((.models//{})|to_entries[]|.key as $id|.value as $v|"MODEL\t"+([$id,($v.session.tokens|s),($v.session.cost|s),($v.d1.tokens|s),($v.d1.cost|s),($v.d7.tokens|s),($v.d7.cost|s),($v.d28.tokens|s),($v.d28.cost|s),($v.all.tokens|s),($v.all.cost|s),($v.h5.tokens|s),($v.session.tokens_noncache|s),($v.h5.cost|s),($v.pace.usd_per_day|s),($v.pace.days|s),($v.pace.hist_days|s),($v.pace.all_cost|s)]|join("\t"))),
+ "GSESS\t"+([(.gemini_windows.session.tokens|s),(.gemini_windows.session.cost|s)]|join("\t")),
  ((.free_top4_d7//[])[]|"FREE\t"+([(.model//""),(.tokens|s),(.session.tokens|s),((.session.equiv_cost//.session.cost)|s),(.d7.tokens|s),((.d7.equiv_cost//.d7.cost)|s),(.h5.tokens|s),(.d1.tokens|s),(.d1.equiv_cost|s),(.d28.tokens|s),(.d28.equiv_cost|s),(.all.tokens|s),(.all.equiv_cost|s),(.h5.equiv_cost|s),(.pace.usd_per_day|s),(.pace.days|s),(.pace.hist_days|s),(.pace.all_cost|s)]|join("\t")))
 ' 2>/dev/null)
 sncache=(— — — — — — — —); mtok=(0 0 0 0 0 0 0 0 0 0 0 0); mcost=(— — — — — — — — — — — —)
@@ -145,6 +149,7 @@ while IFS=$'\t' read -r kind a b c d e f g h i j k l m n o p q r s t u v w x y z
  MODEL) # exact ids from the cache, ranked by the collector: first 4 claude-* rows -> ANT (0-3), first 4 others -> OAI (4-7)
   case "$a" in claude*) if [ "$ci" -lt 4 ]; then x=$ci; ci=$((ci+1)); else x=; fi;; *) if [ "$oi" -lt 4 ]; then x=$((oi+4)); oi=$((oi+1)); else x=; fi;; esac
   [ -n "$x" ] && { mids[x]=$a; mtok[x]=$b; mcost[x]=$c; d1tok[x]=$d; d1cost[x]=$e; dtok[x]=$f; dcost[x]=$g; motok[x]=$h; mocost[x]=$i; altok[x]=$j; alcost[x]=$k; h5tok[x]=${l:-0}; sncache[x]=${m:-—}; h5cost[x]=${n:-—}; ppd[x]=${o:-—}; pdy[x]=${p:-—}; phs[x]=${q:-—}; pal[x]=${r:-—}; };;
+ GSESS) gs_tok=$a; gs_cost=$b;;
  FREE) [ "$fi" -lt 4 ] && { fmod[fi]=$a; ftok[fi]=$b; fstok[fi]=$c; fscost[fi]=$d; fdtok[fi]=$e; fdcost[fi]=$f; x=$((fi+8)); mtok[x]=$c; mcost[x]=$d; dtok[x]=$e; dcost[x]=$f; h5tok[x]=${g:-0}; d1tok[x]=${h:-0}; d1cost[x]=${i:-—}; motok[x]=${j:-0}; mocost[x]=${k:-—}; altok[x]=${l:-0}; alcost[x]=${m:-—}; h5cost[x]=${n:-—}; ppd[x]=${o:-—}; pdy[x]=${p:-—}; phs[x]=${q:-—}; pal[x]=${r:-—}; fi=$((fi+1)); };;
  esac
 done <<EOF
@@ -223,9 +228,10 @@ ramp2_color(){ local t=$1 v; case "$t" in *.*) t=$(awk -v t="$t" 'BEGIN{printf "
 ramp_color(){ ramp_c "$1"; printf %s "$_c"; }
 # Percent colour for bars: the cyan -> magenta pressure ramp (operator: bars keep this mapping). Missing or non-numeric: dim.
 level(){ case "$1" in ""|—|null|*[!0-9.]*) printf %s "$CD";; *) ramp_color "$((${1%.*}*10))";; esac; }
-# Model-name tier scale: teal lightness (blue-green, separate from the cyan->magenta pressure ramp). Top tier brightest.
-teal_color(){ local t=$1; fg "$((60+70*t/1000))" "$((120+125*t/1000))" "$((130+75*t/1000))"; }
-CT1=$(teal_color 1000); CT2=$(teal_color 750); CT3=$(teal_color 500); CT4=$(teal_color 250); CT5=$(teal_color 0)
+# Model-name tier scale: teal lightness (blue-green, separate from the cyan->magenta pressure ramp). Six steps, brightness
+# falls strictly. 256 mode names its cube index: the computed cube gives neighbours that look the same.
+teal_color(){ local t=$1; if [ "$CMODE" = 256 ]; then printf '\033[38;5;%dm' "$2"; else fg "$((60+70*t/1000))" "$((120+125*t/1000))" "$((130+75*t/1000))"; fi; }
+CT1=$(teal_color 1000 195); CT2=$(teal_color 750 86); CT3=$(teal_color 500 79); CT4=$(teal_color 250 73); CT5=$(teal_color 0 66); CT6=$(teal_color -250 23)
 # Colour rules (SPEC.md "Token colour model"). Window order SESS 5H 1D 7D 28D ALL; value i of a call belongs to column (i mod 6).
 # Both helpers: missing, zero, negative or non-numeric ("—", "null", "") -> NA (renders CD) and is left out of the column's set.
 # Tokens, sharecols: LOG share of the column max. Used for the ALL column only (model cells in SESS to 28D use modelpace, Σ and dollar cells use pacecols). Set = the 12 model cells (Σ cells leave the set). permille = clamp(int(1000*(1+log10(v/max)/3)),0,1000); v>=max -> exactly 1000 (float guard).
@@ -262,16 +268,23 @@ modelpace(){ local ss=$1 mm=$2; shift 2; printf '%s\n' "$@" | awk -v ss="$ss" -v
    e=u*h/24}
   t=500+250*log(x/e)/log(2);if(t>1000)t=1000;if(t<0)t=0;print int(t)}}'; }
 ramp_t(){ case "$1" in NA) _c=$CD;; *) ramp_c "$1";; esac; }
-# Presentation tier colors: Argon/Hydrogen/Carbon/Neon share CT1/2/3/4 with Astra/Sol/Terra/Luna.
+# Presentation tier colors: by model name (SPEC.md "Color model"), brightest first.
+#   CT1 Carbon, Astra, Fable · CT2 Neon, Opus · CT3 Argon, Sol, Sonnet · CT4 Terra · CT5 Helium, Luna, Haiku · CT6 Hydrogen
 # This display mapping does not change governed routing or model availability.
-# Tier color: classify by model display name (case-insensitive substring match)
-tier_color(){ local name="$1" lower; lower=" $(printf '%s' "$name" | LC_ALL=C tr '[:upper:]-_:/' '[:lower:]    ') "  # ids -> words, padded so " pro " matches as a word
+# Tier color: classify by model display name (case-insensitive, first match wins). Named models first, so a generic word cannot override them.
+tier_color(){ local name="$1" lower; lower=" $(printf '%s' "$name" | LC_ALL=C tr '[:upper:]-_:/' '[:lower:]    ') "  # ids -> words, padded so " pro " and " sol " match as words
  case "$lower" in
+  *carbon*|*astra*|*fable*) printf %s "$CT1";;
+  *neon*|*opus*) printf %s "$CT2";;
+  *argon*|*" sol "*|*sonnet*) printf %s "$CT3";;
+  *terra*) printf %s "$CT4";;
+  *helium*|*luna*|*haiku*) printf %s "$CT5";;
+  *hydrogen*) printf %s "$CT6";;
   *lite*|*ministral*) printf %s "$CT5";;
-  *fast*|*flash*|*haiku*|*luna*|*neon*) printf %s "$CT4";;
-  *argon*|*fable*|*astra*|*ultra*|*behemoth*|*flagship*|*"mistral large"*|*"deepseek pro"*) printf %s "$CT1";;
-  *hydrogen*|*opus*|*sol*|*" pro "*|*maverick*|*"deepseek v4"*|*"mistral medium"*|grok) printf %s "$CT2";;
-  *carbon*|*sonnet*|*terra*|*scout*|*standard*|*"deepseek chat"*|*"mistral small"*) printf %s "$CT3";;
+  *fast*|*flash*) printf %s "$CT4";;
+  *ultra*|*behemoth*|*flagship*|*"mistral large"*|*"deepseek pro"*) printf %s "$CT1";;
+  *" pro "*|*maverick*|*"deepseek v4"*|*"mistral medium"*|grok) printf %s "$CT2";;
+  *scout*|*standard*|*"deepseek chat"*|*"mistral small"*) printf %s "$CT3";;
   *) printf %s "$CN";;
  esac
 }
@@ -408,6 +421,11 @@ for o in 0 4 8; do
   if [ "$w" != mcost ]; then wi=$((${#CSUM[@]}%6-1)); pv=${pwc[pb+wi]:-—}; pwnum "$pv" && v=$(pwmax "$pv" "$v"); fi
   CSUM+=("$v"); done
 done
+# GEMINI SESS covers every agy/Gemini call of the session, including models outside the four rows.
+if [ "$gemini_panel" -eq 1 ] && [ "$sess_ok" -eq 1 ]; then
+ pwnum "${gs_tok:-}" && TSUM[12]=$(pwmax "$gs_tok" "${TSUM[12]}")
+ pwnum "${gs_cost:-}" && CSUM[12]=$(pwmax "$gs_cost" "${CSUM[12]}")
+fi
 # Model cells: one sharecols (log share) call over the 72 model values; only the ALL column (i mod 6 = 5) takes its colour. Window columns are set by modelpace below.
 _i=0; for x in $(sharecols "${_hv[@]}"); do if [ $((_i%6)) -eq 5 ]; then ramp_t "$x"; MH+=("$_c"); else MH+=("$CD"); fi; _i=$((_i+1)); done
 # Σ and $ cells (provider totals): pace colour per provider (pacecols) on TSUM tokens and CSUM dollars; 28D neutral. ALL cells get log share across the 3 providers.
@@ -505,11 +523,11 @@ ant_rows[4]=$(LOCK7=$(pct "$cl7") LOCKR=$cl7_reset QSTALE=$cl5_stale QOBS=$cl5_o
 # 4. join and hard-cut at 8
 # gemini-flash-lite-latest -> GemFlLt · gemini-3.8-flash -> Gem38Fl · nvidia/nemotron-3-super-120b-a12b:free -> Nemo3Sup · codestral-latest -> Codstral
 fname(){
- [ "$1" = argon-unavailable ] && { printf "Argon ?"; return; }
- case "$1" in gemini-4-carbon-*|gemini-4-neon-*|gemini-4-hydrogen-*)
-  local family effort; case "$1" in *-carbon-*) family=Carbon;; *-neon-*) family=Neon;; *) family=Hydrog;; esac
-  case "${1##*-}" in low) effort=L;; medium) effort=M;; high) effort=H;; xhigh) effort=X;; *) effort=?;; esac
-  printf '%s-%s' "$family" "$effort"; return;; esac
+ # Gemini ids: family and version from the id ("Neon 4"; Helium ids carry no version). Effort variants share one name.
+ local id=$1 f re='^gemini-(([0-9]+(\.[0-9]+)?)-)?(neon|carbon|helium|hydrogen|argon)(-|$)'
+ if [[ $id =~ $re ]]; then f=${BASH_REMATCH[4]}; printf '%s%s' "$(printf %s "${f:0:1}" | LC_ALL=C tr a-z A-Z)${f:1}" "${BASH_REMATCH[2]:+ ${BASH_REMATCH[2]}}"; return; fi
+ # Claude served through Antigravity reads as in the CLAUDE table.
+ case "$id" in claude-*) for f in low medium high xhigh max thinking; do id=${id%-$f}; done; model_label "$id"; printf %s "$_lbl"; return;; esac
  printf '%s' "$1" | awk -v L=8 'BEGIN{a["gemini"]="Gem";a["gemma"]="Gemma";a["flash"]="Fl";a["lite"]="Lt";a["pro"]="Pro";a["ultra"]="Ult";a["nano"]="Nano";a["mini"]="Mini"
   a["nemotron"]="Nemo";a["super"]="Sup";a["codestral"]="Codstral";a["mistral"]="Mist";a["ministral"]="Mnst";a["devstral"]="Devst";a["magistral"]="Magst"
   a["llama"]="Llama";a["deepseek"]="DS";a["qwen"]="Qwen";a["coder"]="Code";a["code"]="Code";a["chat"]="Chat";a["thinking"]="Thk";a["reasoning"]="Rsn";a["vision"]="Vis"
@@ -524,7 +542,7 @@ fname(){
   else{c=substr(t,2);gsub(/[aeiou]/,"",c);w[m]=toupper(substr(t,1,1)) substr(c,1,3)}}
  out="";for(i=1;i<=m;i++)out=out w[i];print substr(out,1,L)}'; }
 
-# Column widths: 19 (col1) + 43 (ANTROP) + 43 (OAI) + FREE (42 default; reset below to longest free name + 30) + 3 separators.
+# Column widths: 19 (col1) + 43 (CLAUDE) + 43 (OPENAI) + FREE (42 default; reset below to longest free name + 30) + 3 separators.
 ws=(19 43 43 42); SEP="${CS}│${R}"
 cell(){ local w=$1 label=$2 value=$3 color=$4 vw name=${5:-cell};if [ -z "$label" ];then printf '%s' "$color";pad "$w" "$value" "$name" "$6";printf %s "$R";return;fi;vw=$((w-${#label}-1));printf '%s%s%s %s' "$CN" "$label" "$R" "$color";pad "$vw" "$value" "$name" "$6";printf %s "$R"; }
 # row <1-6> <col1 label> <col1 value> <col1 colour> [...]: the left column, then one cell per shown slot (skind).
@@ -559,12 +577,12 @@ else sess_time="${sess_s}s"; fi
 _clkp=$(awk -v s="$sess_s" 'BEGIN{if(s<=0){print 0;exit}t=500+500*log(s/3600)/log(6);if(t<0)t=0;if(t>1000)t=1000;print int(t)}'); ramp_c "$_clkp"; sess_color=$BOLD$_c
 # Top border carries the col4/col5 column labels. Col4 starts at inner offset 58, col5 at 94.
 thdr(){ local L o="═ $1 $(rep ═ $((${2:-12}-3-${#1})))"; for L in SESS 5H 1D 7D 28D ALL; do o+="$(rep ═ $((5-${#L})))$L"; done; printf '%s' "$o"; }  # 42 visible
-# FREE has no countdown/bar cell, so its name column shrinks to the longest name (min 7 for the "═ FREE " header); Σ/$ sit under the last letter.
-fnw=8; [ "$gemini_panel" -eq 1 ] && fnw=13; for k in 0 1 2 3; do [ -n "${fmod[k]}" ] && { x=$(fname "${fmod[k]}"); [ "${#x}" -gt "$fnw" ] && fnw=${#x}; }; done; ws[3]=$((fnw+30))
+# FREE has no countdown/bar cell, so its name column shrinks to the longest name (min: its "═ <title> " header); Σ/$ sit under the last letter.
+other_header=$t_free; [ "$gemini_panel" -eq 1 ] && other_header=$t_gemini
+fnw=8; [ "$gemini_panel" -eq 1 ] && fnw=13; for k in 0 1 2 3; do [ -n "${fmod[k]}" ] && { x=$(fname "${fmod[k]}"); [ "${#x}" -gt "$fnw" ] && fnw=${#x}; }; done; [ "$((${#other_header}+3))" -gt "$fnw" ] && fnw=$((${#other_header}+3)); ws[3]=$((fnw+30))
 # sess_name: this session's name for the top-left slot (copy-paste address for other agents). STATUSLINE_SESSION_NAME overrides; else walk $PPID up <=6 hops to ~/.claude/sessions/<pid>.json, else match sessionId (payload session_id or transcript basename). ascii, trunc 14 cols, empty -> STATUS.
 sess_name(){ local p=$PPID i=0 f="" n="${STATUSLINE_SESSION_NAME:-}" s=$sid d="$HOME/.claude/sessions"; [ -n "$s" ]||{ s=${tpath##*/}; s=${s%.jsonl}; }; if [ -z "$n" ];then while [ "$i" -lt 6 ]&&[ "${p:-0}" -gt 1 ];do [ -f "$d/$p.json" ]&&{ f="$d/$p.json";break; };p=$(ps -o ppid= -p "$p" 2>/dev/null|tr -d ' ');i=$((i+1));done;[ -z "$f" ]&&[ -n "$s" ]&&f=$(grep -l "\"sessionId\":\"$s\"" "$d"/*.json 2>/dev/null|head -1);[ -n "$f" ]&&n=$(jq -r '.name//""' "$f" 2>/dev/null);fi;n=$(ascii "$n"|tr -s " ");n=${n% };n=${n# };[ -n "$n" ]||n=STATUS;trunc "$n" 14; }
 if [ "$native_session" != null ]; then ws[0]=20; fi
-other_header=OTHER; [ "$gemini_panel" -eq 1 ] && other_header=GEMINI
 sn=$(sess_name); vlen "$sn"  # slot: "═ <name> " + (16-len) ═ = 20 cols, same as "═ STATUS ═══════════"
 # Slot widths: anthropic and openai 43, free/gemini the longest free name + 30, custom its configured width.
 nsl=${#skind[@]}; sw=(); for ((k=0;k<nsl;k++)); do case "${skind[k]}" in anthropic|openai) sw[k]=${ws[1]};; free|gemini) sw[k]=${ws[3]};; *) sw[k]=${sw_cfg[k]:-30};; esac; done
@@ -572,8 +590,8 @@ nsl=${#skind[@]}; sw=(); for ((k=0;k<nsl;k++)); do case "${skind[k]}" in anthrop
 NCOL=$nsl; case "${COLUMNS:-}" in ''|*[!0-9]*) ;; *) _bw=$((ws[0]+nsl+2)); for ((k=0;k<nsl;k++)); do _bw=$((_bw+sw[k])); done; while [ "$NCOL" -gt 0 ] && [ "$_bw" -gt "$COLUMNS" ]; do NCOL=$((NCOL-1)); _bw=$((_bw-sw[NCOL]-1)); done;; esac
 hdr="═ $sn $(rep ═ $((ws[0]-3-_len)))"
 for ((k=0;k<NCOL;k++)); do case "${skind[k]}" in
- anthropic) hdr+="═$(thdr ANTROP "$onw")";;
- openai) hdr+="═$(thdr OPENAI "$onw")";;
+ anthropic) hdr+="═$(thdr "$t_anthropic" "$onw")";;
+ openai) hdr+="═$(thdr "$t_openai" "$onw")";;
  free|gemini) hdr+="═$(thdr "$other_header" "$fnw")";;
  *) hdr+="══ ${stitle[k]} $(rep ═ $((sw[k]-3-${#stitle[k]})))";;
 esac; done
@@ -597,7 +615,7 @@ EOF
 else
  free_rows[4]=$(NW=$fnw tsum 12 -); free_rows[5]=$(NW=$fnw csum 12 ecost -)
 fi
-# Freehand session layout: 10-character metric + 10-character six-cell gauge.
+# Session layout: 10-character metric + 10-character six-cell gauge.
 if [ "$native_session" != null ]; then GAUGE_WIDTH=6; fi
 IFS=$'\037' read -r nm_now nm_hit nm_save nm_writ pm_now pm_hit pm_save pm_writ <<EOF
 $(printf '%s' "$native_session" | jq -r '[(.cache.now//"—"),(.cache.hit//"—"),(.cache.save//"—"),(.cache.writ//"—"),(.cache.now_pm//""),(.cache.hit_pm//""),(.cache.save_pm//""),(.cache.writ_pm//"")]|map(tostring)|join("\u001f")' 2>/dev/null)
@@ -612,7 +630,7 @@ session_metric(){
  esac
  printf '%s%-4s %s%s%s %s' "$CN" "$label" "$color" "$(pad_left 4 "$value")" "$R" "$R"
 }
-# Freehand left column, rows 1-6: WARM (time left on the prompt cache), RISK (tokens written again after that), LAST, SESS, SAVE, WRIT.
+# Session layout left column, rows 1-6: WARM (time left on the prompt cache), RISK (tokens written again after that), LAST, SESS, SAVE, WRIT.
 if [ "$native_session" != null ]; then
  IFS=$'\037' read -r cold_at cold_ttl redo redo_pm <<EOF
 $(printf '%s' "$native_session" | jq -r '[(.cache.cold_at//""),(.cache.ttl//""),(.cache.redo//"—"),(.cache.redo_pm//"")]|map(tostring)|join("\u001f")' 2>/dev/null)

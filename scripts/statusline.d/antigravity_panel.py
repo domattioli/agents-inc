@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -56,7 +57,7 @@ WINDOWS = ('session', 'h5', 'd1', 'd7', 'd28', 'all')
 
 
 def merge_variants(rows):
-    """One row per family: add up its -low/-medium/-high variants. Unknown stays unknown."""
+    """One row per model and version: add up its effort variants. Unknown stays unknown."""
     def total(values):
         known = [v for v in values if valid_number(v)]
         return sum(known) if known else None
@@ -65,23 +66,70 @@ def merge_variants(rows):
     for key in WINDOWS:
         cells = [r.get(key) or {} for r in rows]
         merged[key] = {f: total([c.get(f) for c in cells]) for f in ('tokens', 'cost', 'equiv_cost')}
+    paces = [r['pace'] for r in rows if isinstance(r.get('pace'), dict)]
+    if len(paces) > 1:  # the baseline has to cover the same variants as the cells
+        pace = dict(paces[0])
+        for f, pick in (('usd_per_day', sum), ('all_cost', sum), ('days', max), ('hist_days', max)):
+            known = [p[f] for p in paces if valid_number(p.get(f))]
+            pace[f] = pick(known) if known else None
+        merged['pace'] = pace
     return merged
 
 
-def project(cache, quota, now):
-    rows = cache.get('gemini_rows') or cache.get('free_top4_d7', [])
-    selected = []
-    for family in ('neon', 'carbon', 'hydrogen', 'argon'):
-        found = [row for row in rows if str(row.get('model', '')).startswith('gemini-4-' + family + '-')]
+# The version is part of the id ("gemini-4-neon-low"); Helium ids carry none ("gemini-helium-high").
+GEMINI_ID = re.compile(r'^gemini-(?:(\d+(?:\.\d+)?)-)?(neon|carbon|helium|hydrogen|argon)(?:-|$)')
+CLAUDE_ID = re.compile(r'^(claude-[a-z]+-\d+(?:-\d+)?)(?:-|$)')
+FILL = ('neon', 'carbon', 'helium', 'hydrogen')  # families that hold an empty slot; Argon needs real usage
+
+
+def tokens_in(row, window):
+    value = (row.get(window) or {}).get('tokens')
+    return value if valid_number(value) else 0
+
+
+def used(row):
+    return any(tokens_in(row, w) for w in WINDOWS) or bool(row.get('tokens'))
+
+
+def panel_rows(rows):
+    """One candidate per Gemini family (its newest used version) and per agy-served Claude model, as merged rows
+    with a canonical id. Older Gemini versions stay in the totals (gemini_windows) only."""
+    gemini, claude = {}, {}
+    for row in rows:
+        if row.get('backend') not in (None, 'gemini'):
+            continue
+        model = str(row.get('model', ''))
+        found = GEMINI_ID.match(model)
         if found:
-            selected.append(merge_variants(found))
-        else:
-            # Argon is a display-only unavailable marker, NEVER a callable model ID.
-            model = 'argon-unavailable' if family == 'argon' else 'gemini-4-' + family + '-medium'
-            # A model never used is a real zero once the collector has Gemini totals; Argon stays unknown.
-            zero = 0 if family != 'argon' and isinstance(cache.get('gemini_windows'), dict) else None
-            empty = {'tokens': zero, 'cost': zero, 'equiv_cost': zero}
-            selected.append({'model': model, 'tokens': zero, **{key: dict(empty) for key in WINDOWS}})
+            version, family = found.group(1) or '', found.group(2)
+            gemini.setdefault(family, {}).setdefault(version, []).append(row)
+        elif CLAUDE_ID.match(model):
+            claude.setdefault(CLAUDE_ID.match(model).group(1), []).append(row)
+    out = []
+    for family, versions in gemini.items():
+        merged = {v: merge_variants(group) for v, group in versions.items()}
+        pool = [v for v in merged if used(merged[v])] or list(merged)
+        newest = max(pool, key=lambda v: tuple(int(p) for p in v.split('.') if p))
+        out.append(dict(merged[newest], model='gemini-' + (newest + '-' if newest else '') + family))
+    out.extend(dict(merge_variants(group), model=name) for name, group in claude.items())
+    return out
+
+
+def project(cache, quota, now):
+    candidates = panel_rows(cache.get('gemini_rows') or cache.get('free_top4_d7', []))
+    # The same ranking as the other tables: 28-day tokens, then all-time tokens, then id.
+    candidates = [c for c in candidates if used(c) or GEMINI_ID.match(c['model']) and GEMINI_ID.match(c['model']).group(2) != 'argon']
+    selected = sorted(candidates, key=lambda r: (-tokens_in(r, 'd28'), -tokens_in(r, 'all'), r['model']))[:4]
+    shown = {m.group(2) for m in (GEMINI_ID.match(r['model']) for r in selected) if m}
+    for family in FILL:
+        if len(selected) >= 4:
+            break
+        if family in shown:
+            continue
+        # A model never used is a real zero once the collector has Gemini totals. No id, so no version.
+        zero = 0 if isinstance(cache.get('gemini_windows'), dict) else None
+        empty = {'tokens': zero, 'cost': zero, 'equiv_cost': zero}
+        selected.append({'model': 'gemini-' + family, 'tokens': zero, **{key: dict(empty) for key in WINDOWS}})
     # A window with no tokens costs nothing: show 0, not a dash.
     gw = cache.get('gemini_windows') if isinstance(cache.get('gemini_windows'), dict) else {}
     for cell in gw.values():

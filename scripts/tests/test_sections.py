@@ -63,6 +63,26 @@ class Resolve(unittest.TestCase):
         self.assertIsNotNone(sections.validate_names([]))
 
 
+class Titles(unittest.TestCase):
+    def setUp(self):
+        self.path = os.path.join(tempfile.mkdtemp(), "statusline.json")
+
+    def test_cleaned_with_warnings(self):
+        write(self.path, {"titles": {"anthropic": "\x1b[31mA\u00e9B", "openai": "", "nope": "X", "gemini": 3}})
+        out, warnings = sections.titles(self.path)
+        self.assertEqual(out, {"anthropic": "AB"})
+        self.assertEqual(len(warnings), 4)
+        write(self.path, {"titles": []})
+        self.assertEqual(sections.titles(self.path)[0], {})
+
+    def test_update_merges_and_rejects(self):
+        write(self.path, {"titles": {"anthropic": "A"}})
+        self.assertEqual(sections.title_update([("openai", "B")], self.path), ({"anthropic": "A", "openai": "B"}, None))
+        self.assertEqual(sections.title_update([("anthropic", "")], self.path), (None, None))
+        for bad in [("nope", "X"), ("openai", "x" * 11), ("openai", "a\nb")]:
+            self.assertIsNotNone(sections.title_update([bad], self.path)[1], bad)
+
+
 class Custom(unittest.TestCase):
     def setUp(self):
         self.cache = os.path.join(tempfile.mkdtemp(), "c.json")
@@ -135,7 +155,7 @@ class Render(unittest.TestCase):
     def test_order_and_count(self):
         lines = render(self.home, write(self.cfg, {"sections": ["openai", "anthropic"]}))
         self.assertEqual(len(lines), 8)
-        self.assertLess(lines[0].index("OPENAI"), lines[0].index("ANTROP"))
+        self.assertLess(lines[0].index("OPENAI"), lines[0].index("CLAUDE"))
         self.assertNotIn("OTHER", lines[0])
         self.assertEqual(len({len(l) for l in lines}), 1)
 
@@ -157,7 +177,42 @@ class Render(unittest.TestCase):
     def test_narrow_terminal_drops_tables_from_the_right(self):
         lines = render(self.home, write(self.cfg, {"sections": ["openai", "anthropic"]}), extra={"COLUMNS": "70"})
         self.assertIn("OPENAI", lines[0])
-        self.assertNotIn("ANTROP", lines[0])
+        self.assertNotIn("CLAUDE", lines[0])
+
+    def test_titles_default_override_and_widths(self):
+        base = render(self.home, write(self.cfg, {}), entry="py")
+        for name in ("CLAUDE", "OPENAI", "GEMINI"):
+            self.assertIn("═ %s ═" % name, base[0])
+        for layout in ("session", "classic"):
+            plain = render(self.home, write(self.cfg, {"layout": layout}), entry="py")
+            named = render(self.home, write(self.cfg, {"layout": layout, "titles": {"anthropic": "ABCDEFGHIJKLMN", "openai": "My\tGPT"}}), entry="py")
+            self.assertIn("═ ABCDEFGHIJ ═", named[0])
+            self.assertIn("═ MyGPT ═", named[0])
+            self.assertEqual([len(l) for l in named], [len(l) for l in plain])
+            self.assertEqual(len({len(l) for l in named}), 1)
+        free = render(self.home, write(self.cfg, {"sections": ["free"], "titles": {"free": "LOCALMODEL"}}))
+        self.assertIn("═ LOCALMODEL ═", free[0])
+        self.assertEqual(len({len(l) for l in free}), 1)
+
+    def test_gemini_table_names_and_session_total(self):
+        import time
+        cache = os.path.join(self.home, '.claude/statusline-cache'); os.makedirs(cache)
+        cell = lambda n: {'tokens': n, 'cost': None, 'equiv_cost': None}
+        row = lambda m, n: dict({w: cell(n) for w in ('session', 'h5', 'd1', 'd7', 'd28', 'all')}, backend='gemini', model=m, tokens=n)
+        data = {'session_id': 'fx', 'generated_at': int(time.time()), 'models': {},
+                'gemini_rows': [row('gemini-4-neon-low', 500), row('gemini-helium-high', 400), row('claude-opus-5-5-low', 300),
+                                row('claude-sonnet-5-5', 200), row('gemini-4-carbon-low', 100)],
+                'gemini_windows': {w: {'tokens': 1500, 'cost': 0} for w in ('session', 'h5', 'd1', 'd7', 'd28', 'all')}}
+        Path(cache, 'fx.json').write_text(json.dumps(data))
+        lines = render(self.home, write(self.cfg, {'sections': ['gemini']}), payload={'session_id': 'fx'})
+        names = [l.split('│')[1][:13].rstrip() for l in lines[1:5]]
+        self.assertEqual(names, ['Neon 4', 'Helium', 'Opus 5.5', 'Sonnet 5.5'])
+        self.assertIn('Σ 2k', lines[5].split('│')[1].replace('   ', ' ').replace('  ', ' '))  # 1500, not the 1400 of the rows
+        self.assertEqual(len({len(l) for l in lines}), 1)
+
+    def test_session_payload_keys(self):
+        for key in ("_session", "_freehand_session"):
+            self.assertIn("WARM", render(self.home, write(self.cfg, {}), payload={"session_id": "sec-t", key: {"cache": {}}})[1], key)
 
 
 if __name__ == "__main__":

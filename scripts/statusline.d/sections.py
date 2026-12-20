@@ -3,23 +3,27 @@
 
 The status line draws a left column plus up to three tables ("slots"). The user file
 ~/.config/agents-inc/statusline.json (AGENTS_INC_STATUSLINE_SECTIONS overrides the path; the
-collector's own AGENTS_INC_STATUSLINE_CONFIG is a different file) holds two optional keys:
+collector's own AGENTS_INC_STATUSLINE_CONFIG is a different file) holds three optional keys:
 
-    {"layout": "freehand", "sections": ["anthropic", "openai", "gemini"]}
+    {"layout": "session", "sections": ["anthropic", "openai", "gemini"], "titles": {"anthropic": "WORK"}}
 
-layout: "freehand" (cache metrics in the left column; needs the session_cache.py entry point) or
-"classic" (session clock, directory and cache percentages). Absent: freehand through
+layout: "session" (cache metrics in the left column; needs the session_cache.py entry point) or
+"classic" (session clock, directory and cache percentages). Absent: session through
 session_cache.py, classic when statusline.sh runs alone.
 
 sections: 1 to 3 entries, each a built-in name or a custom object
 {"title": "NAME", "command": ["argv", ...], "width": 30, "ttl_s": 60}. Absent: anthropic,
-openai, then gemini (freehand with the Gemini panel) or free. free and gemini fill the same
+openai, then gemini (session with the Gemini panel) or free. free and gemini fill the same
 table, so one config shows at most one of them.
+
+titles: table headers per built-in section, printable ASCII, at most 10 characters. Defaults:
+CLAUDE, OPENAI, GEMINI and OTHER (free). A custom section carries its own "title".
 
 This file belongs to the user. A custom command runs with the user's rights, without a shell,
 with a 2 s timeout; its first 6 output lines fill the table. Only a user edit can set one.
 
-Usage: sections.py list | show | set <a> [<b> [<c>]] | layout <freehand|classic> | reset
+Usage: sections.py list | show | set <a> [<b> [<c>]] | layout <session|classic>
+       | title <section> [NAME] (no NAME restores the default) | reset
 Internal: sections.py shell (lines for statusline.sh). Python 3 standard library only.
 """
 import json
@@ -31,12 +35,14 @@ import tempfile
 import time
 
 BUILTINS = ("anthropic", "openai", "free", "gemini")
-LAYOUTS = ("freehand", "classic")
+LAYOUTS = ("session", "classic")
+TITLES = {"anthropic": "CLAUDE", "openai": "OPENAI", "gemini": "GEMINI", "free": "OTHER"}  # default headers
+TITLE_MAX = 10  # the 13-column name field of a table header, less "═ " and one space
 DESCRIPTIONS = {
-    "anthropic": "Claude models, 5H and 7D plan limits (header ANTROP)",
+    "anthropic": "Claude models, 5H and 7D plan limits (header CLAUDE)",
     "openai": "Codex / GPT models, 5H and 7D plan limits (header OPENAI)",
     "free": "top free-backend models from the usage DB (header OTHER)",
-    "gemini": "Gemini 4 families (Neon, Carbon, Hydrogen) with the Antigravity 5H/7D quota (header GEMINI)",
+    "gemini": "Antigravity models (Gemini families and Claude) with the Gemini 5H/7D quota (header GEMINI)",
 }
 SHARED_TABLE = ("free", "gemini")  # one data table: a config shows at most one of these
 WIDTH_MIN, WIDTH_MAX, WIDTH_DEFAULT = 10, 60, 30
@@ -96,7 +102,7 @@ def load(path=None):
 def resolve(path=None):
     """Return (layout, slots, warnings); never raises.
 
-    layout is "freehand", "classic" or None (unset). slots is a list of dicts with a "kind" key,
+    layout is "session", "classic" or None (unset). slots is a list of dicts with a "kind" key,
     or None when the file sets no usable sections (the renderer then draws its default)."""
     warnings = []
     try:
@@ -140,6 +146,51 @@ def resolve(path=None):
     if not slots:
         return layout, None, warnings + ["no usable section; using defaults"]
     return layout, slots, warnings
+
+
+def clean_title(text):
+    """A header as the status line draws it: printable ASCII, trimmed, at most TITLE_MAX characters."""
+    return _printable(text).strip()[:TITLE_MAX].rstrip()
+
+
+def titles(path=None):
+    """(header overrides by built-in name, warnings); never raises. An unusable file is reported by resolve()."""
+    try:
+        entries = load(path).get("titles")
+    except ValueError:
+        return {}, []
+    if entries is None:
+        return {}, []
+    if not isinstance(entries, dict):
+        return {}, ["titles must be an object; ignored"]
+    out, warnings = {}, []
+    for name, value in entries.items():
+        if name not in TITLES:
+            warnings.append("titles: unknown section %r; ignored" % name)
+            continue
+        title = clean_title(value) if isinstance(value, str) else ""
+        if not title:
+            warnings.append("titles: %s needs a printable name; default used" % name)
+            continue
+        if title != value:
+            warnings.append("titles: %s shortened to %r (printable ASCII, %d characters)" % (name, title, TITLE_MAX))
+        out[name] = title
+    return out, warnings
+
+
+def title_update(assignments, path=None):
+    """(new "titles" value, error) for (section, name) pairs; an empty name restores that default."""
+    merged = titles(path)[0]
+    for name, value in assignments:
+        if name not in TITLES:
+            return None, "unknown section for a title: %s (one of: %s)" % (name, ", ".join(TITLES))
+        if not value:
+            merged.pop(name, None)
+        elif clean_title(value) != value:
+            return None, "a title is 1 to %d printable ASCII characters, without outer spaces: %r" % (TITLE_MAX, value)
+        else:
+            merged[name] = value
+    return merged or None, None
 
 
 def run_custom(slot, now=None, cache_path=None):
@@ -211,11 +262,13 @@ def _run(command):
 
 
 def shell_lines(path=None):
-    """Tab-separated lines for statusline.sh: LAYOUT <name>, SLOT <kind> <width> <title>, CL <slot> <row> <text>."""
+    """Tab-separated lines for statusline.sh: LAYOUT <name>, TITLE <section> <header>,
+    SLOT <kind> <width> <title>, CL <slot> <row> <text>."""
     layout, slots, _ = resolve(path)
     out = []
     if layout:
         out.append("LAYOUT\t" + layout)
+    out.extend("TITLE\t%s\t%s" % item for item in titles(path)[0].items())
     for i, slot in enumerate(slots or []):
         if slot["kind"] == "custom":
             out.append("SLOT\tcustom\t%d\t%s" % (slot["width"], slot["title"]))
@@ -251,15 +304,17 @@ def describe(path=None):
     path = path or config_path()
     layout, slots, warnings = resolve(path)
     lines = ["config: %s (%s)" % (path, "present" if os.path.exists(path) else "absent, defaults")]
-    lines.append("layout: %s" % (layout or "default (freehand through session_cache.py, classic from statusline.sh alone)"))
+    lines.append("layout: %s" % (layout or "default (session through session_cache.py, classic from statusline.sh alone)"))
     if slots is None:
-        lines.append("sections: default (anthropic, openai, then gemini in freehand with the Gemini panel, else free)")
+        lines.append("sections: default (anthropic, openai, then gemini in session with the Gemini panel, else free)")
     for i, s in enumerate(slots or [], 1):
         if s["kind"] == "custom":
             lines.append("slot %d: custom %r width %d ttl %ss %s" % (i, s["title"], s["width"], s["ttl_s"], s["command"]))
         else:
             lines.append("slot %d: %s" % (i, s["kind"]))
-    lines.extend("warning: " + w for w in warnings)
+    custom_titles, title_warnings = titles(path)
+    lines.append("titles: %s" % ", ".join("%s=%s" % (k, custom_titles.get(k, v)) for k, v in TITLES.items()))
+    lines.extend("warning: " + w for w in warnings + title_warnings)
     return lines
 
 
@@ -268,6 +323,8 @@ def listing():
     lines.append("custom     object with title, command (argv list, no shell), width %d-%d, ttl_s; add it to %s by hand"
                  % (WIDTH_MIN, WIDTH_MAX, config_path()))
     lines.append("layouts:   %s" % ", ".join(LAYOUTS))
+    lines.append("titles:    %s (at most %d printable characters)"
+                 % (", ".join("%s=%s" % item for item in TITLES.items()), TITLE_MAX))
     return lines
 
 
@@ -310,13 +367,23 @@ def main(argv):
             return 2
         print("wrote %s: layout %s" % (write_config({"layout": argv[1]}), argv[1]))
         return 0
+    if cmd == "title":
+        if len(argv) not in (2, 3):
+            print("title takes a section and an optional name", file=sys.stderr)
+            return 2
+        value, err = title_update([(argv[1], argv[2] if len(argv) == 3 else "")])
+        if err:
+            print(err, file=sys.stderr)
+            return 2
+        print("wrote %s: titles %s" % (write_config({"titles": value}), value or "default"))
+        return 0
     if cmd == "reset":
         path = config_path()
         try:
             os.unlink(path)
         except FileNotFoundError:
             pass
-        print("removed %s; the default layout and sections apply" % path)
+        print("removed %s; the default layout, sections and titles apply" % path)
         return 0
     print(__doc__, file=sys.stderr)
     return 2

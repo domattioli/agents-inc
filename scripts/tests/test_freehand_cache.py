@@ -20,7 +20,7 @@ def a(mid, inp, rd, wr, w1h=0, typ='assistant'):
     return json.dumps({'type': typ, 'message': {'id': mid, 'usage': u}})
 
 
-class FreehandCache(unittest.TestCase):
+class SessionCache(unittest.TestCase):
     def metrics(self, lines):
         d = tempfile.mkdtemp()
         t = Path(d)/'t.jsonl'; t.write_text('\n'.join(lines) + '\n')

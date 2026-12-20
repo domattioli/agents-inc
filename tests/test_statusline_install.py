@@ -131,8 +131,21 @@ class StatuslineInstall(unittest.TestCase):
         self.assertIn("layout: classic", out)
         self.assertIn("installed: no", out)
         code, out = self.cli("list")
-        for name in ("anthropic", "openai", "free", "gemini", "custom", "freehand"):
+        for name in ("anthropic", "openai", "free", "gemini", "custom", "session"):
             self.assertIn(name, out)
+
+    def test_set_titles(self):
+        user = self.home / ".config/agents-inc/statusline.json"
+        code, out = self.cli("set", "--title", "anthropic=WORK", "--title", "openai=GPT")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(json.loads(user.read_text()), {"titles": {"anthropic": "WORK", "openai": "GPT"}})
+        self.assertIn("anthropic=WORK", out)
+        self.assertEqual(self.cli("set", "--title", "anthropic=WAY-TOO-LONG-NAME")[0], 2)
+        self.assertEqual(self.cli("set", "--title", "nope=X")[0], 2)
+        self.cli("set", "--title", "anthropic=")
+        self.assertEqual(json.loads(user.read_text()), {"titles": {"openai": "GPT"}})
+        self.cli("set", "--reset-titles")
+        self.assertEqual(json.loads(user.read_text()), {})
 
     def test_sections_env_var_names_the_user_file(self):
         other = self.home / "elsewhere.json"
@@ -149,7 +162,7 @@ class StatuslineInstall(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         lines = done.stdout.splitlines()
         self.assertEqual(len(lines), 8)
-        self.assertIn("ANTROP", lines[0])
+        self.assertIn("CLAUDE", lines[0])
 
     def test_offer_default_no(self):
         out = io.StringIO()

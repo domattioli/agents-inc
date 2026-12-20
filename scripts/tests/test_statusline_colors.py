@@ -5,13 +5,39 @@ import unittest
 SOURCE=(Path(__file__).parents[1]/'statusline.sh').read_text()
 
 class ColorTests(unittest.TestCase):
-    def test_google_family_names_share_existing_tier_colors(self):
+    def test_model_names_take_their_color_tier(self):
         start=SOURCE.index('tier_color(){')
         end=SOURCE.index('# Name colors:',start)
-        script='CT1=bright; CT2=upper; CT3=middle; CT4=dark; CT5=dull; CN=neutral;\n'+SOURCE[start:end]
-        for google,peer in [('gemini-4-neon-medium','luna'),('gemini-4-carbon-low','terra'),('gemini-4-hydrogen-high','sol'),('argon-unavailable','astra')]:
-            actual=subprocess.check_output(['bash','-c',script+'\ntier_color "$1"; printf "\\n"; tier_color "$2"','test',google,peer],text=True).splitlines()
-            self.assertEqual(actual[0],actual[1])
+        script='CT1=1; CT2=2; CT3=3; CT4=4; CT5=5; CT6=6; CN=0;\n'+SOURCE[start:end]+'\nfor n in "$@"; do tier_color "$n"; printf "\\n"; done'
+        table={'1':['gemini-4-carbon-low','GPT-6.3 Astra','Fable 5.1'],'2':['gemini-4-neon-medium','claude-opus-5-5-low','Opus 5.5'],
+               '3':['gemini-4-argon-low','GPT-6.2 Sol','Sonnet 5.5'],'4':['GPT-6.1 Terra'],
+               '5':['gemini-helium-high','GPT-6 Luna','Haiku 4.5'],'6':['gemini-4-hydrogen-high'],'0':['some-model']}
+        names=[n for group in table.values() for n in group]
+        actual=subprocess.check_output(['bash','-c',script,'test',*names],text=True).splitlines()
+        self.assertEqual(dict(zip(names,actual)),{n:tier for tier,group in table.items() for n in group})
+        others={'gemini-3.8-flash-lite':'5','gemini-3.8-flash':'4','mistral-large-latest':'1','upstage/solar-pro-3':'2','deepseek-chat':'3'}
+        actual=subprocess.check_output(['bash','-c',script,'test',*others],text=True).splitlines()
+        self.assertEqual(dict(zip(others,actual)),others)
+
+    def test_tier_brightness_falls_strictly_in_both_color_modes(self):
+        start=SOURCE.index('teal_color(){')
+        end=SOURCE.index('# Colour rules',start)
+        def lightness(rgb):
+            lin=[(c/255/12.92) if c/255<=0.04045 else ((c/255+0.055)/1.055)**2.4 for c in rgb]
+            return 0.2126*lin[0]+0.7152*lin[1]+0.0722*lin[2]
+        cube=(0,95,135,175,215,255)
+        for mode in ('24','256'):
+            script=('CMODE=%s; fg(){ printf "%%s;%%s;%%s" "$1" "$2" "$3"; }\n' % mode)+SOURCE[start:end]+'\nprintf "%s\\n" "$CT1" "$CT2" "$CT3" "$CT4" "$CT5" "$CT6"'
+            out=subprocess.check_output(['bash','-c',script],text=True).splitlines()
+            if mode=='256':
+                index=[int(v[len('\033[38;5;'):-1])-16 for v in out]
+                rgb=[(cube[i//36],cube[i//6%6],cube[i%6]) for i in index]
+            else:
+                rgb=[tuple(int(p) for p in v.split(';')) for v in out]
+            values=[lightness(c) for c in rgb]
+            self.assertEqual(len(values),6)
+            self.assertTrue(all(a>b for a,b in zip(values,values[1:])),(mode,rgb,values))
+
     def test_pressure_ramp_endpoints_unchanged(self):
         start=SOURCE.index('ramp_c(){')
         end=SOURCE.index('# Names (models',start)

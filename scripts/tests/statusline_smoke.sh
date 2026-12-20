@@ -120,7 +120,7 @@ border_gate(){
  case "$bot" in '╚'*'╝') ok;; *) bad "bottom border corners";; esac
  n=$(printf '%s' "$bot"|python3 -c 'import sys;s=sys.stdin.read();print(s.count("═"))')
  [ "$n" -eq $((${#bot}-2)) ]&&ok||bad "bottom border is all ═ ($n of $((${#bot}-2)))"
- for t in ' STATUS ' ' ANTROP ' ' OPENAI ' ' OTHER ';do has "$top" "$t" "header label$t"; done
+ for t in ' STATUS ' ' CLAUDE ' ' OPENAI ' ' OTHER ';do has "$top" "$t" "header label$t"; done
  n=$(printf '%s' "$top"|grep -o 'SESS═══5H═══1D═══7D══28D══ALL'|wc -l|tr -d ' ')
  eq "$n" 3 "window letters SESS 5H 1D 7D 28D ALL under each of three tables"
  n=$(printf '%s\n' "$DISPLAY"|sed -n '2,7p'|grep -c '^║.*║$')
@@ -167,17 +167,17 @@ has "$baseraw" $'\033[38;2;158;166;190m' "label slate escape present (raw)"
 has "$baseraw" $'\033[38;2;130;245;205mFable 5.1' "Fable 5.1 top-tier teal (raw)"
 has "$baseraw" $'\033[38;2;112;213;186mOpus 5.5' "Opus 5.5 tier-2 teal (raw)"
 has "$baseraw" $'\033[38;2;95;182;167mSonnet 5.5' "Sonnet 5.5 tier-3 teal (raw)"
-has "$baseraw" $'\033[38;2;77;151;148mHaiku 4.5' "Haiku 4.5 tier-4 teal (raw)"
+has "$baseraw" $'\033[38;2;60;120;130mHaiku 4.5' "Haiku 4.5 tier-5 teal (raw)"
 has "$baseraw" $'\033[38;2;130;245;205mGPT-6.3 Astra' "GPT-6.3 Astra top-tier teal (raw)"
-has "$baseraw" $'\033[38;2;112;213;186mGPT-6.2 Sol' "GPT-6.2 Sol tier-2 teal (raw)"
-has "$baseraw" $'\033[38;2;95;182;167mGPT-6.1 Terra' "GPT-6.1 Terra tier-3 teal (raw)"
-has "$baseraw" $'\033[38;2;77;151;148mGPT-6 Luna' "GPT-6 Luna tier-4 teal (raw)"
+has "$baseraw" $'\033[38;2;95;182;167mGPT-6.2 Sol' "GPT-6.2 Sol tier-3 teal (raw)"
+has "$baseraw" $'\033[38;2;77;151;148mGPT-6.1 Terra' "GPT-6.1 Terra tier-4 teal (raw)"
+has "$baseraw" $'\033[38;2;60;120;130mGPT-6 Luna' "GPT-6 Luna tier-5 teal (raw)"
 
 # ---------------------------------------------------------------- 2. current-model highlight (reverse video)
 hl_fixture="$WORK/hl.json"
 jq '.model.id = "claude-haiku-4-5"' "$FIXTURE" >"$hl_fixture"
 run_case "$hl_fixture"
-has "$RAW" $'\033[38;2;77;151;148m\033[7mHaiku 4.5' "model.id highlights Haiku 4.5 row (reverse video)"
+has "$RAW" $'\033[38;2;60;120;130m\033[7mHaiku 4.5' "model.id highlights Haiku 4.5 row (reverse video)"
 lacks "$RAW" $'\033[7mSonnet 5.5' "only the running model is highlighted"
 jq '.model.display_name = "Sonnet 5.5"' "$FIXTURE" >"$hl_fixture"
 run_case "$hl_fixture"
