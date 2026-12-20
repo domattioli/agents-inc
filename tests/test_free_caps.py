@@ -446,6 +446,154 @@ class TestProbeOpenRouterFreeTier:
         assert caps_data["openrouter"]["cap"] == 50
 
 
+def _write_settings(home, data):
+    path = home / ".config" / "agents-inc" / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _write_probed(home, provider, cap):
+    folder = home / ".codex-bridge"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "free-caps.json").write_text(json.dumps({provider: {"cap": cap, "source": "probe"}}), encoding="utf-8")
+
+
+def _jsonl_row(provider, model, n):
+    return json.dumps({"ts": datetime.now(timezone.utc).isoformat(), "backend": provider, "model": model,
+                       "input_tokens": n, "output_tokens": 1})
+
+
+class TestSettingsOverride:
+    """Spec 060: settings.json daily_caps outranks the probed and routing values (Q7)."""
+
+    def test_order_settings_probed_routing(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        assert free_caps.cap_source("mistral") == (500, "routing")
+        _write_probed(tmp_path, "openrouter", 100)
+        assert free_caps.cap_source("openrouter") == (100, "probed")
+        _write_settings(tmp_path, {"daily_caps": {"mistral": 2000, "openrouter": 7}})
+        assert free_caps.cap_source("mistral") == (2000, "settings")
+        # a settings value outranks the recorded OpenRouter limit, higher or lower
+        assert free_caps.cap_source("openrouter") == (7, "settings")
+        _write_settings(tmp_path, {"daily_caps": {"openrouter": 900}})
+        assert free_caps.cap_source("openrouter") == (900, "settings")
+        assert free_caps.cap_for("openrouter") == 900
+
+    def test_no_settings_key_leaves_cap_for_unchanged(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        _write_settings(tmp_path, {"agent_gate": "advisory"})
+        assert [free_caps.cap_for(p) for p in ("gemini", "mistral", "openrouter")] == [200, 500, 50]
+        assert free_caps.cap_source("gemini") == (200, "routing")
+        assert free_caps.cap_source("unknown-provider") == (None, "none")
+
+    def test_invalid_values_are_ignored_and_noted(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        for bad in ("5", True, 0, -3, 1_000_001, 2.5, None, [1]):
+            _write_settings(tmp_path, {"daily_caps": {"mistral": bad}})
+            assert free_caps.cap_source("mistral") == (500, "routing"), bad
+            assert free_caps.status()["providers"]["mistral"]["note"] == "settings value ignored", bad
+        _write_settings(tmp_path, {"daily_caps": {"mistral": 1_000_000, "gemini": 1}})
+        assert free_caps.cap_source("mistral") == (1_000_000, "settings")
+        assert free_caps.cap_source("gemini") == (1, "settings")
+
+    def test_non_free_provider_name_is_listed_not_applied(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        _write_settings(tmp_path, {"daily_caps": {"ollama": 5, "mistral": 9}})
+        report = free_caps.status()
+        assert report["ignored"] == ["ollama"]
+        assert report["providers"]["mistral"]["cap"] == 9
+
+    def test_unreadable_or_odd_settings_read_as_no_override(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        for raw in ("{not json", "[]", json.dumps({"daily_caps": "x"}), json.dumps({"daily_caps": {}}), ""):
+            _write_settings(tmp_path, raw)
+            assert free_caps.cap_source("mistral") == (500, "routing"), raw
+        # a directory where the file should be
+        path = tmp_path / ".config" / "agents-inc" / "settings.json"
+        path.unlink()
+        path.mkdir()
+        assert free_caps.cap_source("mistral") == (500, "routing")
+
+    def test_override_reaches_router_and_dispatch_hold(self, hermetic, tmp_path):
+        from agents_inc import router
+        from agents_inc.install import free_launch
+
+        folder = tmp_path / ".codex-bridge"
+        folder.mkdir(exist_ok=True)
+        (folder / "usage.jsonl").write_text(_jsonl_row("mistral", "ministral-3b-latest", 1) + "\n", encoding="utf-8")
+        now = datetime.now(timezone.utc)
+        assert router._at_cap("mistral", now) is False
+        assert free_launch.pre_launch_hold("ministral-3b-latest") is None
+        _write_settings(tmp_path, {"daily_caps": {"mistral": 1}})
+        assert router._at_cap("mistral", now) is True
+        assert "daily call cap" in free_launch.pre_launch_hold("ministral-3b-latest")
+
+
+class TestStatus:
+    def test_shape_and_values(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        _write_settings(tmp_path, {"daily_caps": {"mistral": 2000}})
+        folder = tmp_path / ".codex-bridge"
+        folder.mkdir(exist_ok=True)
+        (folder / "usage.jsonl").write_text(_jsonl_row("mistral", "ministral-3b-latest", 1) + "\n", encoding="utf-8")
+        now = datetime(2026, 12, 20, 14, 3, tzinfo=timezone.utc)
+        report = free_caps.status(now=now)
+        assert report["date_utc"] == "2026-12-20"
+        assert report["resets_at"] == "2026-12-21T00:00:00+00:00"
+        assert report["ignored"] == []
+        assert set(report["providers"]) == {"gemini", "mistral", "openrouter"}
+        assert set(report["providers"]["mistral"]) == {"cap", "source", "calls_today", "remaining", "cooldown_until", "note"}
+        assert report["providers"]["gemini"]["cap"] == 200 and report["providers"]["gemini"]["source"] == "routing"
+        assert report["providers"]["gemini"]["remaining"] == 200
+        assert report["providers"]["gemini"]["note"] is None
+
+    def test_cooldown_and_remaining(self, hermetic, tmp_path):
+        from agents_inc import free_caps, free_health
+
+        free_health.report("mistral", "ministral-3b-latest", "rate_limited", retry_after=600)
+        report = free_caps.status()["providers"]["mistral"]
+        assert report["cooldown_until"] is not None
+        assert report["calls_today"] == 1 and report["remaining"] == 499
+
+
+class TestRecordCall:
+    def test_appends_row_mode_0600_and_count_rises_by_one(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        path = tmp_path / ".codex-bridge" / "usage.jsonl"
+        assert free_caps.calls_today("mistral") == 0
+        free_caps.record_call("mistral", "ministral-3b-latest", 5210, 3, 2)
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        assert len(rows) == 1
+        assert set(rows[0]) == {"ts", "backend", "model", "input_tokens", "output_tokens", "reasoning_tokens"}
+        assert (rows[0]["backend"], rows[0]["model"], rows[0]["input_tokens"], rows[0]["output_tokens"],
+                rows[0]["reasoning_tokens"]) == ("mistral", "ministral-3b-latest", 5210, 3, 2)
+        assert oct(path.stat().st_mode & 0o777) == "0o600"
+        assert free_caps.calls_today("mistral") == 1
+        free_caps.record_call("mistral", "ministral-3b-latest", 5210, 3, None)
+        assert free_caps.calls_today("mistral") == 2
+
+    def test_unknown_reasoning_leaves_the_key_out(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        free_caps.record_call("gemini", "gemini-flash-lite-latest", 10, 2, None)
+        row = json.loads((tmp_path / ".codex-bridge" / "usage.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        assert "reasoning_tokens" not in row
+
+    def test_never_raises_on_an_unwritable_path(self, hermetic, tmp_path):
+        from agents_inc import free_caps
+
+        (tmp_path / ".codex-bridge").write_text("a file where the folder should be", encoding="utf-8")
+        free_caps.record_call("mistral", "ministral-3b-latest", 1, 1, None)
+
+
 def load_tests(loader, tests, pattern):
     """Expose this fixture-style file to `unittest discover` (see _free012.suite)."""
     return suite(globals(), autouse=("hermetic",))
