@@ -627,7 +627,8 @@ def main(argv=None):
             if args.model in CLAUDE_MODELS:
                 print(f"Claude aliases go through: agents-inc dispatch --model {args.model} --effort {args.effort} --cwd {args.cwd}", file=sys.stderr)
                 return 2
-            if args.model not in load_model_map() and args.model not in _efforts(paths.current.resolve()):  # before any Codex lookup: an install without Codex still gets the pointer
+            efforts = _efforts(paths.current.resolve())
+            if args.model not in load_model_map() and args.model not in efforts:  # before any Codex lookup: an install without Codex still gets the pointer
                 print(f"agents-inc run: unknown model {args.model!r}: not a Codex alias and not a Claude alias; free slugs: FREE_MODELS in agents_inc/install/free_launch.py", file=sys.stderr)
                 return 2
             for flag, given in (("--classification", args.classification), ("--usage-out", args.usage_out)):
@@ -648,8 +649,8 @@ def main(argv=None):
                     print(f"agents-inc run: cannot read --prompt-file {pf}: {exc}", file=sys.stderr)
                     return 2
             if args.thread:
-                return run_codex_thread(Path(args.thread), args.model, args.effort, Path(args.cwd), prompt_in, receipt, _efforts(paths.current.resolve()), args.no_tools, args.write, args.tools, Path(args.run_dir).resolve() if args.run_dir else None, home_repo=args.home_repo, network=args.network, host_tools=args.host_tools, timeout_s=args.timeout)
-            return run_codex(args.model, args.effort, Path(args.cwd), prompt_in, receipt, _efforts(paths.current.resolve()), args.no_tools, args.write, args.tools, Path(args.run_dir).resolve() if args.run_dir else None, lead_dir=Path(args.lead).resolve() if args.lead else None, home_repo=args.home_repo, network=args.network, host_tools=args.host_tools, timeout_s=args.timeout)
+                return run_codex_thread(Path(args.thread), args.model, args.effort, Path(args.cwd), prompt_in, receipt, efforts, args.no_tools, args.write, args.tools, Path(args.run_dir).resolve() if args.run_dir else None, home_repo=args.home_repo, network=args.network, host_tools=args.host_tools, timeout_s=args.timeout)
+            return run_codex(args.model, args.effort, Path(args.cwd), prompt_in, receipt, efforts, args.no_tools, args.write, args.tools, Path(args.run_dir).resolve() if args.run_dir else None, lead_dir=Path(args.lead).resolve() if args.lead else None, home_repo=args.home_repo, network=args.network, host_tools=args.host_tools, timeout_s=args.timeout)
         if args.command == "uninstall":
             if args.dry_run:
                 would_remove, would_retain = plan_uninstall(paths, receipt)
