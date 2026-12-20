@@ -864,7 +864,7 @@ Follow-up: move API keys out of curl arguments in the wrappers.
 
 Amended by D76 (2026-12-01 back-note: native guest agents do general work in an authorized workspace).
 
-Amended by D108 (2026-12-20 back-note: the bare-prompt route in agents-inc run is exempt from the TASK_KIND and CLASSIFICATION rule; settings.json daily_caps overrides the cap).
+Amended by D109 (2026-12-20 back-note: the bare-prompt route in agents-inc run is exempt from the TASK_KIND and CLASSIFICATION rule; settings.json daily_caps overrides the cap).
 
 ## D76 — Free-provider guest agents do general work in an authorized workspace (2026-11-11, status: accepted 2026-11-11 by the operator's standing approval for the spec 038 build ("i approve everything you do"), amends D75 and D16)
 

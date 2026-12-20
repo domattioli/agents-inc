@@ -4,7 +4,7 @@ One request, one user message equal to the caller's bytes, no template, no JSON 
 text goes to stdout. Each call after the run directory exists leaves `usage.json` there (and in `--usage-out`).
 The key is read in-process and sent only as a request header (`native_http`). Provider error text can echo the prompt, so
 it never reaches stderr, the record or the health file: only the provider, the slug, the HTTP status or `WB_` tag, and
-a short class (FR-034). Decision entry: docs/DECISIONS.md D108.
+a short class (FR-034). Decision entry: docs/DECISIONS.md D109.
 
 Exit codes: 0 ok; 1 other failure; 2 usage refusal; 3 key missing or a classification refusal; 69 host unreachable;
 75 cap, cooldown, recorded daily limit or HTTP 429; 124 timeout.
