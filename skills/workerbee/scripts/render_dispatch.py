@@ -6,6 +6,7 @@ Usage: python3 render_dispatch.py --slots <json> [--contract-ref <path>] [--head
 --contract-ref: path to contract file; if given, output "CONTRACT: <path>" instead of pasted header text.
 --header: path to header.md; default: skills/workerbee/header.md relative to script directory.
 --template: path to slots.md; default: skills/workerbee/slots.md relative to script directory.
+--prompt-mode: extensive (default), compact (self-contained), or reference (requires file-reading worker).
 --model: delegate model alias; feeds the derived REPORTING CHAIN line (see derive_chain).
 
 Output: filled template (slots substituted), blank line, then either pasted header text or
@@ -456,6 +457,7 @@ def main() -> int:
     header_path = None
     template_path = None
     model = None
+    prompt_mode = "extensive"
 
     args = sys.argv[1:]
     i = 0
@@ -471,6 +473,12 @@ def main() -> int:
             i += 2
         elif args[i] == "--template" and i + 1 < len(args):
             template_path = Path(args[i + 1])
+            i += 2
+        elif args[i] == "--prompt-mode" and i + 1 < len(args):
+            prompt_mode = args[i + 1]
+            if prompt_mode not in ("extensive", "compact", "reference"):
+                print("--prompt-mode must be extensive, compact or reference", file=sys.stderr)
+                return 2
             i += 2
         elif args[i] == "--model" and i + 1 < len(args):
             model = args[i + 1]
@@ -514,9 +522,12 @@ def main() -> int:
     # Determine default paths relative to script directory
     script_dir = Path(__file__).resolve().parent.parent
     if header_path is None:
-        header_path = script_dir / "header.md"
+        header_path = script_dir / ("header-compact.md" if prompt_mode == "compact" else "header.md")
     if template_path is None:
         template_path = script_dir / "slots.md"
+
+    if prompt_mode == "reference" and not contract_ref:
+        contract_ref = str(header_path.resolve())
 
     # Load template
     try:
@@ -650,6 +661,7 @@ def main() -> int:
 
     if contract_ref:
         output += f"CONTRACT: {contract_ref}\n"
+        output += "Read the full CONTRACT file before work; all its constraints apply. If unreadable, stop and report.\n"
         output += f"{opt_out_line}\n"
     else:
         # Append full header
