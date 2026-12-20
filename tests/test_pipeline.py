@@ -99,6 +99,16 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(r.status, "returned")
         self.assertEqual(r.receipt["content_review"], "uncited_draft")
 
+    def test_bad_citation_wins_over_uncited_sentence(self):
+        # Draft has a bad citation (p9) and an uncited sentence: bad citation wins, status returned (#255)
+        payload = {"claims": [dict(text="t", **c) for c in self.exp["required_claims"]], "draft": "Foo (p9). Bar."}
+        r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"claude","codex"},
+                  runner=fake_runner_factory(payload))
+        self.assertEqual(r.status, "returned")
+        self.assertEqual(r.receipt["content_review"], "uncited_draft")
+        self.assertEqual(r.receipt["uncited"], ["9"])
+        self.assertEqual(r.receipt["uncited_sentences"], ["Bar."])
+
     def test_verified_requires_reviewer_ok(self):
         good = {"claims": [dict(text="t", **c) for c in self.exp["required_claims"]], "draft": "Brief summary (p2)."}
         calls = []

@@ -146,7 +146,7 @@ def _process_worker_result(source: str, source_id: str, res: WorkerResult) -> tu
             receipt["content_review"] = "uncited_draft"
             receipt["uncited"] = dc["bad_citations"]
         if dc["uncited_sentences"]:
-            status = "needs-review"
+            # A bad citation wins: keep the status set above (#255); only record the sentences.
             receipt["uncited_sentences"] = dc["uncited_sentences"]
     return status, rep, claims, draft, receipt
 
