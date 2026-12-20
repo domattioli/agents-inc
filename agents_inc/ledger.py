@@ -53,10 +53,11 @@ class Node:
     verdict: str | None = None  # pass | fail | None
     cwd: str | None = None
     source: str | None = None
+    evidence: tuple[str, ...] | None = None  # #250: pointers (url or path) on a return row; never a verdict (D100)
 
 
 _NEW_FIELDS = ("effort", "input_tokens", "output_tokens", "cache_read", "cache_write",
-               "files_created", "verdict", "cwd", "source")
+               "files_created", "verdict", "cwd", "source", "evidence")
 
 
 def _store_mode(store: str | None) -> str:
@@ -87,7 +88,7 @@ def _new_fields(data: dict, existing: "Node | None" = None) -> dict:
     out = {}
     for name in _NEW_FIELDS:
         val = data.get(name)
-        if name == "files_created":
+        if name in ("files_created", "evidence"):
             val = _as_files(val)
         if val is None and existing is not None:
             val = getattr(existing, name)
@@ -287,13 +288,15 @@ def record_return(workspace: Path, *, node_id: str, status: str, seconds: float 
                   effort: str | None = None, input_tokens: int | None = None,
                   output_tokens: int | None = None, cache_read: int | None = None,
                   cache_write: int | None = None, files_created: list[str] | tuple[str, ...] | None = None,
-                  verdict: str | None = None, store: str | None = None) -> bool:
+                  verdict: str | None = None, store: str | None = None,
+                  evidence: list[str] | tuple[str, ...] | None = None) -> bool:
     """Record a job return (terminal status). Idempotent on node id. Never raises (FR-008).
 
     `store` (jsonl|sqlite|both) overrides WORKERBEES_STORE for this call.
     run_id = argument, else the node's dispatch row run_id, else None.
     Invalid verdict (not pass/fail/None), token count (not None or int >= 0), or
-    files_created (not None or list/tuple of str) returns False and writes nothing.
+    files_created or evidence (not None or list/tuple of str) returns False and writes nothing.
+    evidence is stored as given, never fetched or checked, and is omitted from the row when None (#250).
     None means unknown and is written as null, never zero.
     Returns True on success, False on any error.
 
@@ -306,7 +309,7 @@ def record_return(workspace: Path, *, node_id: str, status: str, seconds: float 
         return False
     if not all(_valid_token(v) for v in (input_tokens, output_tokens, cache_read, cache_write)):
         return False
-    if not _valid_files(files_created):
+    if not _valid_files(files_created) or not _valid_files(evidence):
         return False
 
     try:
@@ -343,7 +346,8 @@ def record_return(workspace: Path, *, node_id: str, status: str, seconds: float 
                 "verdict": verdict,
                 "cwd": None,
                 "source": None,
-                "timestamp": _now_iso()
+                "timestamp": _now_iso(),
+                **({"evidence": list(evidence)} if evidence is not None else {}),
             })
             with open(ledger_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
@@ -729,7 +733,7 @@ def to_json(ledger: Ledger) -> str:
             "subscription_calls": n.subscription_calls,
             "gate_reason": n.gate_reason,
             "timestamp": n.timestamp,
-            **{k: (list(v) if k == "files_created" and v is not None else v)
+            **{k: (list(v) if k in ("files_created", "evidence") and v is not None else v)
                for k, v in ((f, getattr(n, f)) for f in _NEW_FIELDS)},
         }
         for n in ledger.nodes.values()

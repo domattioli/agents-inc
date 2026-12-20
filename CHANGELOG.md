@@ -9,6 +9,7 @@ All notable changes to this project are recorded here. The format follows
 ### Added
 
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
+- `agents-inc ledger append --evidence <url-or-path>` (repeatable) stores pointers to a delegate's output on the return row. A pointer is never fetched or checked and never counts as a verdict (#250).
 
 ### Breaking
 
