@@ -126,6 +126,7 @@ class HostWiringTest(unittest.TestCase):
             self.assertIn("hook native-observed --host codex", codex["hooks"][event][0]["hooks"][0]["command"])
         self.assertNotIn("PermissionRequest", codex["hooks"])
         self.assertIn("Use Codex native subagents", (self.home / ".codex/AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn("Send test runs and scouts to luna.", (self.home / ".codex/AGENTS.md").read_text(encoding="utf-8"))
         self.assertIn("Use Claude Code Agent", (self.home / ".claude/AGENTS.md").read_text(encoding="utf-8"))
         self.assertEqual(wiring_problems(self.paths), [])
 

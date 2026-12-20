@@ -17,6 +17,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The dispatch gate line now sends read-only scouts longer than three tool calls, triage and test runs to the cheap tier (haiku, and luna for test runs). Code edits still go to sonnet. New setting `roles.read_delegate_model` (`"haiku"` or `"sonnet"`) picks the scout model (D108).
+- The Codex route line names luna for test runs and scouts.
+- The speckit pipeline runs `implement` on sonnet and escalates to opus. `checklist`, `tasks-to-issues` and `split` stay on haiku. This ends a clash between the pipeline text and the role defaults (D108).
+- QUICKREF and `docs/governance/ROUTING-RANKING.md` list the tasks the cheap tier owns.
 - The pasted dispatch header and two slot labels are 31% shorter: 3,150 characters against 4,599, with every lint marker and the training opt-out line kept. `tests/test_prompt_budget.py` holds the limit of 3,219 (D106).
 - A Codex guest agent (luna, terra, sol, astra) gets a prompt about 67% smaller: 27,168 characters against 83,241 on a synthetic fixture of 153 tools. It gets every instruction file at up to 12,000 characters each, full entries for the core tools and the tools the brief names, names only for the rest, and a short sandbox note. The first call to a name-only tool is held until its full entry is sent. Deferred tools are out of reach (D106).
 - `hooks/native/prompt-budget.test.ts` fails when a guest prompt part grows past its limit and names the part and its size (D106).

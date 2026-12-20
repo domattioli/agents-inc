@@ -21,6 +21,8 @@ RUNG_ROLES = {
 WRITE_RUNG = "workhorse"
 # R3: the model a Claude Code session gives a small edit through the native Agent tool.
 NATIVE_EDIT_MODEL = "sonnet"
+# D108: the model a Claude Code session gives read-only scouts and triage (a grunt task; code edits keep NATIVE_EDIT_MODEL).
+READ_DELEGATE_MODEL = "haiku"
 # R3: the tool-call count at or below which a task is small.
 SMALL_TASK_CALLS = 3
 # D96: the most changed lines one free-model coding diff may hold (fixed scope; an operator setting changes it).
@@ -35,6 +37,7 @@ DEFAULTS = {
     "executive_judgment_only": True,
     "native_small_edit": True,
     "native_edit_model": NATIVE_EDIT_MODEL,
+    "read_delegate_model": READ_DELEGATE_MODEL,
     "small_task_calls": SMALL_TASK_CALLS,
     "free_diff_lines": FREE_DIFF_LINES,
 }
@@ -44,6 +47,7 @@ CHOICES = {
     "executive_judgment_only": (True, False),
     "native_small_edit": (True, False),
     "native_edit_model": tuple(CLAUDE_RUNG),
+    "read_delegate_model": ("haiku", "sonnet"),
     "small_task_calls": range(1, 11),
     "free_diff_lines": range(1, 1001),
 }
@@ -148,9 +152,10 @@ def native_edit(r: dict | None = None) -> str:
             f"(model {model}) with a short brief")
 
 def read_delegate(r: dict | None = None) -> str:
-    """The grunt route for read-only work and test runs; code edits never take it by default (D78)."""
-    return (f"Send read-only scouts over {_roles(r)['small_task_calls']} tool calls and triage to a haiku subagent; "
-            "test runs with a failure digest to luna.")
+    """The grunt route for read-only work and test runs; code edits never take it by default (D78, D108)."""
+    r = _roles(r)
+    return (f"Send read-only scouts over {r['small_task_calls']} tool calls and triage to a {r['read_delegate_model']} "
+            "subagent; test runs with a failure digest to luna.")
 
 def gate_line(r: dict | None = None) -> str:
     r = _roles(r); n = r["small_task_calls"]
@@ -173,6 +178,7 @@ ROUTE_LINE = (
 )
 CODEX_ROUTE_LINE = (
     "Use Codex native subagents when the session permits delegation and offers the requested model. "
+    "Send test runs and scouts to luna. "
     "Use agents-inc dispatch only for authorized Claude integration tests."
 )
 GEMINI_ROUTE_LINE = (

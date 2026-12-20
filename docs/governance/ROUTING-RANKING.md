@@ -24,6 +24,20 @@ Renamed 2026-09-07 (operator ruling, D34): top rung Supervisor -> Executive. Orc
 | Workhorse | Sonnet 5 or Terra | Opus 5 or Sol | coding, research, or synthesis has meaningful uncertainty |
 | Grunt | Haiku 4.5 or Luna | the other cheap model | outputs anomalous or validation cheap |
 
+## Grunt task classes
+
+The Grunt rung (Haiku 4.5 or Luna) owns these by default. Each result carries raw evidence (command output tail and exit code, or cited file and line) so the supervisor can check it in one look.
+
+| Class | Model | Gate |
+|---|---|---|
+| Scouts and recon over 3 tool calls, issue-evidence checks | Haiku | supervisor opens one or two cited lines |
+| Test runs with a failure digest | Luna (Haiku if Codex is unavailable) | raw `tail` and exit code in the report |
+| Checklist, tasks-to-issues, split, issue triage | Haiku | downstream analyze, spot check |
+| Commit-message and PR-body first drafts | Haiku | claims checked against the diff |
+| Reruns of a delegate's named gates | Luna | exit codes compared by the supervisor |
+
+Code edits stay on Workhorse unless the task authorizes a grunt edit (D78, D95). Speckit `implement` runs on Workhorse (D108).
+
 ## Scouting
 
 Scouting is a mode, not a rung. Recon sent before committing real work goes to a free grunt when it is text-only, and to the Grunt rung (Haiku 4.5 or Luna) when it needs tools. Never to Workhorse or above. Definition and ledger treatment: CONTEXT.md (Scout, Scout node, Scout roster) and docs/DECISIONS.md D28.
