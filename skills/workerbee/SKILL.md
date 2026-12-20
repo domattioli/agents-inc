@@ -31,7 +31,7 @@ it; no confirmation step.
 
 The vendor gate for governed dispatch still applies. Claude is the default.
 Use another eligible provider when the operator names it, a concrete capability
-requires it, or budget mode allows a free grunt. Respect workspace data rules
+requires it, or budget mode allows a free model. Respect workspace data rules
 and available grants. A named model conveys model preference, while the task
 and host determine authority.
 
@@ -39,17 +39,22 @@ and host determine authority.
 
 Pick the least expensive eligible rung that can do the task.
 
-| tier | Anthropic | OpenAI | use for |
+| rung | Anthropic | OpenAI | use for |
 |---|---|---|---|
-| executive | fable | astra | judgment only: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance (D78) |
-| orchestrator | opus | sol | briefs that need design or scope judgment, adversarial review, gates |
-| workhorse | sonnet | terra | default for anything that writes: code, docs, git and PR mechanics; supervising a pair |
-| grunt | haiku | luna | scouts, summaries, triage and task-authorized edits |
-| grunt | — | oss / free | one-shot text, drafts, sounding boards, well-scoped small coding (high volume of small diffs, never a large or architecturally significant change) |
+| principal | fable | astra | judgment only: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance (D78) |
+| senior | opus | sol | briefs that need design or scope judgment, adversarial review, gates |
+| associate | sonnet | terra | default for anything that writes: code, docs, git and PR mechanics; supervising a pair |
+| junior | haiku | luna | scouts, summaries, triage and task-authorized edits |
+| junior | — | oss / free | one-shot text, drafts, sounding boards, well-scoped small coding (high volume of small diffs, never a large or architecturally significant change) |
 
-Rung names follow D27/D36: executive, orchestrator, workhorse, grunt. Older
-prose in this skill says ultra, flagship, and flash for executive,
-orchestrator, and grunt. The generated table below is the source of truth for
+Rung names follow D110: Principal, Senior, Associate, Junior. A rung is an
+ordered band of models; it may be empty or hold several. The old words
+executive, orchestrator, workhorse and grunt stay readable as aliases, and
+they are the stored tokens in `models.json`, `routing.json` and the ledger, so
+the generated table below uses them (executive = Principal, orchestrator =
+Senior, workhorse = Associate, grunt = Junior). Older prose in this skill says
+ultra, flagship, and flash for Principal, Senior, and Junior. The generated
+table below is the source of truth for
 which model ids sit on each rung; edit `agents_inc/models.json` or
 `agents_inc/routing.json`, then run
 `python3 skills/workerbee/scripts/gen_tier_tables.py --write`.
@@ -72,11 +77,11 @@ which model ids sit on each rung; edit `agents_inc/models.json` or
 <!-- END GENERATED tier-table -->
 
 **Score the task onto a rung.** Rate five dimensions L1/L2/L3; the rung is
-the highest single score (max, not average). L1 = grunt, L2 = workhorse,
-L3 = orchestrator. Executive is never reached by score; it stays the last
+the highest single score (max, not average). L1 = junior, L2 = associate,
+L3 = senior. Principal is never reached by score; it stays the last
 resort.
 
-| dimension | L1 grunt | L2 workhorse | L3 orchestrator |
+| dimension | L1 junior | L2 associate | L3 senior |
 |---|---|---|---|
 | reasoning depth | lookup or transform; answer read off the code | 2-3 hops; apply a known pattern | novel chain; derive the approach |
 | ambiguity | fully specified; prompt names files and change | scope clear, details open | underspecified or contradictory |
@@ -88,30 +93,30 @@ Pick the cheapest rung that will not get the answer wrong. Consequence and
 verifiability round up; reasoning depth and context span may round down when
 the other four are L1. No mechanical check alone is not L3: low-stakes prose
 without a check stays L1-L2. File count is not a dimension. Code writing or
-editing goes to workhorse unless the operator directs another rung; a code
-task that needs design or scope judgment goes to orchestrator. The Claude and
+editing goes to associate unless the operator directs another rung; a code
+task that needs design or scope judgment goes to senior. The Claude and
 Haiku and luna may write when the operator authorizes the task and the dispatch grants the necessary scope. The supervisor sets `TASK_ACCESS` to `read` or `write` from that authority and supplies `FILES_IN_SCOPE` for writes. Legacy slots without this field keep their existing permissions.
 Ported from DomI `subagent-dispatch-policy` v1.4.0 (#27).
 
-Coding by free bottom-rung models (not haiku or luna) is scope-gated, not banned: small, narrow, high-volume jobs only. A task needing scope/design judgment is workhorse+, dispatch it there.
+Coding by free bottom-rung models (not haiku or luna) is scope-gated, not banned: small, narrow, high-volume jobs only. A task needing scope/design judgment is associate+, dispatch it there.
 
-Under a mandate, dispatch Codex rows via `agent.sh submit --backend codex --model <slug> --mandate <run_id> --role <rung>`; bare `codex exec` is stateless and must not be used for Executive/Orchestrator re-engagement (spec-010, `skills/codex-bridge/SKILL.md` `agent.sh` mandate flags).
+Under a mandate, dispatch Codex rows via `agent.sh submit --backend codex --model <slug> --mandate <run_id> --role <rung>` (pass the stored rung word: `executive`, `orchestrator`, `workhorse` or `grunt`); bare `codex exec` is stateless and must not be used for Principal/Senior re-engagement (spec-010, `skills/codex-bridge/SKILL.md` `agent.sh` mandate flags).
 
 **Scout = mode, not rung.** Recon before real dispatch (does X exist / what
-shape / worth it). Text-only recon -> free grunt (OpenRouter free, gemini
+shape / worth it). Text-only recon -> free model (OpenRouter free, gemini
 cheap/digest, mistral cheap, gpt-5.4-mini). Recon needs tools (walk repo,
-read tree, run cmd) -> Grunt rung only: haiku or luna; free grunts have no
-tools. Never workhorse+ as scout -> if it needs sonnet/terra it is the
+read tree, run cmd) -> Junior rung only: haiku or luna; free models have no
+tools. Never associate+ as scout -> if it needs sonnet/terra it is the
 work, dispatch it properly. Scout writes nothing, returns finding only,
 report unverified -> re-derive before acting. Ledger: node with edge_type
 `probes`, no lineage row -> never a spawn ancestor. Canon: CONTEXT.md
 Scout rows + DECISIONS D28.
 
-**Escalate on evidence, not on a hunch.** A problem is not Executive-rung
-because it feels hard. It is Executive-rung because a flagship actually failed
+**Escalate on evidence, not on a hunch.** A problem is not Principal-rung
+because it feels hard. It is Principal-rung because a flagship actually failed
 at it, twice, and you can say how.
 
-**Executive rung has a token floor.** Measured: a one-word reply from
+**Principal rung has a token floor.** Measured: a one-word reply from
 `gpt-6-astra` cost 3,181 tokens. So an ultra model is expensive per call
 regardless of task size. Never make it a default, and never make it
 discover context you already have — pre-load verified facts into its
@@ -163,8 +168,8 @@ same session, immediately after the astra/luna misidentification.
   on every dispatch, at every level.)
 - Do not conflate this with the capability-ladder "ultra" **rung** in Step
   1 (fable/astra as a *model choice*). Rung and effort are independent
-  dials; a `flash` Grunt-rung model can in principle run at high effort, and a
-  `ultra` Executive-rung model can run at low effort. Name both when you report a
+  dials; a `flash` Junior-rung model can in principle run at high effort, and a
+  `ultra` Principal-rung model can run at low effort. Name both when you report a
   dispatch: "astra @ medium effort", not just "astra".
 
 ### Step 2: Never accept a self-graded gate
@@ -275,7 +280,7 @@ Exceptions, use a fresh delegate: the premise changed (Step 9 wins); an
 adversarial review needs a reviewer without the author's context; the
 backend cannot resume. Resume support: Claude and Codex yes (`agents-inc
 dispatch --resume <run> --message <text>`; broker `resume` tool, cap 1
-Grunt, 2 above, D54); Mistral partial (`mask.sh` keeps one global
+Junior, 2 above, D54); Mistral partial (`mask.sh` keeps one global
 conversation, so parallel delegates share it; treat as no resume);
 Gemini and OpenRouter no. A running broker Worker can only ask
 (`ask_lead`); the Lead answers, never pushes. When a
@@ -288,7 +293,7 @@ is no token tracker and no lint check.
 
 ### Step 4: Triage delegate reports through a flash model
 
-In budget mode, route completed delegate reports to a standing Grunt-rung
+In budget mode, route completed delegate reports to a standing Junior-rung
 triage helper. Forward the report **verbatim** via message; surface only
 what it marks ESCALATE.
 
@@ -304,7 +309,7 @@ away). Lead w/ DECIDE. Delegate rule breaks + GREEN-on-RED always surface.
 these rules by hand.
 
 Budget mode add-on: CoS may route completed delegate reports to a standing
-Grunt-rung triage helper. Forward the report **verbatim** via message; the
+Junior-rung triage helper. Forward the report **verbatim** via message; the
 helper pre-sorts, CoS still verifies + owns final wording. Surface only
 what survives as DECIDE/honesty items.
 
@@ -434,9 +439,9 @@ Incident narratives in this Step (origins, upstream incidents A/B) = supervisor 
    backticked concrete signal (nonzero exit, named test failing, forbidden
    diff path) — same checker rule.
 
-**Grunt tier (Haiku / luna / free grunts) — extra MUST, anti-wheelspin.**
-Grunts spin: they widen scope, retry blind, and report GREEN on intent. Every
-grunt dispatch also carries, checked by `--tier grunt`:
+**Junior rung (Haiku / luna / free models) — extra MUST, anti-wheelspin.**
+Juniors spin: they widen scope, retry blind, and report GREEN on intent. Every
+junior dispatch also carries, checked by `--tier junior`:
 - `FILES IN SCOPE:` exact paths, one per line start. Anything else touched
   = RED.
 - `STOP RULE:` numeric attempt cap (e.g. `stop after 2 failed runs of the
@@ -488,7 +493,7 @@ then reported "no files outside scope touched".
    upward model in allowlist; state its quota cost in brief; mark the exact
    reporting link `(upward call)` (one marker, one link); no nested
    same-rung peer (kickoff choice, D46.2); counts toward depth cap (3 below CoS) + FAN_OUT
-   total. Governed: Grunt never leads, so Grunt calls up natively only.
+   total. Governed: Junior never leads, so Junior calls up natively only.
    **Free/cheap-only sub-delegation MUST be an enumerated allowlist, never
    bare prose.** "Use a free/cheap model" alone is not enforceable — round
    through to a paid tier silently (observed: nested `Agent` call ran on
@@ -527,7 +532,7 @@ then reported "no files outside scope touched".
     Promotion/escalation triggers: (a) 2 failed checks, same (task, delegate);
     (b) provider quota pause = 1 failed attempt; (c) Lead assigns w/ recorded
     gate reason. Second opinion (same rung, the pair, blind — not promotion):
-    Executive reason = conflicting results | irreversible act | risk eval.
+    Principal reason = conflicting results | irreversible act | risk eval.
     **Free-tier vendors** (openrouter free, gemini free, mistral free,
     `gpt-5.4-mini` free routes) need none — no cost to justify against.
     No trigger applies → `SECOND-OPINION JUSTIFICATION: not applicable —
@@ -654,11 +659,11 @@ Include, roughly this order:
 1. ROLE, one line
 2. REPORTING CHAIN — who receives report, what escalates. The renderer
    writes the line `REPORTING CHAIN: <delegate> reports to <supervisor>;
-   <supervisor> reports to <executive>; <executive> reports to the operator`
+   <supervisor> reports to <principal>; <principal> reports to the operator`
    from the optional slots `DELEGATE`, `SUPERVISOR` and `EXECUTIVE`. Precedence
    per seat: explicit slot, then the `chain` setting in
    `~/.config/agents-inc/settings.json` (set it with `agents-inc models chain
-   supervisor=opus executive=fable`), then the ladder default for the delegate's
+   supervisor=opus principal=fable`), then the ladder default for the delegate's
    vendor. `check_dispatch_prompt.py` fails a line in which a seat reports to a
    lower-ranked seat (`reporting-chain-inverted`).
 3. VERIFIED STATE — facts already established, marked do-not-re-derive
@@ -704,7 +709,7 @@ rotation. Keep using the file, never the pasted literal.
 | Relaying every delegate report to the operator | Buries the one item needing a decision |
 | Accepting GREEN without re-running the check | Ships defects with a passing gate attached |
 | Letting a delegate own its own verifier | Grades intent, not result |
-| Escalating to the Executive rung on difficulty vibes | Pays a ~3.2k token floor for nothing |
+| Escalating to the Principal rung on difficulty vibes | Pays a ~3.2k token floor for nothing |
 | Describing code to a stateless buddy | It invents an API and you debug fiction |
 | Coercing unknown to zero | Confident wrong numbers outlive the session |
 | Rephrasing to get past a blocked permission | Destroys the trust the role depends on |
@@ -731,9 +736,9 @@ Load `references/cli-and-interop.md` when you need launcher command syntax or ho
 
 ## Cost discipline
 
-- Orchestrator stays cheap; work moves down-tier
+- The supervisor stays cheap; work moves down-tier
 - Escalate a tier only on evidence a lower tier failed, never on difficulty vibes
-- Executive rung carries a measured token floor (~3.2k for a one-word reply) —
+- Principal rung carries a measured token floor (~3.2k for a one-word reply) —
   pre-load verified facts into its prompt so it spends tokens on judgment
 - Cap tool calls and output lines in dispatch prompts to expensive tiers
 - Triage saves operator attention reliably; it saves tokens only on long

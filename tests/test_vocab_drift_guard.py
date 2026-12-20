@@ -13,13 +13,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "skills" / "speckit-pipeline" / "scripts"))
-from resolve_rung import parse_rungs_table  # noqa: E402
+from resolve_rung import _RUNG_PAIRS, parse_rungs_table  # noqa: E402
 
 
 def _valid_rungs() -> set[str]:
     md = (REPO_ROOT / "docs" / "governance" / "ROUTING-RANKING.md").read_text(encoding="utf-8")
     table = parse_rungs_table(md)
-    return {k.lower() for k in table}
+    names = {k.lower() for k in table}
+    # D110: the table names the rungs Principal, Senior, Associate, Junior; the stored tokens in models.json and
+    # routing.json keep the old words, which are aliases of the table names.
+    return names | {_RUNG_PAIRS[n] for n in names if n in _RUNG_PAIRS}
 
 
 class VocabDriftGuardTest(unittest.TestCase):

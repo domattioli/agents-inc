@@ -129,7 +129,9 @@ def bump(alias: str | None, slug: str | None, routing: Path = ROUTING, models_js
     return 0
 
 
-CHAIN_KEYS = ("supervisor", "executive")
+CHAIN_KEYS = ("supervisor", "executive")  # stored settings keys; D110: `principal` is the new word for `executive`
+CHAIN_KEY_WORDS = {"supervisor": "supervisor", "executive": "executive", "principal": "executive"}
+CHAIN_KEY_SHOWN = {"supervisor": "supervisor", "executive": "principal"}
 CHAIN_WORDS = ("CoS", "operator")
 
 
@@ -144,8 +146,9 @@ def chain(pairs: list[str] | None = None, clear: bool = False, settings: Path | 
     updates = {}
     for pair in pairs or []:
         key, sep, value = pair.partition("=")
-        if not sep or key not in CHAIN_KEYS:
-            return _refuse(f"expected supervisor=<alias> or executive=<alias>, got {pair!r}")
+        if not sep or key not in CHAIN_KEY_WORDS:
+            return _refuse(f"expected supervisor=<alias> or principal=<alias> (the old word executive also works), got {pair!r}")
+        key = CHAIN_KEY_WORDS[key]
         if value not in rungs.MODEL_RUNG and value not in CHAIN_WORDS:
             return _refuse(f"unknown chain value {value!r}; use one of {', '.join(sorted(rungs.MODEL_RUNG))}, CoS, operator")
         updates[key] = value
@@ -168,7 +171,8 @@ def chain(pairs: list[str] | None = None, clear: bool = False, settings: Path | 
         print(f"{vendor} ladder " + " < ".join(aliases))
     for key in CHAIN_KEYS:
         value = cfg.get(key)
-        print(f"{key} {value} setting" if value else f"{key} ladder ladder")
+        shown = CHAIN_KEY_SHOWN[key]
+        print(f"{shown} {value} setting" if value else f"{shown} ladder ladder")
     return 0
 
 

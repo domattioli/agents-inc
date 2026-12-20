@@ -1,4 +1,4 @@
-"""Measured pilot: grunt-tier pipeline vs all-executive single-model baseline. Reports counts, never percentages (D10)."""
+"""Measured pilot: Junior-rung (grunt token) pipeline vs all-Principal (executive token) single-model baseline. Reports counts, never percentages (D10)."""
 from __future__ import annotations
 import argparse, json, os, time
 from collections import defaultdict

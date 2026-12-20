@@ -870,7 +870,7 @@ LEAD_TOOLS = tuple(f"mcp__agents_inc__{t}" for t in ("dispatch", "status", "wait
 def lead_roster(model: str, slots: dict, fan_out: dict | None, scripts: Path = SCRIPTS) -> list[str]:
     """#68 (D57, D60): a Codex or Claude delegate gets the broker on the same terms as a Claude delegate gets subagents: a FAN_OUT
     total above 0 (and, for Claude, depth above 0) and models named in SUB-DELEGATE MODEL ALLOWLIST. D102 (amends D46.3):
-    affirmative allowlist entries only; higher rungs (upward call) plus D46.3 lower rungs (Workhorse: Grunt only); never the
+    affirmative allowlist entries only; higher rungs (upward call) plus D46.3 lower rungs (Associate: Junior only); never the
     Lead's own rung (a peer needs the operator's kickoff choice, D46.2). Empty list: no broker."""
     if model not in LEAD_RUNGS or not fan_out or fan_out.get("total", 0) <= 0:
         return []
@@ -892,7 +892,8 @@ def lead_roster(model: str, slots: dict, fan_out: dict | None, scripts: Path = S
 
 _ALLOWLIST_NEG_RE = re.compile(r"\b(?:never|not|no|none|nor|except|excluding|exclude[sd]?|forbid(?:den)?|without|avoid|"
                                r"den(?:y|ied)|disallow(?:ed)?|ban(?:ned)?|block(?:ed)?|prohibit(?:ed)?|don't|can't|cannot|mustn't)\b")
-_ALLOWLIST_FILLER = {"only", "grunt", "workhorse", "orchestrator", "executive", "rung"}
+_ALLOWLIST_FILLER = {"only", "grunt", "workhorse", "orchestrator", "executive", "rung",
+                     "junior", "associate", "senior", "principal"}  # D110: old and new rung labels
 
 
 def _affirmative_allowlist(text: str) -> set[str]:
@@ -3421,6 +3422,15 @@ def _read_request(inbox: Path, name: str) -> tuple[object, str | None]:
         return None, "bad-json"
 
 
+def _rung_token(rungs, word):
+    """The stored rung token for a new or old rung word. A run pinned from an older release holds a dispatch_rungs.py
+    without normalize_rung (D110); it only knows the stored words."""
+    fn = getattr(rungs, "normalize_rung", None)
+    if fn:
+        return fn(word)
+    return word if isinstance(word, str) and word in rungs.LADDER else None
+
+
 def _validate_fields(req, spec: dict, expected_id: str) -> tuple[dict | None, str | None]:
     """Shared by the file inbox and the MCP transport: check a parsed request against run.json."""
     if not isinstance(req, dict) or set(req) != REQUEST_KEYS:
@@ -3435,8 +3445,9 @@ def _validate_fields(req, spec: dict, expected_id: str) -> tuple[dict | None, st
         return None, "model-not-allowed"  # spec 037 FR-013: a free slug is never a Worker, Lead or reviewer
     if req["effort"] not in _efforts_for(model):
         return None, "bad-effort"
-    rung = _load("dispatch_rungs", _scripts(spec)).MODEL_RUNG.get(model)
-    if req["tier"] != rung:
+    rungs = _load("dispatch_rungs", _scripts(spec))
+    rung = rungs.MODEL_RUNG.get(model)
+    if _rung_token(rungs, req["tier"]) != rung:  # D110: the request may name the rung by its new or old word
         return None, "tier-model-mismatch"
     slots = req["slots"]
     if not isinstance(slots, dict) or not slots:
@@ -3573,7 +3584,7 @@ def _process_request(run_dir: Path, rid: str, req: dict, spec: dict, home_repo: 
         _atomic_write_json(run_dir / "run.json", spec, overwrite=True)  # persist the reservation at once
     import argparse
     args = argparse.Namespace(slots=str(slots_path), model=req["model"], effort=req["effort"], cwd=spec["cwd"],
-                              tier="grunt" if req["tier"] == "grunt" else None, run_dir=str(child_parent),
+                              tier="grunt" if _rung_token(_load("dispatch_rungs"), req["tier"]) == "grunt" else None, run_dir=str(child_parent),
                               dry_run=False, resume=None, message=None, home_repo=home_repo)
     out = io.StringIO()
     launches_before = _LAUNCHES
@@ -3738,7 +3749,7 @@ NEEDS_LEAD_EXIT = 10  # `dispatch --wait`: a Worker asked a question; answer it,
 
 
 def resume_cap(model: str) -> int:
-    """Operator ruling 2026-10-04: 1 resume for a Grunt Worker, 2 for Workhorse and above."""
+    """Operator ruling 2026-10-04: 1 resume for a Junior Worker, 2 for Associate and above."""
     return 1 if _load("dispatch_rungs").MODEL_RUNG.get(model) == "grunt" else 2
 
 

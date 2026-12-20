@@ -47,16 +47,16 @@ class NativeRoutingGuidanceTest(unittest.TestCase):
         self.assertIn("Keep routine reads", quick)
         self.assertIn("Prefer its native subagent tool", quick)
         self.assertIn("Respect denials", quick)
-        self.assertIn("| grunt | haiku | luna | scouts, summaries, triage and task-authorized edits", quick)
-        self.assertIn("| workhorse | sonnet | terra | default for anything that writes", quick)
+        self.assertIn("| junior | haiku | luna | scouts, summaries, triage and task-authorized edits", quick)
+        self.assertIn("| associate | sonnet | terra | default for anything that writes", quick)
 
     def test_skill_step0_and_grunt_rule(self):
         skill = SKILL.read_text(encoding="utf-8")
         step0 = step_text(skill, "Step 0:")
         self.assertIn("Prefer a permitted native tool", step0)
         self.assertIn("Respect host denials", step0)
-        self.assertNotIn("editing goes to grunt", skill)
-        self.assertIn("editing goes to workhorse", skill)
+        self.assertNotIn("editing goes to junior", skill)
+        self.assertIn("editing goes to associate", skill)
 
 
 if __name__ == "__main__":

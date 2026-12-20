@@ -331,6 +331,8 @@ Amended by D83 (2026-12-01 back-note: the Rung definition says what a rung decid
 
 Amended by D83 (2026-12-01 back-note: the `Supervisor` synonym is retired).
 
+Superseded by D110 (2026-12-20 back-note: the top rung name `Executive` and the second rung name `Orchestrator` are replaced by Principal and Senior; the old words stay readable as aliases).
+
 ## D35 — Temporary fork of DomI's speckit-pipeline v1.5 into this repo (2026-09-07)
 
 - `skills/speckit-pipeline/` (v1.5, forked from `DomI@476e141`, `feat/pipeline-model-classes`, PR domattioli/DomI#466, unmerged at fork time) now lives in this repo's tree.
@@ -967,6 +969,8 @@ Amended by D97 (2026-12-01 back-note: the SUPERVISOR slot default and the parse-
 
 Amended by D107 (2026-12-20 back-note: task words are a third axis; more retired names).
 
+Superseded in part by D110 (2026-12-20 back-note: items 1, 8 and 11 now use the rung names Principal, Senior, Associate and Junior; the other items stand).
+
 ## D84 — Measured verdicts: a run reports passed, failed or not checked, and `unverified` exits 4 (2026-11-15, status: accepted by the operator 2026-11-16, amends D64, D67 Q7, D58 and the D70 2026-11-09 amendment; spec 042)
 
 Until now a dispatch exit of 0 meant "returned", and `unverified` also exited 0, so a caller could read an unmeasured run as a pass. This entry makes every verdict say what was measured. The operator ruled on 2026-11-15 that every `unverified` run exits 4, including no-gates and snapshot-skipped. The operator accepted this entry on 2026-11-16.
@@ -1326,3 +1330,17 @@ A caller who compares many models needs to send the same fixed prompt to each on
 8. Cap override. A `daily_caps` object in `~/.config/agents-inc/settings.json` sets a provider's daily cap (gemini, mistral or openrouter; a whole number from 1 to 1,000,000). It outranks the probed value in `~/.codex-bridge/free-caps.json` and the `routing.json` value everywhere the cap is read: this route, `dispatch` and the router. It does not outrank a live daily-limit record: when OpenRouter answered with an exhausted 429 and the limit is recorded, the call still ends with exit 75 until the recorded reset. A value above the provider's real free limit ends with the provider's own 429 and exit 75. `agents-inc caps` shows each cap, its source, today's count and the reset time (local files only, allowed in the sandbox). `agents-inc caps set <provider> <N|default>` writes the setting. It is refused with exit 69 inside the Bash sandbox; a shell outside the sandbox can run it, so this is a guard against accidents and not a security boundary.
 9. Unchanged. Every D75 rule for `dispatch`, except where the cap comes from (item 8). D76 and D94 for the native guest route. D96: a free model codes only on the native route. The $0 rule and the slug list. The wrappers `gask.sh`, `mask.sh` and `oask.sh`.
 10. Tests. `tests/test_run_bare.py`, `tests/test_free_caps.py`, `tests/test_native_http.py`.
+
+## D110 — Rungs are named Principal, Senior, Associate and Junior (2026-12-20, status: accepted 2026-12-20 by operator ruling, supersedes D34, D83.1, D83.8 and D83.11; issue #297, part 1)
+
+The operator approved the rename on 2026-12-20, after a four-round debate between Fable and Astra. The issue splits the work into four entries so each can be accepted or rolled back alone. This entry is part 1: the names only.
+
+1. Names. Principal (fable, astra), Senior (opus, sol), Associate (sonnet, terra) and Junior (haiku, luna) replace `Executive`, `Orchestrator`, `Workhorse` and `Grunt`, in that order. The models, duties, routing, limits and gates do not change.
+2. What a rung is. A rung is an ordered band of models. A band may be empty or hold more than one model, so a vendor re-tiering moves a model between bands and needs no rename.
+3. Level is not role. A rung says what a model is for by default. A role (CoS, Lead, Worker) says what it does on a run. A Senior can be the CoS and supervise a Principal Lead.
+4. What this supersedes. D34 (the top rung name `Executive`; the second rung keeping its name). D83 item 1 (the rung list in the axis sentence), item 8 (the legacy rung words stay retired; the words `ultra-tier` and `frontier-tier` now point to Principal, `flash-tier` and `cheap-tier` to Junior) and item 11 (renaming the rungs was weighed and rejected). The rest of D83 stands.
+5. Old words stay readable. Ledger rows, installed settings, request files and run records keep the old words, and no existing install needs a migration. Every place that reads a rung word accepts both sets: `normalize_rung` in `skills/workerbee/scripts/dispatch_rungs.py` (the `RUNG` slot, the `rung:` line, the request `tier` field, `--tier junior`), the reporting-chain role words in `check_dispatch_prompt.py`, `roles.write_rung` in `agents_inc/role_defaults.py`, `agents-inc models chain principal=<alias>` and the `chain.principal` setting, `resolve_rung.py`, `ledger_bridge.py --rung`, and the role words of the delegate pane.
+6. Stored tokens stay. The lowercase tokens `executive`, `orchestrator`, `workhorse` and `grunt` are still what `models.json`, `routing.json`, the ledger `tier` column, the run records and the generated tier table in `skills/workerbee/SKILL.md` hold. The setting keys (`grunt_read_only`, `executive_judgment_only`, `chain.executive`), the `EXECUTIVE` prompt slot and all code identifiers keep their names. Code identifiers that say `frontier` keep it. No new `principal` identifier goes into authentication or security code.
+7. Lint. `tools/check_terms.py` flags the old words in current Markdown. The old words are lint aliases of the four new rows in `CONTEXT.md`. The lint cutoff moves from D83 to D110, so entries D83 to D109 keep their text. `docs/reviews/**` and `skills/*/references/history.md` join the allowlist. The Lead and Worker alias patterns of D83 items 2 and 3 (`Orchestrator` as a Lead alias, `Workhorse` and `Grunt` as Worker aliases) are folded into the four blanket patterns, and their cells in `CONTEXT.md` are dropped. D83 items 2 and 3 still stand.
+8. Left as written. Dated records, the CHANGELOG past entries, the entries before D110 in this file, `docs/reviews/**`, the stored-token schema notes and the rendered demo clip (its picture, the README alt text and `demo/clip/` still show the old labels until the clip is rendered again).
+9. Not in this entry. Parts 2 to 4 of issue #297: the rung-keyed value table, the amendment to D46.2 (explicit Lead choice) and the four rung colors for the status line.

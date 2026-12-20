@@ -27,6 +27,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The four rungs are now named Principal (fable, astra), Senior (opus, sol), Associate (sonnet, terra) and Junior (haiku, luna), in the docs, help text and the delegate pane. The old words (Executive, Orchestrator, Workhorse, Grunt) still work everywhere a rung word is read: settings, ledger rows, request files, `--tier junior` (`--tier grunt`), `models chain principal=` (`executive=`) and `--rung`. Stored values and setting keys keep their old spelling, so no install needs a migration. Naming only; no routing or limit changes (D110, #297).
 - The dispatch gate line now sends read-only scouts longer than three tool calls, triage and test runs to the cheap tier (haiku, and luna for test runs). Code edits still go to sonnet. New setting `roles.read_delegate_model` (`"haiku"` or `"sonnet"`) picks the scout model (D108).
 - The Codex route line names luna for test runs and scouts.
 - The speckit pipeline runs `implement` on sonnet and escalates to opus. `checklist`, `tasks-to-issues` and `split` stay on haiku. This ends a clash between the pipeline text and the role defaults (D108).

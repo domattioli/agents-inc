@@ -29,7 +29,8 @@ ledger's SQLite schema hardcoding the pre-D27 `cheap/mid/frontier` vocabulary
 was fixed at the source the same day: `docs/governance/SCHEMA-3NF.md`,
 `agents_inc/routing.json`, and `agents_inc/models.json` now natively use
 `grunt/workhorse/orchestrator/executive`. This bridge just normalizes a rung
-name to that same vocabulary (the retired `Supervisor` word still parses, so old ledger rows load: D83 exception) --
+name to that same vocabulary (the retired `Supervisor` word still parses, so old ledger rows load: D83 exception;
+D110 adds the new names Principal, Senior, Associate and Junior as aliases of the stored tokens) --
 no bucket-mapping, no information loss. The precise rung is still folded
 into `task` too, harmless redundancy that keeps the audit trail readable.
 """
@@ -46,7 +47,9 @@ sys.path.insert(0, str(_REPO_ROOT))
 from agents_inc import ledger  # noqa: E402
 
 _VALID_RUNGS = {"executive", "orchestrator", "workhorse", "grunt"}
-_SYNONYMS = {"supervisor": "orchestrator"}  # retired word, parsed only so old ledger rows load (D83 exception)
+_SYNONYMS = {"supervisor": "orchestrator",  # retired word, parsed only so old ledger rows load (D83 exception)
+             # D110: the new rung names are aliases of the stored tokens
+             "principal": "executive", "senior": "orchestrator", "associate": "workhorse", "junior": "grunt"}
 
 
 def _schema_tier(rung: str) -> str:
@@ -131,7 +134,7 @@ def main() -> int:
     d.add_argument("--run-id", required=True)
     d.add_argument("--node-id", required=True)
     d.add_argument("--model", required=True)
-    d.add_argument("--rung", required=True, help="Executive|Orchestrator|Workhorse|Grunt")
+    d.add_argument("--rung", required=True, help="Principal|Senior|Associate|Junior (old words Executive|Orchestrator|Workhorse|Grunt also work)")
     d.add_argument("--task", required=True, help="e.g. speckit-plan")
     d.add_argument("--provider", required=True, choices=["claude", "codex"])
     d.add_argument("--parent-id", default=None)

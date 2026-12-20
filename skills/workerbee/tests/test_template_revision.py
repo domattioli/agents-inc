@@ -46,7 +46,7 @@ class RenderTest(unittest.TestCase):
 
     def test_fan_out_defaults_by_rung(self):
         cases = [({}, "width 3, total 6, depth 2"), ({"MODEL": "sonnet"}, "width 2, total 4, depth 1"),
-                 ({"RUNG": "Grunt"}, "width 0, total 0, depth 0"), ({"MODEL": "fable"}, "width 3, total 6, depth 2")]
+                 ({"RUNG": "Grunt"}, "width 0, total 0, depth 0"), ({"RUNG": "Junior"}, "width 0, total 0, depth 0"), ({"MODEL": "fable"}, "width 3, total 6, depth 2")]
         for extra, want in cases:
             slots = self.example()
             slots.pop("FAN_OUT")

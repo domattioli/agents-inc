@@ -31,6 +31,8 @@ test('categoryOf: structured signals beat text, grunt fallback, other', () => {
   expect(categoryOf({ text: 'fix it', taskKind: 'review' })).toBe('Review')
   expect(categoryOf({ text: 'zzz', role: 'Workhorse (sonnet), dispatched' })).toBe('Build')
   expect(categoryOf({ text: 'zzz', role: 'Grunt scout (luna)' })).toBe('Scout')
+  expect(categoryOf({ text: 'zzz', role: 'Associate (sonnet), dispatched' })).toBe('Build') // D110: the new rung names read like the old words
+  expect(categoryOf({ text: 'zzz', role: 'Junior scout (luna)' })).toBe('Scout')
   expect(categoryOf({ text: 'zzz', subagentType: 'claude-code-guide' })).toBe('Scout')
   expect(categoryOf({ text: 'zzz', rung: 'grunt' })).toBe('Scout')
   expect(categoryOf({ text: 'zzz', rung: 'workhorse' })).toBe('Other')
@@ -211,22 +213,23 @@ const RW = (id: string, rung: string, state: Delegate['state'], startedAt = 1, e
 
 test('feed: a dim role column between name and task, fixed width, for every row state', () => {
   const rows = feed([RW('a', 'grunt', 'done', 1, 2), RW('b', 'orchestrator', 'running', 5), RW('c', 'workhorse', 'failed', 4, 6), RW('d', 'executive', 'paused', 3)], 80, 5)
-  expect(rows.map(r => r.role)).toEqual(['orchestrator', 'workhorse', 'executive', 'grunt'])
+  expect(rows.map(r => r.role)).toEqual(['senior', 'associate', 'principal', 'junior']) // D110: the stored rung token shows as the rung name
   for (const r of rows) {
-    expect(r.roleCol.length).toBe('orchestrator'.length + 1) // sized to the longest word in use, plus a space
+    expect(r.roleCol.length).toBe('associate'.length + 1) // sized to the longest word in use, plus a space
     expect(r.text.length).toBe(80)
     expect(r.text).toBe(r.lead + r.roleCol + r.tail)
     expect(r.lead.length).toBe(2 + 14 + 1) // the role starts right after the name
   }
-  expect(rows[1]!.roleCol).toBe('workhorse    ')
+  expect(rows[1]!.roleCol).toBe('associate ')
+  expect(rows[0]!.roleCol).toBe('senior    ')
   // width is sized to the rows shown, not the longest word anywhere
-  expect(feed([RW('a', 'grunt', 'running')], 80, 5)[0]!.roleCol).toBe('grunt ')
+  expect(feed([RW('a', 'grunt', 'running')], 80, 5)[0]!.roleCol).toBe('junior ')
 })
 
 test('feed: unknown rung gives a blank role; no known role in view means no column', () => {
   const mixed = feed([RW('a', 'workhorse', 'running', 2), RW('b', '?', 'running', 1)], 80, 5)
   expect(mixed[1]!.role).toBe('')
-  expect(mixed[1]!.roleCol).toBe(' '.repeat('workhorse'.length + 1))
+  expect(mixed[1]!.roleCol).toBe(' '.repeat('associate'.length + 1))
   expect(mixed[1]!.text.length).toBe(80)
   const none = feed([RW('a', '?', 'running')], 80, 5)[0]!
   expect(none.roleCol).toBe('')
@@ -235,13 +238,13 @@ test('feed: unknown rung gives a blank role; no known role in view means no colu
 })
 
 test('feed: a narrow pane drops the role column before the task is cut further', () => {
-  const wide = feed([RW('a', 'orchestrator', 'running', 1, undefined)], 60, 5)[0]!
+  const wide = feed([RW('a', 'executive', 'running', 1, undefined)], 60, 5)[0]!
   expect(wide.roleCol).not.toBe('')
-  const narrow = feed([RW('a', 'orchestrator', 'running', 1, undefined)], 50, 5)[0]!
+  const narrow = feed([RW('a', 'executive', 'running', 1, undefined)], 50, 5)[0]!
   expect(narrow.roleCol).toBe('')
   expect(narrow.text.length).toBe(50)
   expect(narrow.task).toBe('task a') // task width is the same as with no role at all
-  const tight = feed([RW('a', 'orchestrator', 'running', 1, undefined)], 50, 5)[0]!
+  const tight = feed([RW('a', 'executive', 'running', 1, undefined)], 50, 5)[0]!
   const noRole = feed([F('a', 'running', 1)], 50, 5)[0]!
   expect(tight.text).toBe(noRole.text)
 })
@@ -289,8 +292,8 @@ test('hierarchy: primary Worker is the Lead child on the workhorse rung with the
 test('hierarchy lines: the static map names CoS, Lead and primary Worker in one or two lines', () => {
   expect(hierarchyLines([], 'fable')).toEqual(['CoS: main session (fable) · Lead: none, the CoS leads · Worker: none running'])
   const ds = [hd('sol', 'orchestrator', { startedAt: 0 }), hd('terra', 'workhorse', { parentId: 'sol', startedAt: 1 })]
-  expect(hierarchyLines(ds, '')).toEqual(['CoS: main session · Lead: sol (orchestrator) · Worker: terra'])
+  expect(hierarchyLines(ds, '')).toEqual(['CoS: main session · Lead: sol (senior) · Worker: terra'])
   const two = hierarchyLines(ds, 'claude-opus-5-5', 40)
-  expect(two).toEqual(['CoS: main session (claude-opus-5-5)', 'Lead: sol (orchestrator) · Worker: terra'])
+  expect(two).toEqual(['CoS: main session (claude-opus-5-5)', 'Lead: sol (senior) · Worker: terra'])
   expect(hierarchyLines(ds, 'claude-opus-5-5', 20).every(l => l.length <= 20)).toBe(true)
 })

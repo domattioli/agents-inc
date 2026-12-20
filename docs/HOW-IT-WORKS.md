@@ -40,7 +40,7 @@ related follow-up and send the changes. If the requested model or feature is
 missing, continue any independent work and report the unmet requirement.
 A different route requires its own authority. A host denial ends that action.
 
-A delegate started through DelegateAgent runs Codex read-only with no shell network, and it cannot start a subagent. To get scout work done, it ends its reply with a final block of `SCOUT REQUEST: <question>` lines. The supervisor grants, trims or refuses each request, runs the granted ones as Grunt read tasks, and resumes the delegate with the results (D92). Scout results never exceed the delegate's original task authority.
+A delegate started through DelegateAgent runs Codex read-only with no shell network, and it cannot start a subagent. To get scout work done, it ends its reply with a final block of `SCOUT REQUEST: <question>` lines. The supervisor grants, trims or refuses each request, runs the granted ones as Junior read tasks, and resumes the delegate with the results (D92). Scout results never exceed the delegate's original task authority.
 
 The local host ledger is append-only. The supervisor runs deterministic checks
 and obtains any required independent review before recording an explicit verdict
@@ -292,9 +292,9 @@ Moved from the README for release 0.3.0.
 
 - Rungs
   - **Definition**
-    - A rung is a cost and capability class: Executive, Orchestrator, Workhorse, Grunt. It is not a job title. The chain of command decides who is Lead and who is Worker.
+    - A rung is a cost and capability class: Principal, Senior, Associate, Junior. It is not a job title. The chain of command decides who is Lead and who is Worker.
   - **Pairs**
-    - Each rung names one Claude model and one Codex model ([governance/ROUTING-RANKING.md](governance/ROUTING-RANKING.md)): Executive fable/astra, Orchestrator opus/sol, Workhorse sonnet/terra, Grunt haiku/luna. Gemini, Mistral and OpenRouter free tiers enter only at Grunt. The operator usually names the top two; the rest derive.
+    - Each rung names one Claude model and one Codex model ([governance/ROUTING-RANKING.md](governance/ROUTING-RANKING.md)): Principal fable/astra, Senior opus/sol, Associate sonnet/terra, Junior haiku/luna. Gemini, Mistral and OpenRouter free tiers enter only at Junior. The operator usually names the top two; the rest derive.
 - Kickoff
   - **Form**
     - `<task>. <models>.`, for example "Fix the parser. opus, haiku."
@@ -303,15 +303,15 @@ Moved from the README for release 0.3.0.
   - **Defaults**
     - Effort medium, gates derived from the task, home repo from the consumer's `AGENTS.md`. Each extra word (effort, budget mode, review vendor) overrides exactly one default.
 - Delegation limits
-  - Executive and Orchestrator delegate to any lower rung.
-  - Workhorse delegates only to Grunt, and only with a written allowlist.
-  - Grunt never delegates.
+  - Principal and Senior delegate to any lower rung.
+  - Associate delegates only to Junior, and only with a written allowlist.
+  - Junior never delegates.
   - Depth stops at 3 levels below the CoS.
   - The CoS answers lookups of 3 tool calls or fewer itself. Every repository edit goes through a delegate, including a one-line edit.
 
 ### Reporting chain (0.3.0)
 
-Every dispatch prompt carries a line of the form `REPORTING CHAIN: <delegate> reports to <supervisor>; <supervisor> reports to <executive>; <executive> reports to the operator`. Precedence: explicit slot (`DELEGATE`, `SUPERVISOR`, `EXECUTIVE`), then the setting, then the default: `CoS`, the dispatching party, for the supervisor (D97), the executive-rung alias of the delegate's vendor for the executive. Set the default with `agents-inc models chain supervisor=opus executive=fable`; it writes key `chain` in `~/.config/agents-inc/settings.json`. `agents-inc models chain` with no value lists the setting, and `--clear` removes it. `check_dispatch_prompt.py` rejects a chain whose seat ranks above the seat it reports to. Slot details: [../skills/workerbee/slots.md](../skills/workerbee/slots.md).
+Every dispatch prompt carries a line of the form `REPORTING CHAIN: <delegate> reports to <supervisor>; <supervisor> reports to <principal>; <principal> reports to the operator`. Precedence: explicit slot (`DELEGATE`, `SUPERVISOR`, `EXECUTIVE`), then the setting, then the default: `CoS`, the dispatching party, for the supervisor (D97), the principal-rung alias of the delegate's vendor for the principal. Set the default with `agents-inc models chain supervisor=opus principal=fable`; it writes key `chain` in `~/.config/agents-inc/settings.json`. `agents-inc models chain` with no value lists the setting, and `--clear` removes it. `check_dispatch_prompt.py` rejects a chain whose seat ranks above the seat it reports to. Slot details: [../skills/workerbee/slots.md](../skills/workerbee/slots.md).
 
 ### Prompt contract
 
@@ -354,7 +354,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 - Ledger (0.3.0)
   - Each launched dispatch writes one `dispatched` ledger node whose id is the run id. Record the verified return with `agents-inc ledger append --run-id <run> --verdict pass|fail`; `agents-inc ledger pending` lists nodes still marked dispatched.
 - Flags
-  - `--effort`, `--cwd`, `--tier grunt`, `--run-dir`, `--resume`, `--message`, `--home-repo`.
+  - `--effort`, `--cwd`, `--tier junior`, `--run-dir`, `--resume`, `--message`, `--home-repo`.
   - Without `--run-dir`, runs go to `<cwd>/.scratch/agents-inc-runs` when git ignores `.scratch`, else to the session scratchpad or TMPDIR. All other output, including `run.json`, stays in the run directory.
   - `--resume <run> --message <text>` gives a finished Claude or Codex delegate one more turn in its own session. A broker Lead does the same with the `resume` tool, and a running broker Worker can ask its Lead a question through `ask_lead` (D54).
 - Codex sandbox
@@ -440,7 +440,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 ## Governed pool
 
 - Routing and policy
-  - Four rungs; Gemini, Mistral and OpenRouter only at Grunt and only for `extract` and `summarize`. [../agents_inc/router.py](../agents_inc/router.py) enforces it from [../agents_inc/routing.json](../agents_inc/routing.json) before dispatch.
+  - Four rungs; Gemini, Mistral and OpenRouter only at Junior and only for `extract` and `summarize`. [../agents_inc/router.py](../agents_inc/router.py) enforces it from [../agents_inc/routing.json](../agents_inc/routing.json) before dispatch.
 - Roles
   - The CEO is the operator; the CoS is the session the operator talks to. The Lead is the top-ranked model the operator names for a run and reports to the CoS once, at the end. A Worker is any agent that reports to a Lead.
 - Escalation

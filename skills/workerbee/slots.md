@@ -40,7 +40,7 @@ Worked example (read-only scout, every slot filled; render appends header.md bel
 The example has no GATES (a scout writes nothing). A code task adds `"GATES": [{"argv": ["python3", "-m", "unittest", "tests.test_x"]}]` to the JSON; `cwd`, `timeout_s` and `expect_rc` take their defaults, and the renderer appends one sentence naming the command to SUCCESS GATE. A plain string entry such as `"python3 -m unittest tests.test_x"` is also accepted: the renderer splits it with shlex and no shell runs it.
 
 ```text
-ROLE: Grunt scout (haiku, Agent tool), dispatched by the CoS in /path/to/repo.
+ROLE: Junior scout (haiku, Agent tool), dispatched by the CoS in /path/to/repo.
 REPORTING CHAIN: haiku reports to CoS; CoS reports to fable; fable reports to the operator
 TASK: Read-only scout. 1. Read agents_inc/policy.py. 2. List every function name that contains the word route, with file:line. 3. Return the list; write nothing.
 CONSTRAINTS: read-only; no file writes; no network; at most 10 tool calls. Follow STOP ON BLOCK below.
@@ -58,7 +58,7 @@ SUB-DELEGATE MODEL ALLOWLIST: none -- do all work yourself
 FAN_OUT: width 0, total 0, depth 0
 CLASSIFICATION: internal (repo source, non-secret)
 EFFORT: as set by the transport; medium when unset
-SECOND-OPINION JUSTIFICATION: not applicable -- grunt rung, no escalation trigger fired
+SECOND-OPINION JUSTIFICATION: not applicable -- Junior rung, no escalation trigger fired
 PLAN CONTRACT: not applicable -- deliverable is not a plan.
 ```
 
@@ -75,12 +75,12 @@ Defaults: when ALLOWLIST, CLASSIFICATION, EFFORT, SECOND_OPINION or PLAN_CONTRAC
 | CONSTRAINTS | H4 | text | hard limits the work must respect; rendered line-start `CONSTRAINTS:` |
 | OUT_OF_SCOPE | 12, H4 | text | work the delegate must not do; rendered line-start `OUT OF SCOPE:` |
 | FILES_IN_SCOPE | 7 | array of string, or text | one path per line; the only paths the delegate may write |
-| STOP_RULE | Grunt | text | a number of failed attempts, then report RED |
+| STOP_RULE | Junior | text | a number of failed attempts, then report RED |
 | SUCCESS_GATE | 2 | text | commands in backticks with the expected output; optional when GATES is set, and the renderer appends one sentence naming each GATES command |
 | FAILURE_GATE | 3 | text | conditions that make the task RED; at least one must be a command in backticks, or `check_dispatch_prompt.py` rejects the prompt as element 3 missing |
 | PRE_EXISTING_CHANGES | 7 | text | optional: blank means the renderer writes the default text above. `<snapshot>` placeholder: the dispatch wrapper (`agents_inc/install/dispatch.py`) fills it with the snapshot path after capture; hand-written prompts put the path from `pre_dispatch_snapshot.py capture <out.json>` plus the verify command `pre_dispatch_snapshot.py verify <out.json> --allow <path>...` |
 | ALLOWLIST | 7 | array of string, or text | models the delegate may spawn, or `none — do all work yourself`. With a FAN_OUT total and depth above 0, a Codex delegate (astra, sol, terra) or a Claude delegate (fable, opus, sonnet) runs as a broker Lead with the rung-allowed models from this list (D57, D60). A Worker's FAN_OUT must be zero |
-| FAN_OUT | D48 | `{width,total,depth}` ints, or text | `width <n>, total <n>, depth <n>`; optional: the renderer fills the rung default from a `RUNG` or `MODEL` slot, else Orchestrator (`width 3, total 6, depth 2`); Workhorse `2, 4, 1`; Grunt `0, 0, 0`; a free-model slug (gemini-*, ministral-*, codestral-*, OpenRouter `vendor/name:free`) is always `0, 0, 0` |
+| FAN_OUT | D48 | `{width,total,depth}` ints, or text | `width <n>, total <n>, depth <n>`; optional: the renderer fills the rung default from a `RUNG` or `MODEL` slot, else Senior (`width 3, total 6, depth 2`); Associate `2, 4, 1`; Junior `0, 0, 0`; a free-model slug (gemini-*, ministral-*, codestral-*, OpenRouter `vendor/name:free`) is always `0, 0, 0` |
 | CLASSIFICATION | 8 | text, first word public, internal or confidential | public, internal, or confidential, with the reason |
 | EFFORT | 9 | a level low, medium, high or max (ultra: Codex only), optionally followed by `-- reason` | dispatch applies the level as the real `--effort` (#264); a different `--effort` is refused `effort-conflict`; a value that is not a leading level (or the default text) leaves it to the transport; the line stays in prompt.md and the lint, not in the prompt the model sees; under the broker the request's effort replaces the slot |
 | SECOND_OPINION | 10 | text | why this rung, or `not applicable` with the reason |
@@ -90,7 +90,7 @@ Defaults: when ALLOWLIST, CLASSIFICATION, EFFORT, SECOND_OPINION or PLAN_CONTRAC
 | BASH_ALLOW | optional | array of string, or text | extra Bash command prefixes granted to a Claude delegate: a list of strings, or one string with a prefix per line. No `*`, parentheses or backticks; same refusals as GATES. Broker-owned: a broker request may not set it |
 | CODEX_WRITE | optional | text | a Codex delegate matches a Claude subagent by default: tools on and write access to `--cwd` whenever PERMISSION_MODE allows edits (`acceptEdits`, the default, or `bypassPermissions`); read-only under `plan` or `default`. `no` opts out, `yes` forces it on. Built-in `image_gen` saves under `~/.codex/generated_images` (readable); the delegate copies the file into cwd. Writes outside `--cwd` are refused (D49): to edit another repository, dispatch with `--cwd <that repo>`. Claude delegates ignore it |
 | CODEX_NETWORK | optional | text | `yes` gives a Codex delegate's tool commands outbound network access (for example DOI lookups). Off by default. Needs CODEX_WRITE on; ignored otherwise. Claude delegates ignore it |
-| EXECUTIVE | optional | text | model alias or role word for the top seat of the REPORTING CHAIN line; precedence: explicit slot, then setting `chain.executive`, then the executive-rung alias of the delegate's vendor (equal to SUPERVISOR when that alias is the delegate or the supervisor) |
+| EXECUTIVE | optional | text | model alias or role word for the top seat of the REPORTING CHAIN line; precedence: explicit slot, then setting `chain.executive`, then the Principal-rung alias of the delegate's vendor (equal to SUPERVISOR when that alias is the delegate or the supervisor) |
 | SUPERVISOR | optional | text | seat the delegate reports to; precedence: explicit slot, then setting `chain.supervisor`, then `CoS`, the dispatching party (D97); a Lead dispatching a Worker names itself in the slot |
 | DELEGATE | optional | text | the delegate's alias; precedence: explicit slot, then the `--model` flag, then the `MODEL` slot, then the first model alias named in `ROLE`, else the word `delegate` |
 | NOTES | optional | text | default `none`; a path must sit under the dispatch scratchpad, never the repo or home |
@@ -98,7 +98,7 @@ Defaults: when ALLOWLIST, CLASSIFICATION, EFFORT, SECOND_OPINION or PLAN_CONTRAC
 | TASK_KIND | optional (required for a free model) | text | `extract`, `summarize` or `classify`: the task kind of a free-model run (spec 037). Becomes the wrapper's `TASK`. Never rendered into the prompt; other models ignore it |
 | INPUT_FILES | optional | array of string | repo-relative text files whose content a free-model run receives, because it has no tools (spec 037). Never rendered into the prompt text by the renderer; other models ignore it |
 
-The REPORTING CHAIN line is rendered from the three optional slots and always has the fixed form shown in the template. The settings file is `~/.config/agents-inc/settings.json`, key `chain` (`supervisor`, `executive`); set it with `agents-inc models chain supervisor=opus executive=fable`, never by hand. The renderer prints one `chain:` line on stderr that shows what it derived. `check_dispatch_prompt.py` fails a chain whose seat ranks above the seat it reports to.
+The REPORTING CHAIN line is rendered from the three optional slots and always has the fixed form shown in the template. The settings file is `~/.config/agents-inc/settings.json`, key `chain` (`supervisor`, `executive`; the CLI also takes `principal` for `executive`); set it with `agents-inc models chain supervisor=opus principal=fable`, never by hand. The renderer prints one `chain:` line on stderr that shows what it derived. `check_dispatch_prompt.py` fails a chain whose seat ranks above the seat it reports to.
 
 D51 broker: a Lead sends these slots inline as `slots` in `<run-dir>/inbox/<id>.request.json`
 (write `.tmp`, then rename; keys schema_version, request_id, model, effort, tier, slots; never PERMISSION_MODE, BASH_ALLOW or credential paths; GATES, if sent, is a JSON string).
