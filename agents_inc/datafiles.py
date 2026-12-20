@@ -2,7 +2,8 @@
 
 A checkout and an installed release (``~/.local/share/agents-inc/current``) keep the repository
 layout, so ``repo_root() / rel`` exists. A pip install ships the same files as package data under
-``agents_inc._skills`` (maps ``skills/``) and ``agents_inc._docs`` (maps ``docs/governance/``);
+``agents_inc._skills`` (maps ``skills/``), ``agents_inc._docs`` (maps ``docs/governance/``) and
+``agents_inc._statusline`` (maps ``scripts/``, status line files only);
 ``repo_file`` falls back to those. Standard library only.
 """
 from __future__ import annotations
@@ -13,7 +14,7 @@ import importlib.resources as resources
 from pathlib import Path
 
 # repo-relative prefix -> package that carries it as package data
-_PACKAGED = (("skills/", "agents_inc._skills"), ("docs/governance/", "agents_inc._docs"))
+_PACKAGED = (("skills/", "agents_inc._skills"), ("docs/governance/", "agents_inc._docs"), ("scripts/", "agents_inc._statusline"))
 _STACK = contextlib.ExitStack()
 atexit.register(_STACK.close)
 

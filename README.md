@@ -155,6 +155,43 @@ Enable them with `agents-inc install --legacy-routes` or
 `agents-inc repair --legacy-routes`. Repair preserves that choice unless
 you pass `--no-legacy-routes`.
 
+### Status line (optional)
+
+agents-inc ships a Claude Code status line that shows token use, cost and
+plan limits per model for Anthropic, OpenAI and free or Gemini models, with
+machine gauges on the left. `agents-inc install` offers it once on a terminal
+(default no). To add it later, run:
+
+```bash
+agents-inc statusline install
+```
+
+This copies the files to `~/.local/share/agents-inc/statusline/` and sets
+`statusLine` in `~/.claude/settings.json`. It keeps every other key, writes a
+timestamped backup first, and records the previous value.
+`agents-inc statusline remove` restores that value. The status line needs
+`bash`, `jq` and `python3`.
+The copy does not follow upgrades: after you upgrade agents-inc, run
+`agents-inc statusline install` again to refresh it. `agents-inc uninstall`
+also runs `agents-inc statusline remove`.
+
+Choose the layout and up to three tables:
+
+```bash
+agents-inc statusline list                        # built-in tables and layouts
+agents-inc statusline set anthropic openai free   # tables, left to right
+agents-inc statusline set --layout classic        # or freehand (the default)
+agents-inc statusline show
+```
+
+The choices live in `~/.config/agents-inc/statusline.json`
+(`AGENTS_INC_STATUSLINE_SECTIONS` overrides the path). A table can also show
+the output of your own command. Add it to that file by hand, for example
+`{"title": "WEATHER", "command": ["curl", "-s", "wttr.in?format=3"], "width": 30, "ttl_s": 600}`.
+The command runs without a shell, with a 2-second timeout. Its first six lines
+fill the table. [SPEC.md](scripts/statusline.d/SPEC.md#layout-and-sections)
+has the details.
+
 <div align="right"><a href="#agents_inc"><sub>^ Back to top</sub></a></div>
 
 ## 4. Quick start

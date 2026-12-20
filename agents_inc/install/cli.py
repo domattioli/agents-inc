@@ -74,7 +74,12 @@ PACKAGED_SOURCE = "packaged"  # source-checkout record when install ran from pac
 def _packaged_source(tmp: Path) -> Path:
     """Build a bundle.py-layout source tree from the installed package (copies, not symlinks)."""
     package = Path(__file__).resolve().parents[1]
-    shutil.copytree(package, tmp / "agents_inc", ignore=shutil.ignore_patterns("__pycache__", "_skills", "_docs"))
+    shutil.copytree(package, tmp / "agents_inc", ignore=shutil.ignore_patterns("__pycache__", "_skills", "_docs", "_statusline"))
+    try:  # the status line, back in the repo layout (package data agents_inc._statusline)
+        (tmp / "scripts").mkdir()
+        shutil.copy2(datafiles.repo_file("scripts/statusline.sh"), tmp / "scripts/statusline.sh")
+        shutil.copytree(datafiles.repo_file("scripts/statusline.d"), tmp / "scripts/statusline.d", ignore=shutil.ignore_patterns("__pycache__"))
+    except FileNotFoundError: pass
     for name in ("workerbee", "codex-bridge"):
         shutil.copytree(datafiles.repo_file(f"skills/{name}"), tmp / "skills" / name,
                         ignore=shutil.ignore_patterns("__pycache__"))
@@ -493,6 +498,7 @@ def main(argv=None):
     p = subs.add_parser("native", help="guest agent types: native subagent types answered by a non-Claude model (spec 038)"); p.add_argument("verb", choices=("status", "on", "off", "allow", "default", "deny", "begin", "end", "step", "no-verdict", "gate")); p.add_argument("target", nargs="?", help="nickname or all (on|off); provider (allow)"); p.add_argument("scope", nargs="?"); p.add_argument("--model"); p.add_argument("--provider"); p.add_argument("--workspace"); p.add_argument("--write-dir", action="append", help="a directory the free model may write (allow; repeatable; default .scratch)"); p.add_argument("--json", action="store_true"); p.add_argument("--session"); p.add_argument("--agent"); p.add_argument("--cwd", default="."); p.add_argument("--outcome", choices=("done", "failed", "quota-paused", "aborted")); p.add_argument("--usage"); p.add_argument("--task"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="step: give up on the provider after SECONDS (exit 124)"); p.add_argument("--thread", metavar="FILE", help="step: accepted and ignored; stateless models resend the whole conversation"); p.add_argument("--tool", help="no-verdict: the tool call that got no verdict"); p.add_argument("--write", action="store_true", help="gate: the task writes files")
     p = subs.add_parser("handles", help="list or retire persisted delegate handles (spec 048)"); p.add_argument("verb", choices=("list", "retire")); p.add_argument("id", nargs="?"); p.add_argument("--agent"); p.add_argument("--session"); p.add_argument("--cwd", default="."); p.add_argument("--json", action="store_true")
     p = subs.add_parser("narrate", help="speak a short digest of each new Claude Code assistant message (prototype)"); p.add_argument("verb", choices=("on", "off", "status", "run")); p.add_argument("--summarizer", choices=("luna", "local"), default="luna"); p.add_argument("--voice", default="Samantha"); p.add_argument("--transcript"); p.add_argument("--decide-only", action="store_true"); p.add_argument("--once", action="store_true"); p.add_argument("--dry-run", action="store_true")
+    from . import statusline as _statusline; _statusline.add_parser(subs)
     subs.add_parser("example", help="offline example: plant one defect in a temporary workspace and catch it with a gate"); subs.add_parser("rollback"); p = subs.add_parser("uninstall"); p.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv); paths = _paths()
     if args.command in OPERATOR_ONLY:
@@ -511,7 +517,11 @@ def main(argv=None):
                 nick, _, mode = item.partition("=")
                 if nick not in CODEX_NICKS or mode not in ("on", "off"): parser.error(f"--guest-type needs NICK=on|off with NICK one of {', '.join(CODEX_NICKS)}: {item!r}")
             code = install(args)
-            if code == 0: _install_defaults(paths, args)
+            if code == 0:
+                _install_defaults(paths, args)
+                if sys.stdin.isatty() and sys.stdout.isatty() and not args.yes:
+                    from . import statusline
+                    statusline.offer(paths.home)
             return code
         if args.command == "luna":
             from . import luna_native  # works before the receipt check: the mod asks at every session start
@@ -530,6 +540,9 @@ def main(argv=None):
         if args.command == "narrate":
             from .. import narrate  # works before the receipt check: the flag file and watcher need no install receipt
             return narrate.run_cli(args, paths.home)
+        if args.command == "statusline":
+            from . import statusline  # works before the receipt check: needs only the package data
+            return statusline.run_cli(args)
         if args.command == "example":
             from . import example  # reads nothing from HOME: works before the receipt check
             return example.run()
@@ -630,9 +643,15 @@ def main(argv=None):
                 for argv in MOD_UNINSTALL_ARGVS: print(f"would run: claude {' '.join(argv)}")
                 for path in would_remove: print(f"would remove: {path}")
                 for path in would_retain: print(f"would retain: {path}")
+                from . import statusline
+                if statusline.installed(paths.home): print("would run: agents-inc statusline remove")
                 return 0
             retained = uninstall(paths, receipt)
             for line in uninstall_mod(paths): print(line)
+            from . import statusline
+            if statusline.installed(paths.home):  # restores the previous statusLine only while ours is still set
+                try: statusline.remove(home=paths.home)
+                except (OSError, ValueError) as exc: print(f"warning: status line not removed ({exc}); run `agents-inc statusline remove`")
             if retained: print("WB_CONFIG_CONFLICT: retained modified artifacts", file=sys.stderr); [print(p, file=sys.stderr) for p in sorted(retained)]; return 1
             return 0
         if args.command == "repair": return _repair(args)

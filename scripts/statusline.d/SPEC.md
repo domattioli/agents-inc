@@ -67,15 +67,24 @@ Ranking key = (`d28.tokens` desc, `all.tokens` desc, id); a pin outside the top 
 
 ## Renderer layout
 
-`statusline.sh` draws a 6-row box: border `║`, four cells split by `│`, border `║`. Cells: left column, ANTROP, OAI, FREE. Widths `19 43 43 <fnw+30>`; `fnw` = longest `fname` free-model label (cap 8), minimum 7. The top border carries the labels: `═ <session name> ` padded to 20 columns (`sess_name`, 14 columns max, default `STATUS`), then `═ ANTROP `, `═ OAI `, `═ FREE ` each followed by the right-aligned window labels `SESS`, `5H`, `1D`, `7D`, `28D`, `ALL`. Bottom border `╚═╝` spans the same width.
+`statusline.sh` draws a 6-row box: border `║`, four cells split by `│`, border `║`. Cells: left column, ANTROP, OPENAI, OTHER (GEMINI in the freehand layout; see "Layout and sections" for other orders). Widths `19 43 43 <fnw+30>`; `fnw` = longest `fname` free-model label (cap 8), minimum 8 (13 for GEMINI): 148 columns by default. The top border carries the labels: `═ <session name> ` padded to 20 columns (`sess_name`, 14 columns max, default `STATUS`), then `═ ANTROP `, `═ OPENAI `, `═ OTHER ` (or `═ GEMINI `) each followed by the right-aligned window labels `SESS`, `5H`, `1D`, `7D`, `28D`, `ALL`. Bottom border `╚═╝` spans the same width. Narrow terminal: when `COLUMNS` is set and below the full box width, whole tables drop from the right (OTHER/GEMINI, then OPENAI, then ANTROP) until the box fits; cells are never cut.
 
-Left column (19 wide), one item per row; gauges are `sub2` cells (`<LBL> <5-cell bar>` with a 2-digit value inside the bar, `--` when unknown):
+Left column (19 wide), one item per row; gauges are `sub2` cells (`<LBL> <5-cell bar>` with a value of up to 2 digits inside the bar, right-aligned, zero shows `0`, `--` when unknown):
 - Row 1: `CLK` session time (`45s`, `23m`, `1h23m`, `13.7h`, `2d3h`) then `DSK` gauge (disk percent of `/System/Volumes/Data`).
 - Row 2: `DIR` project name (5 columns max, middle-ellipsis) then `RAM` gauge (percent used).
-- Row 3: branch name only (no label; last path segment, `development` and `develop` stay as given, 9 columns max with `…`; no dirty or ahead markers are drawn) then `CPU` gauge.
-- Row 4: `TPM` (non-cache session tokens per minute) then `GPU` gauge. When the cache is stale and readable (`win_stale=1`, `cache_ok=1`), the TPM cell shows `AGE <n><unit>` instead (cache age since `generated_at`, `<n>s`, `<n>m`, `<n>h` or `<n>d`, largest unit giving a whole number of at least 1), value in `CD`, same 10-column cell.
+- Row 3: `A1D` (Claude input cache-hit percent, local today, `cache_pct.claude`) in `CD`, 9 columns plus one space (value right-aligned in 5 columns by character, so a `—` keeps the width), then `CPU` gauge.
+- Row 4: `O1D` (OpenAI cache-hit percent, `cache_pct.openai`) the same way, then `GPU` gauge. When the cache is stale and readable (`win_stale=1`, `cache_ok=1`), the row 4 cell shows `AGE <n><unit>` instead (cache age since `generated_at`, `<n>s`, `<n>m`, `<n>h` or `<n>d`, largest unit giving a whole number of at least 1), value in `CD`, same 10-column cell.
 - Row 5: `TOK` (all-time tokens, `tok6`) then `EFF` gauge (effort level: bar 20/40/60/80/100 percent for low to max; inside text `LO ME HI XH MX`, else `--`).
 - Row 6: `DOL` (all-time dollars) then `CTX` gauge (context percent scaled to the auto-compact window: `modelSettings.<model-id>.autoCompactWindow` (what `/autocompact` writes; `auto` = no scaling), else top-level `autoCompactWindow`, else the context window).
+
+Freehand layout (payload carries `_freehand_session`; set by the entry point `statusline.d/session_cache.py`, which finds `statusline.sh` one directory up, so a checkout and an installed copy both work; the operator's old path `~/.claude/scripts/statusline-freehand.py` is a thin shim that runs it):
+- Left column 20 wide; gauges are 6 cells (`GAUGE_WIDTH=6`). Rows: 1 `WARM` + `DSK`, 2 `RISK` + `RAM`, 3 `LAST` + `CPU`, 4 `SESS` + `GPU` (`AGE` replaces `SESS` when the cache is stale), 5 `SAVE` + `EFF`, 6 `WRIT` + `CTX`. `WARM` = time left on the main session's prompt cache (5-minute or 1-hour lifetime from the latest cache write), `cold` once expired; `RISK` = the latest main call's whole prompt, written again after expiry (cyan up to 20k, magenta from 200k). Each metric is a 10-column cell: label 4, value right-aligned 4, one space.
+- When a provider's 7D quota reads 100, its 5H cell shows a full `LOCK` bar with the 7D countdown. Gemini rows come from cache key `gemini_rows` (every `gemini-4-*` id of backend `gemini`); `free_top4_d7` stays the top 4 free ids.
+- Source `_freehand_session.cache`: Claude prompt-cache counts over the main transcript and every subagent transcript `<dir>/<session_id>/**/*.jsonl`; assistant rows only, message ids deduped across files, last usage line per id. `LAST` = cache read share of the latest main-transcript call; `SESS` = read / (input + read + write) over the session; `SAVE` = 1 - (input + 0.1 read + 1.25 five-minute write + 2 one-hour write) / (input + read + write), negative when writes have cost more than reads saved; `WRIT` = cache-write tokens.
+- Colour: `LAST`, `SESS` by log miss rate, permille = clamp(500 + 250 log2(miss / 5%), 0, 1000). `SAVE` cyan from 80 percent up to magenta at 0 or below; `WRIT` by the uncached share (100 - hit) on the same log ramp.
+- The wrapper sends no per-model values; SESS cells come from the collector cache like the classic layout. A non-empty `_freehand_session.models` (another producer) still overrides the cache session values.
+- The 4th table is `GEMINI` (`antigravity_panel.py` projection): rows Neon, Carbon, Hydrogen, Argon (display-only). Σ and `~` rows: window cells from `gemini_windows` (every `backend = gemini` row, not only the four shown); the dollar row ends in `~` (Anthropic-equivalent estimate). Name field: Gemini 5H and weekly quota from `~/.claude/statusline-antigravity-quota.json` (`agy usage --json`, polled at most once a minute). The clock is the reset countdown while `resets_at` is in the future; a missing reset keeps the last percent; a window whose reset has passed is dropped with a null reset and the clock shows the observation age `~<n><unit>`. An observation older than 15 min renders dim.
+- Header: same session name as the classic layout (`sess_name`), never the folder name; other agents address the session by it.
 
 Provider blocks, rows 1-6 of each:
 - Name field: ANTROP and OAI 13 columns, FREE `fnw` columns. Six window cells follow, 5 columns each, right-aligned: `SESS 5H 1D 7D 28D ALL`.
@@ -132,7 +141,7 @@ Branch colour: name only, by kind (table above). The git dirty and ahead counts 
   - ALL cell (operator, 2026-10-02, sixth pass): log share across the 3 providers' ALL values, the same mapping as model cells (max magenta, max/1000 or less cyan). Applies to Σ and `$` ALL alike; OpenAI `$` is priced by category like Claude (spec 043 T025a); price tables still differ, so the `$` comparison is rough. Zero or missing renders `CD`.
   - Noise floor (operator, 2026-10-02, fifth pass): only a zero, missing or non-numeric cell renders `CD`, or every cell of a provider whose `d28` is zero. No $1 / 1M-token cell floor; it greyed real low use (OAI 5H 498k against about 1.3M expected).
   - The OAI `$` row label is `~` (estimated pricing). Cells stay 5 wide; no per-cell marker.
-- TPM: non-cache session tokens (`session.tokens_noncache`, input + output + cache write) per elapsed minute. Fixed bands: lo 2k, mid 20k, hi 200k. `—` when the session is untrusted.
+- TPM (computed, not drawn since rows 3-4 became A1D/O1D; kept for a future cell): non-cache session tokens (`session.tokens_noncache`, input + output + cache write) per elapsed minute. Fixed bands: lo 2k, mid 20k, hi 200k. `—` when the session is untrusted.
 - TOK (all-time tokens): neutral `CN` (operator, 2026-10-02). `CD` when the cache is unreadable.
 - DOL (all-time cost): neutral `CN`. It sums three pricing methods and supports no decision.
 - CLK (session length, operator 2026-10-02): hue ramp, log scale. permille = clamp(500 + 500 × log(s / 3600) / log 6, 0, 1000), s = session seconds: 10 min or less cyan, 1 h mid, 6 h or more magenta. Bold kept.
@@ -142,12 +151,28 @@ Branch colour: name only, by kind (table above). The git dirty and ahead counts 
 
 **Trust rules.** Unknown is not zero.
 
+Session counts (collector): transcript lines are deduped by message id, last line wins. `gpt-*` calls in this session's transcripts (Codex-run subagents, `msg_hook_*` ids) count toward the OpenAI SESS cells directly; the matching usage.db rows are skipped. All-time sums classify a free-backend row (`gemini mistral openrouter ollama`) as free even if its id was also logged under backend `claude`.
+
 - `cache_ok=0` (cache unreadable): every figure renders `—`.
-- `sess_ok=0` (payload `session_id` empty or different from the cache `session_id`, or cache older than 300 s): SESS and TPM render `—`, and session sums are `—`. Exception (spec 042 FR-030, operator ruling 2026-11-16 "Age in the left column"): with a readable cache that is stale, the TPM cell shows `AGE <n><unit>` (cache age) in `CD` instead of the dash, so a stored value is never taken for a live one; a fresh cache keeps TPM, an unreadable cache keeps the dash, and no glyph, legend or width change is added.
+- `sess_ok=0` (payload `session_id` empty or different from the cache `session_id`, or cache older than 300 s): SESS and TPM render `—`, and session sums are `—`. Exception (spec 042 FR-030, operator ruling 2026-11-16 "Age in the left column"): with a readable cache that is stale, the TPM cell shows `AGE <n><unit>` (cache age) in `CD` instead of the dash, so a stored value is never taken for a live one; the AGE cell replaces row 4 (O1D, or SESS in freehand); a fresh cache keeps O1D, an unreadable cache shows its dash, and no glyph, legend or width change is added.
 - `win_stale=1` (cache older than 300 s): window cells render `CD`. No `~` prefix, so widths stay fixed.
 - A model key absent from the cache renders `—`, not `0`. A sum with no known term renders `—`.
 
 **Colour modes.** `NO_COLOR` (non-empty): no colour sequences; bars draw `█` full, `▒` edge, `░` track. `COLORTERM` set to anything except `truecolor`/`24bit`, or `STATUSLINE_COLORS=256`: 256-colour escapes (`38;5;n`). Otherwise truecolor (also when `COLORTERM` is unset). Box width is identical in every mode.
+
+## Layout and sections
+
+User file `~/.config/agents-inc/statusline.json` (path override: `AGENTS_INC_STATUSLINE_SECTIONS`). It is not the collector config: `AGENTS_INC_STATUSLINE_CONFIG` still names the collector's `config.json` replacement. `sections.py` reads and validates it; `agents-inc statusline set|show|list` and `sections.py set|layout|show|list|reset` write and show it. No file: no Python call from `statusline.sh`, and the output is byte for byte the default.
+
+- `layout`: `freehand` or `classic`. Absent: freehand through `session_cache.py`, classic when `statusline.sh` runs alone (it has no cache metrics then). `classic` makes `session_cache.py` pass the payload through unchanged and `statusline.sh` ignore `_freehand_session`.
+- `sections`: 1 to 3 entries, drawn left to right after the left column. Built-ins: `anthropic` (ANTROP), `openai` (OPENAI), `free` (OTHER, top 4 of `free_top4_d7`), `gemini` (GEMINI, the `antigravity_panel.py` projection and Antigravity quota described above). `free` and `gemini` fill the same data table, so a config shows one of them; the later one is skipped with a warning. Unknown, duplicate or malformed entries are skipped; no usable entry means the default. Default: `anthropic`, `openai`, then `gemini` when the payload has `_freehand_session` (and `antigravity_panel.py` exists), else `free`. `gemini` without `antigravity_panel.py` draws the `free` table.
+- Custom entry: `{"title": "NAME", "command": ["argv", ...], "width": 30, "ttl_s": 60}`. Runs without a shell, stdin closed, 2 s timeout, at most once per `ttl_s` (cache `~/.cache/agents-inc/statusline-custom.json`; a failed or timed-out run keeps the last good lines). The first 6 stdout lines fill rows 1-6, printable ASCII only, cut to `width` (10-60). The header is `═ NAME ` padded with `═`. Custom cells never trip `STATUSLINE_STRICT`.
+- Table widths: anthropic and openai 43, free and gemini `fnw+30`, custom its `width`. The narrow-terminal rule drops whole tables from the right in config order.
+- Not ported from the sections prototype (agents-inc-statusline-sections): the `google`, `mistral` and `openrouter` per-backend tables and `google+free`. They need per-backend groups in the collector, which has since diverged; the GEMINI table covers the Antigravity models.
+
+## Install for other users
+
+`agents-inc statusline install` copies `statusline.sh`, `statusline.d/` (package data `agents_inc._statusline`) and the price file into `~/.local/share/agents-inc/statusline/` (repo layout kept, so the collector finds `skills/codex-bridge/reference/prices.json` two levels up), then sets `statusLine` in `~/.claude/settings.json` to `python3 <copy>/scripts/statusline.d/session_cache.py`. It keeps a timestamped backup of settings.json and a receipt `~/.config/agents-inc/statusline-receipt.json` with the previous `statusLine`; every other key is kept. `agents-inc statusline remove` restores the previous value only when the current one is still the installed one. `agents-inc install` asks once on a TTY (default no). Needs `bash`, `jq`, `python3`.
 
 ## Open items
 

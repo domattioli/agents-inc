@@ -155,6 +155,9 @@ class BuildTests(unittest.TestCase):
                 shutil.copytree(ROOT / package, source / package, ignore=ignore)
             (source / "docs/governance").mkdir(parents=True)
             shutil.copy2(ROOT / "docs/governance/SCHEMA-3NF.md", source / "docs/governance/SCHEMA-3NF.md")
+            (source / "scripts").mkdir()
+            shutil.copy2(ROOT / "scripts/statusline.sh", source / "scripts/statusline.sh")
+            shutil.copytree(ROOT / "scripts/statusline.d", source / "scripts/statusline.d", ignore=ignore)
             env = {**os.environ, "HOME": tmp, "XDG_CACHE_HOME": str(Path(tmp) / "cache")}
             result = subprocess.run(command, cwd=source, capture_output=True, text=True, env=env, timeout=300, encoding="utf-8")
         self.assertEqual(result.returncode, 0, result.stdout[-2000:] + result.stderr[-2000:])
@@ -172,7 +175,10 @@ class BuildTests(unittest.TestCase):
         for packaged in ("agents_inc/_skills/workerbee/SKILL.md",
                          "agents_inc/_skills/workerbee/scripts/check_dispatch_prompt.py",
                          "agents_inc/_skills/codex-bridge/scripts/at_route.sh",
-                         "agents_inc/_docs/SCHEMA-3NF.md"):
+                         "agents_inc/_docs/SCHEMA-3NF.md",
+                         "agents_inc/_statusline/statusline.sh",
+                         "agents_inc/_statusline/statusline.d/session_cache.py",
+                         "agents_inc/_statusline/statusline.d/sections.py"):
             self.assertIn(packaged, names)
         self.assertFalse([n for n in names if n.startswith("agents_inc/_skills/") and "/tests/" in n])
         self.assertFalse([n for n in names if n.startswith("agents_inc/_skills/")
