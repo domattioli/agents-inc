@@ -29,8 +29,10 @@ def verify(source_text: str, source_id: str, claims: list[dict]) -> Report:
             continue
         quote_norm = _norm(c.get("quote", ""))
         if quote_norm:
-            # Match with word boundaries: \b won't work in regex after _norm strips punctuation,
-            # so use negative lookahead/lookbehind with \w
+            # Match the quote only where it is not inside a longer word. \b matches only at a
+            # word/non-word transition, so a quote that starts or ends with punctuation (for
+            # example "(p3)") would fail to anchor. (?<!\w) and (?!\w) require no adjacent
+            # word character and work for any first or last character of the quote.
             pattern = r"(?<!\w)" + re.escape(quote_norm) + r"(?!\w)"
             if re.search(pattern, _norm(paras[int(m["n"]) - 1])):
                 rep.matched += 1

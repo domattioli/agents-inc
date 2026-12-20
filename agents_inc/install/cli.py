@@ -1,6 +1,6 @@
 """Command line for user-scoped direct Codex installation."""
 from __future__ import annotations
-import argparse, datetime, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, datetime, io, json, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 from .. import datafiles
 from .bundle import activate, stage_bundle
@@ -483,7 +483,7 @@ def main(argv=None):
     p = subs.add_parser("install"); p.add_argument("--source"); p.add_argument("--yes", action="store_true", help="write ~/.claude/settings.json without asking"); p.add_argument("--no-sandbox-exclude", action="store_true", help="add no sandbox.excludedCommands entries"); p.add_argument("--adopt-existing-workerbee", action="store_true"); p.add_argument("--without-codex", action="store_true"); p.add_argument("--no-host-wiring", action="store_true"); p.add_argument("--no-mod", action="store_true"); p.add_argument("--agent-gate", choices=host_hook.AGENT_GATE_MODES); p.add_argument("--role", action="append", metavar="KEY=VALUE", help="store one roles item in the agents-inc settings file (VALUE default removes it); `agents-inc doctor` shows the effective values (D80)");p.add_argument("--legacy-routes", action=argparse.BooleanOptionalAction, default=None, help="keep the relay agent, mcp__agents-inc__run and @alias routes (off by default; the choice persists across repair)")
     p.add_argument("--allow-provider", action="append", choices=("gemini", "mistral", "openrouter")); p.add_argument("--allow-scope", action="append", choices=("all", "ask", "none"))
     p.add_argument("--guest-type", action="append", metavar="NICK=on|off", help="switch a Codex guest agent type on or off at install without a prompt; a switch already stored is kept (#260)")
-    p = subs.add_parser("run"); p.add_argument("--model", required=True); p.add_argument("--effort", default="medium"); p.add_argument("--cwd", required=True); p.add_argument("--tools", action="store_true"); p.add_argument("--no-tools", action="store_true"); p.add_argument("--host-tools", action="store_true", help="tools off; the caller's host runs the tools the model names (the agents-inc:luna type)"); p.add_argument("--write", action="store_true"); p.add_argument("--network", action="store_true"); p.add_argument("--run-dir"); p.add_argument("--lead", metavar="RUN_DIR"); p.add_argument("--home-repo"); p.add_argument("--thread", metavar="FILE", help="keep one Codex thread in FILE: start it when missing or empty, resume it otherwise"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="kill Codex after SECONDS and exit 124 (the agents-inc:luna step limit)")
+    p = subs.add_parser("run"); p.add_argument("--model", required=True); p.add_argument("--effort", default="medium"); p.add_argument("--cwd", required=True); p.add_argument("--tools", action="store_true"); p.add_argument("--no-tools", action="store_true"); p.add_argument("--host-tools", action="store_true", help="tools off; the caller's host runs the tools the model names (the agents-inc:luna type)"); p.add_argument("--write", action="store_true"); p.add_argument("--network", action="store_true"); p.add_argument("--run-dir"); p.add_argument("--lead", metavar="RUN_DIR"); p.add_argument("--home-repo"); p.add_argument("--thread", metavar="FILE", help="keep one Codex thread in FILE: start it when missing or empty, resume it otherwise"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="kill Codex after SECONDS and exit 124 (the agents-inc:luna step limit)"); p.add_argument("--prompt-file", metavar="PATH", help="read the prompt from PATH instead of stdin; stdin is then never read")
     p = subs.add_parser("freehand", help="Bash-based Codex delegates for Freehand (ChatGPT login only)"); fsubs = p.add_subparsers(dest="verb", required=True); fsubs.add_parser("guide")
     p = fsubs.add_parser("run", help="brief on stdin; read-only unless --write"); p.add_argument("--model", required=True, choices=("astra", "sol", "terra", "luna")); p.add_argument("--session", required=True); p.add_argument("--agent", required=True); p.add_argument("--cwd", required=True); p.add_argument("--write", action="store_true"); p.add_argument("--timeout", type=float, metavar="SECONDS", help="kill Codex after SECONDS and exit 124")
     p = subs.add_parser("mcp", help="workspace-bound MCP server"); p.add_argument("--cwd", required=True); p.add_argument("--allow-writes", action="store_true", help="permit write tasks and host gate commands")
@@ -642,9 +642,19 @@ def main(argv=None):
             if args.thread and args.lead:
                 print("agents-inc run: --thread cannot be combined with --lead", file=sys.stderr)
                 return 2
+            prompt_in = sys.stdin
+            if args.prompt_file:  # #234: replaces stdin; stdin is never read, so piped content is ignored
+                pf = Path(args.prompt_file)
+                try:
+                    if not pf.is_file():
+                        raise OSError("not a regular file")
+                    prompt_in = io.StringIO(pf.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError) as exc:
+                    print(f"agents-inc run: cannot read --prompt-file {pf}: {exc}", file=sys.stderr)
+                    return 2
             if args.thread:
-                return run_codex_thread(Path(args.thread), args.model, args.effort, Path(args.cwd), sys.stdin, receipt, _efforts(paths.current.resolve()), args.no_tools, args.write, args.tools, Path(args.run_dir).resolve() if args.run_dir else None, home_repo=args.home_repo, network=args.network, host_tools=args.host_tools, timeout_s=args.timeout)
-            return run_codex(args.model, args.effort, Path(args.cwd), sys.stdin, receipt, _efforts(paths.current.resolve()), args.no_tools, args.write, args.tools, Path(args.run_dir).resolve() if args.run_dir else None, lead_dir=Path(args.lead).resolve() if args.lead else None, home_repo=args.home_repo, network=args.network, host_tools=args.host_tools, timeout_s=args.timeout)
+                return run_codex_thread(Path(args.thread), args.model, args.effort, Path(args.cwd), prompt_in, receipt, _efforts(paths.current.resolve()), args.no_tools, args.write, args.tools, Path(args.run_dir).resolve() if args.run_dir else None, home_repo=args.home_repo, network=args.network, host_tools=args.host_tools, timeout_s=args.timeout)
+            return run_codex(args.model, args.effort, Path(args.cwd), prompt_in, receipt, _efforts(paths.current.resolve()), args.no_tools, args.write, args.tools, Path(args.run_dir).resolve() if args.run_dir else None, lead_dir=Path(args.lead).resolve() if args.lead else None, home_repo=args.home_repo, network=args.network, host_tools=args.host_tools, timeout_s=args.timeout)
         if args.command == "uninstall":
             if args.dry_run:
                 would_remove, would_retain = plan_uninstall(paths, receipt)

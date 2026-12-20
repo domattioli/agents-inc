@@ -44,7 +44,9 @@ A delegate started through DelegateAgent runs Codex read-only with no shell netw
 
 The local host ledger is append-only. The supervisor runs deterministic checks
 and obtains any required independent review before recording an explicit verdict
-with `agents-inc ledger append --node-id <id> --verdict pass|fail`.
+with `agents-inc ledger append --node-id <id> --verdict pass|fail`. Repeat
+`--evidence <url-or-path>` to store pointers to the delegate's output on that
+row. A pointer is never fetched or checked, and never counts as a verdict.
 
 | Route | Host ledger evidence |
 |---|---|
@@ -265,6 +267,8 @@ ask_mistral: API error: Not enough capacity available for this request, please r
 | Gemini | `skills/codex-bridge/scripts/gask.sh` | `~/.codex-bridge/gemini-key` (`GEMINI_API_KEY`) |
 | Mistral | `skills/codex-bridge/scripts/mask.sh` | `~/.config/devstral/api_key` |
 | OpenRouter | `skills/codex-bridge/scripts/oask.sh` | `~/.codex-bridge/openrouter-key` (`OPENROUTER_API_KEY` or `OPEN_ROUTER_API_KEY`) |
+
+The brief pipeline (`agents_inc/pipeline.py`) runs only Claude, Codex and local Ollama. It does not offer these three providers to the router, so a brief never ends `blocked` on one of them; it uses a route it can run.
 
 - Optional-provider access
   - **Key location**

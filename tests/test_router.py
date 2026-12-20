@@ -46,6 +46,17 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(len({r.model for r in chain}), len(chain))
         self.assertTrue(all(r.provider == "openrouter" for r in chain))
 
+    def test_providers_filter_drops_http_routes(self):
+        avail = {"claude", "openrouter"}
+        full = pick_model_chain("extract", "grunt", avail, True, prefer_provider="openrouter")
+        self.assertEqual(full[0].provider, "openrouter")
+        only = pick_model_chain("extract", "grunt", avail, True, prefer_provider="openrouter",
+                                providers=frozenset({"claude", "codex"}))
+        self.assertTrue(only)
+        self.assertTrue(all(r.provider == "claude" for r in only))
+        self.assertIsNone(pick_model("extract", "grunt", {"openrouter"}, True,
+                                     providers=frozenset({"claude", "codex"})))
+
     def test_workhorse_codex_default_single_model(self):
         # Was test_mid_codex_default_then_quota_fallback: the old "mid" tier
         # wrongly bucketed luna (Grunt) and sol (Orchestrator) together as a
