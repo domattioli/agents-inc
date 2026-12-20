@@ -75,15 +75,18 @@ class AntigravityTests(unittest.TestCase):
         self.assertIn('--sandbox', args[0])
         self.assertNotIn('--dangerously-skip-permissions', args[0])
 
+    @unittest.skipIf(os.name == 'nt', 'Antigravity process control is POSIX-only (process groups, shebang scripts); Windows port tracked in #138')
     def test_timeout_kills_process(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(a.DelegateError) as e:
             a.execute([sys.executable, '-c', 'import time;time.sleep(10)'], d, a.environment(), .1)
         self.assertEqual(e.exception.code, 124)
 
+    @unittest.skipIf(os.name == 'nt', 'Antigravity process control is POSIX-only (process groups, shebang scripts); Windows port tracked in #138')
     def test_output_limit(self):
         with tempfile.TemporaryDirectory() as d, patch.object(a, 'MAX_OUTPUT', 1000), self.assertRaises(a.DelegateError):
             a.execute([sys.executable, '-c', 'import sys;sys.stdout.write("x"*20000)'], d, a.environment(), 3)
 
+    @unittest.skipIf(os.name == 'nt', 'Antigravity process control is POSIX-only (process groups, shebang scripts); Windows port tracked in #138')
     def test_fake_binary_end_to_end(self):
         with tempfile.TemporaryDirectory() as d:
             binary = Path(d) / 'agy'

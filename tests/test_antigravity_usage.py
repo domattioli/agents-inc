@@ -1,3 +1,4 @@
+import contextlib
 import tempfile
 import sqlite3
 import unittest
@@ -10,7 +11,7 @@ class UsageTests(unittest.TestCase):
             result={'provider':'antigravity','status':'returned','conversation_id':'id','model':'gemini-4-neon-medium','response':'PRIVATE REPLY','usage':{'input_tokens':100,'cache_read_tokens':80,'output_tokens':10}}
             self.assertTrue(record(result,Path(tmp),100))
             self.assertFalse(record(result,Path(tmp),200))
-            with sqlite3.connect(Path(tmp)/'.codex-bridge/usage.db') as db:
+            with contextlib.closing(sqlite3.connect(Path(tmp)/'.codex-bridge/usage.db')) as db:
                 row=db.execute('SELECT input_tokens,cache_read,output_tokens FROM usage').fetchone()
                 self.assertEqual(row,(20,80,10))
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM usage').fetchone()[0],1)

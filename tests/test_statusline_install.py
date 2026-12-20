@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from agents_inc.install import cli, statusline  # noqa: E402
 
 
+@unittest.skipIf(os.name == "nt", "statusline installer needs bash and HOME-relative paths; Windows port tracked in #138")
 class StatuslineInstall(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

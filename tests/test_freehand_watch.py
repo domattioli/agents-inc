@@ -1,10 +1,12 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from agents_inc.install.freehand_watch import inventory, read_metadata
 
 
+@unittest.skipIf(os.name == "nt", "Freehand watch uses O_NOFOLLOW; POSIX-only (process groups, shebang scripts); Windows port tracked in #138")
 class WatchTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

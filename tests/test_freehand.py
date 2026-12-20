@@ -48,6 +48,7 @@ class FreehandGuideTest(unittest.TestCase):
             self.assertIn(phrase, text)
 
 
+@unittest.skipIf(os.name == "nt", "Freehand runner is POSIX-only (process groups, shebang scripts); Windows port tracked in #138")
 class FreehandRunTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

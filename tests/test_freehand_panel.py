@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -100,6 +101,7 @@ class PanelSettingsTests(unittest.TestCase):
 
 
 class RendererSessionTests(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'statusline renderer is a bash script; Windows port tracked in #138')
     def test_native_session_overrides_cached_workspace_totals(self):
         import os
         import re
