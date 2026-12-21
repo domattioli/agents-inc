@@ -560,6 +560,8 @@ Overage: before going past either cap, the Lead asks the CoS one question, recom
 
 Count source: every Lead report carries the line `WORKERS SPAWNED: n`. `agents-inc dispatch` records it in `run.json` as `workers_spawned`, beside the `fan_out` budget, and marks the run red when n exceeds the total.
 
+Amended by D113 (2026-12-21 back-note, proposed: the rung default applies only when ALLOWLIST names models; a blank or `none` ALLOWLIST defaults to 0/0/0).
+
 ## D49 — Codex tool access by rung (2026-10-03, status: accepted)
 
 Source: operator ruling of 2026-10-03, "lets allow tool access to all but grunts and free".
@@ -1374,3 +1376,14 @@ Part 4 of issue #297. Presentation only: no routing, limit or gate changes.
 4. Gemini family, free models and no rung. Operator ruling 2026-12-20, status line only: Neon takes Principal (`CR1`), Carbon Senior (`CR2`), Helium Associate (`CR3`) and Hydrogen Junior (`CR4`). Argon takes the neutral `CN`, because it is enterprise only. A free model (OpenRouter free, Mistral, Gemini flash and lite, gpt-5.4-mini and the like) takes the Junior shade `CR4`, because free models are bottom-rung. Every other model takes `CN`. `MODEL_RUNG` and all routing and dispatch code stay unchanged. This drops the D107.9 tiers and the extra word classes (pro, mistral large and the like).
 5. Values. Principal `CR1` 130,245,205; Senior `CR2` 95,182,167; Associate `CR3` 77,151,148; Junior `CR4` 60,120,130. The 256-color indices and the table are in `scripts/statusline.d/SPEC.md`, "Color model".
 6. No change. Item 9's rule that color is presentation only, D107 items 1 to 8 and 10 to 12, and the rung names of D110.
+
+## D113 — A dispatch with no allowed models defaults to no fan-out (2026-12-21, status: proposed 2026-12-21; accepted when the operator merges the PR; amends D48; issue #305)
+
+Amends D48
+
+With ALLOWLIST and FAN_OUT both blank, the renderer told an Associate `none -- do all work yourself` and also gave it a budget of 4 Workers. Principal and Senior got the same conflict with 6. The lint passed it.
+
+1. Default. When the FAN_OUT slot is absent, a blank ALLOWLIST or one that starts with `none` renders `width 0, total 0, depth 0`. An ALLOWLIST that names models keeps the D48 rung default.
+2. An explicit FAN_OUT slot still wins.
+3. Effect on the run check. A delegate that reports any Worker against a `none` ALLOWLIST now ends red `fan-out-over-total`. Before, up to 4 (Associate) or 6 passed that check.
+4. Unchanged. The D48 table, the lint ceilings, the verification rule and the roster floor.

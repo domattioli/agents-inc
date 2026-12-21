@@ -67,7 +67,7 @@ class Readers(unittest.TestCase):
                              ("Associate", "width 2, total 4, depth 1"), ("workhorse", "width 2, total 4, depth 1"),
                              ("Principal", "width 3, total 6, depth 2")):
             with self.subTest(word=word):
-                self.assertEqual(render_dispatch.default_fan_out({"RUNG": word}), expect)
+                self.assertEqual(render_dispatch.default_fan_out({"RUNG": word, "ALLOWLIST": "haiku"}), expect)
 
     def test_rung_line_in_a_prompt_is_read_in_both_vocabularies(self):
         self.assertEqual(check_dispatch_prompt.known_rung("RUNG: Junior\n"), "grunt")
