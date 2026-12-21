@@ -132,7 +132,10 @@ def _is_free_slug(word: str) -> bool:
 
 
 def default_fan_out(slots: dict, model: str | None = None) -> str:
-    """Return the D48 FAN_OUT line value from a RUNG or MODEL slot, else Senior defaults."""
+    """Return the default FAN_OUT line value: zero when ALLOWLIST is blank or `none` (D113), else the D48 rung default
+    from a RUNG or MODEL slot or --model, else Senior."""
+    if re.match(r"(?:none\b|$)", _text(slots.get("ALLOWLIST")), re.IGNORECASE):
+        return "width 0, total 0, depth 0"
     rung = "orchestrator"
     for value in (model, slots.get("MODEL")):  # spec 037: a free-model slug never fans out
         if isinstance(value, str) and _is_free_slug(value.strip().lower()):

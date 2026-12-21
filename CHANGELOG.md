@@ -47,6 +47,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A dispatch that names no helper models no longer gets a helper budget. With `ALLOWLIST` blank or `none` and no `FAN_OUT`, the prompt said "do all work yourself" and also allowed 4 or 6 Workers; the default is now zero. An explicit `FAN_OUT` still wins (D113, #305).
 - The status line `CTX` gauge no longer scales the percentage a second time on Claude Code 2.1.336 and later, so it no longer reads far too high.
 - The price file charges `claude-sonnet-5-5` cache reads at $0.10 per million tokens instead of $0.20.
 - Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
