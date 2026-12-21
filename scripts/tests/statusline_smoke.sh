@@ -144,7 +144,7 @@ for label in DSK RAM CPU GPU;do hasre "$base" "$label +([0-9]{1,2}|--)" "$label 
 has "$base" 'EFF    HI' "EFF label + effort high = HI"
 has "$base" 'CTX    42' "CTX label + context 42"
 # Table labels: model names, sum rows, reset countdown (resets_at 0 is no data -> dash).
-for label in 'Fable 5.1' 'Opus 5.5' 'Sonnet 5.5' 'Haiku 4.5' 'GPT-6.3 Astra' 'GPT-6.2 Sol' 'GPT-6.1 Terra' 'GPT-6 Luna';do has "$base" "$label" "$label label";done
+for label in 'Fable 5.2' 'Opus 5.6' 'Sonnet 5.6' 'Haiku 5.5' 'GPT-6.3 Astra' 'GPT-6.2 Sol' 'GPT-6.1 Terra' 'GPT-6 Luna';do has "$base" "$label" "$label label";done
 has "$base" '5H —     Σ' "Claude 5H row: bar label, reset dash (resets_at 0), Σ"
 has "$base" '7D —     $' "Claude 7D row: bar label, reset dash (resets_at 0), \$"
 # Bar fill: 5 cells, n = (pct*5+50)/100, at least 1 when pct > 0. EFF high 60% = 3, CTX 42% = 2, Codex without data = 0.
@@ -164,10 +164,10 @@ if printf '%s\n' "$base" | sed -n '2,7p' | awk -F'│' '{for(i=2;i<=NF;i++) if($
 # Colors (raw): chrome violet, label slate, rung color per model name.
 has "$baseraw" $'\033[38;2;120;86;168m' "box border violet escape present (raw)"
 has "$baseraw" $'\033[38;2;158;166;190m' "label slate escape present (raw)"
-has "$baseraw" $'\033[38;2;130;245;205mFable 5.1' "Fable 5.1 Principal rung color (raw)"
-has "$baseraw" $'\033[38;2;95;182;167mOpus 5.5' "Opus 5.5 Senior rung color (raw)"
-has "$baseraw" $'\033[38;2;77;151;148mSonnet 5.5' "Sonnet 5.5 Associate rung color (raw)"
-has "$baseraw" $'\033[38;2;60;120;130mHaiku 4.5' "Haiku 4.5 Junior rung color (raw)"
+has "$baseraw" $'\033[38;2;130;245;205mFable 5.2' "Fable 5.2 Principal rung color (raw)"
+has "$baseraw" $'\033[38;2;95;182;167mOpus 5.6' "Opus 5.6 Senior rung color (raw)"
+has "$baseraw" $'\033[38;2;77;151;148mSonnet 5.6' "Sonnet 5.6 Associate rung color (raw)"
+has "$baseraw" $'\033[38;2;60;120;130mHaiku 5.5' "Haiku 5.5 Junior rung color (raw)"
 has "$baseraw" $'\033[38;2;130;245;205mGPT-6.3 Astra' "GPT-6.3 Astra Principal rung color (raw)"
 has "$baseraw" $'\033[38;2;95;182;167mGPT-6.2 Sol' "GPT-6.2 Sol Senior rung color (raw)"
 has "$baseraw" $'\033[38;2;77;151;148mGPT-6.1 Terra' "GPT-6.1 Terra Associate rung color (raw)"
@@ -175,13 +175,30 @@ has "$baseraw" $'\033[38;2;60;120;130mGPT-6 Luna' "GPT-6 Luna Junior rung color 
 
 # ---------------------------------------------------------------- 2. current-model highlight (reverse video)
 hl_fixture="$WORK/hl.json"
-jq '.model.id = "claude-haiku-4-5"' "$FIXTURE" >"$hl_fixture"
+jq '.model.id = "claude-haiku-5-5"' "$FIXTURE" >"$hl_fixture"
 run_case "$hl_fixture"
-has "$RAW" $'\033[38;2;60;120;130m\033[7mHaiku 4.5' "model.id highlights Haiku 4.5 row (reverse video)"
-lacks "$RAW" $'\033[7mSonnet 5.5' "only the running model is highlighted"
-jq '.model.display_name = "Sonnet 5.5"' "$FIXTURE" >"$hl_fixture"
+has "$RAW" $'\033[38;2;60;120;130m\033[7mHaiku 5.5' "model.id highlights Haiku 5.5 row (reverse video)"
+lacks "$RAW" $'\033[7mSonnet 5.6' "only the running model is highlighted"
+jq '.model.display_name = "Sonnet 5.6"' "$FIXTURE" >"$hl_fixture"
 run_case "$hl_fixture"
-has "$RAW" $'\033[38;2;77;151;148m\033[7mSonnet 5.5' "display-name fallback highlights Sonnet 5.5 row"
+has "$RAW" $'\033[38;2;77;151;148m\033[7mSonnet 5.6' "display-name fallback highlights Sonnet 5.6 row"
+
+# CTX gauge by Claude Code version: 2.1.336+ sends used_percentage already scaled to the auto-compact window.
+# The window cap comes from the env override (25% of 1M = 250000), so no settings file is needed.
+export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=25
+ctx_case(){ # <version, or - for none> <used_percentage> <want> <label>
+ jq --arg v "$1" --argjson u "$2" '.context_window.context_window_size=1000000 | .context_window.used_percentage=$u | if $v=="-" then del(.version) else .version=$v end' "$FIXTURE" >"$WORK/ctx.json"
+ run_case "$WORK/ctx.json"; hasre "$DISPLAY" "CTX +$3│" "$4"
+}
+ctx_case 2.1.354 45 45 "CTX 2.1.354: used_percentage shown as is"
+ctx_case 2.1.336 45 45 "CTX 2.1.336 boundary: shown as is"
+ctx_case 2.2.0 45 45 "CTX 2.2.0 counts as new"
+ctx_case 3.0.0 45 45 "CTX 3.0.0 counts as new"
+ctx_case 2.1.335 11 44 "CTX 2.1.335: rescaled to the auto-compact window"
+ctx_case 2.1.99 11 44 "CTX 2.1.99: compared numerically, rescaled"
+ctx_case - 11 44 "CTX without version: rescaled"
+ctx_case dev 11 44 "CTX unparseable version: rescaled"
+unset CLAUDE_AUTOCOMPACT_PCT_OVERRIDE
 
 # ---------------------------------------------------------------- 3. seeded cache (new collector schema)
 now=$(date +%s); h5r=$((now+7200)); d7r=$((now+3*86400))

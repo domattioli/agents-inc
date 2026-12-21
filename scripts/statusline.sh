@@ -3,8 +3,8 @@
 export LC_ALL="${LC_ALL:-C.UTF-8}"
 input=$(cat 2>/dev/null)
 SL_LOG="$HOME/.claude/statusline-domi.log"; [ -f "$SL_LOG" ] && { exec 2>>"$SL_LOG"; printf 'start %s pid=%s\n' "$(date +%H:%M:%S)" "$$" >&2; }
-IFS=$'\037' read -r cwd project_dir model tpath sid total_cost ctx_raw ctx_size dur_ms cl5_raw cl5_reset cl7_raw cl7_reset effort_raw cur_id_raw <<EOF
-$(printf '%s' "$input" | jq -r '[.cwd//.workspace.current_dir//"",.workspace.project_dir//"",.model.display_name//"",.transcript_path//"",.session_id//"",.cost.total_cost_usd//"",.context_window.used_percentage//"",(.context_window.context_window_size//200000),.cost.total_duration_ms//"",.rate_limits.five_hour.used_percentage//"",.rate_limits.five_hour.resets_at//"",.rate_limits.seven_day.used_percentage//"",.rate_limits.seven_day.resets_at//"",(.effort.level//.effort//""),(.model.id//"")]|join("\u001f")' 2>/dev/null)
+IFS=$'\037' read -r cwd project_dir model tpath sid total_cost ctx_raw ctx_size dur_ms cl5_raw cl5_reset cl7_raw cl7_reset effort_raw cur_id_raw cc_ver <<EOF
+$(printf '%s' "$input" | jq -r '[.cwd//.workspace.current_dir//"",.workspace.project_dir//"",.model.display_name//"",.transcript_path//"",.session_id//"",.cost.total_cost_usd//"",.context_window.used_percentage//"",(.context_window.context_window_size//200000),.cost.total_duration_ms//"",.rate_limits.five_hour.used_percentage//"",.rate_limits.five_hour.resets_at//"",.rate_limits.seven_day.used_percentage//"",.rate_limits.seven_day.resets_at//"",(.effort.level//.effort//""),(.model.id//""),((.version|strings)//"")]|join("\u001f")' 2>/dev/null)
 EOF
 [ -n "$cwd" ] || cwd="$PWD"; [ -n "$project_dir" ] || project_dir="$cwd"
 project=$(basename "$project_dir" 2>/dev/null)
@@ -156,7 +156,7 @@ done <<EOF
 $dump
 EOF
 # No cache at all: placeholder roster (dashes). Cache without enough models: blank rows.
-if [ -z "$dump" ]; then mids=(claude-fable-5-1 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-4-5 gpt-6.3-astra gpt-6.2-sol gpt-6.1-terra gpt-6-luna)
+if [ -z "$dump" ]; then mids=(claude-fable-5-2 claude-opus-5-6 claude-sonnet-5-6 claude-haiku-5-5 gpt-6.3-astra gpt-6.2-sol gpt-6.1-terra gpt-6-luna)
 else for k in 0 1 2 3 4 5 6 7; do [ -n "${mids[k]}" ] || { mtok[k]=—; mcost[k]=—; h5tok[k]=—; h5cost[k]=—; d1tok[k]=—; d1cost[k]=—; dtok[k]=—; dcost[k]=—; motok[k]=—; mocost[k]=—; altok[k]=—; alcost[k]=—; }; done; fi
 : "${ch5_reset:-}" "${cd7_reset:-}" "${dur_ms:-}" "${ftok[0]}" "${total_cost:-}"
 
@@ -316,14 +316,24 @@ if b=$(git -C "$cwd" symbolic-ref --short HEAD 2>/dev/null||git -C "$cwd" rev-pa
 fi
 git_val="${bra_dirty_c}$(pad_left 3 "$bra_dirty")${R} ${bra_ahead_c}$(pad_left 3 "$bra_ahead")${R}"
 ctx=$(pct "$ctx_raw");cl5=$(pct "$cl5_raw");cl7=$(pct "$cl7_raw");ch5=$(pct "${ch5_raw:-}");cd7=$(pct "${cd7_raw:-}")
-# Context bar scaled to autoCompactWindow
-# /autocompact writes modelSettings.<model-id>.autoCompactWindow (number or "auto"); it wins over the top-level key. "auto" = no scaling.
-ac_mid=${cur_id_raw%%\[*}; case "$ac_mid" in *-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ac_mid=${ac_mid%-*};; esac
-ac_win=$(jq -r --arg id "$ac_mid" 'if .autoCompactEnabled == false then "" else ((.modelSettings[$id] // {}) as $m | (if ($m|has("autoCompactWindow")) then $m.autoCompactWindow else .autoCompactWindow end) // "" | if type=="number" then tostring else "" end) end' "$HOME/.claude/settings.json" 2>/dev/null)
+# Context bar: share of the auto-compact window.
+# Claude Code 2.1.336+ already reports used_percentage that way; only older (or unknown) versions are rescaled here.
+cc_prescaled(){ local a b c r
+ case "$1" in *.*.*) ;; *) return 1;; esac
+ a=${1%%.*}; r=${1#*.}; b=${r%%.*}; c=${r#*.}
+ for r in "$a" "$b" "$c"; do case "$r" in ''|*[!0-9]*) return 1;; esac; done
+ [ "$a" -ne 2 ] && { [ "$a" -gt 2 ]; return; }
+ [ "$b" -ne 1 ] && { [ "$b" -gt 1 ]; return; }
+ [ "$c" -ge 336 ]; }
 cw=${ctx_size%%.*}; case "$cw" in ''|*[!0-9]*) cw=200000;; esac
 cap=$cw
-if [ -n "$ac_win" ] && [ "$ac_win" -gt 0 ] 2>/dev/null && [ "$ac_win" -lt "$cw" ]; then cap=$ac_win
-elif [ -n "$CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" ]; then case "$CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" in [0-9]|[1-9][0-9]|100) cap=$((cw*CLAUDE_AUTOCOMPACT_PCT_OVERRIDE/100));; esac; [ "$cap" -gt 0 ] || cap=$cw; fi
+if ! cc_prescaled "$cc_ver"; then
+ # /autocompact writes modelSettings.<model-id>.autoCompactWindow (number or "auto"); it wins over the top-level key. "auto" = no scaling.
+ ac_mid=${cur_id_raw%%\[*}; case "$ac_mid" in *-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ac_mid=${ac_mid%-*};; esac
+ ac_win=$(jq -r --arg id "$ac_mid" 'if .autoCompactEnabled == false then "" else ((.modelSettings[$id] // {}) as $m | (if ($m|has("autoCompactWindow")) then $m.autoCompactWindow else .autoCompactWindow end) // "" | if type=="number" then tostring else "" end) end' "$HOME/.claude/settings.json" 2>/dev/null)
+ if [ -n "$ac_win" ] && [ "$ac_win" -gt 0 ] 2>/dev/null && [ "$ac_win" -lt "$cw" ]; then cap=$ac_win
+ elif [ -n "$CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" ]; then case "$CLAUDE_AUTOCOMPACT_PCT_OVERRIDE" in [0-9]|[1-9][0-9]|100) cap=$((cw*CLAUDE_AUTOCOMPACT_PCT_OVERRIDE/100));; esac; [ "$cap" -gt 0 ] || cap=$cw; fi
+fi
 if [ "$ctx" = "—" ]; then ctx_ac="—"; else ctx_raw_int=$(iround "$ctx_raw"); used=$((cw*ctx_raw_int/100)); ctx_ac=$((used*100/cap)); [ "$ctx_ac" -gt 100 ] && ctx_ac=100; fi
 : "${cum_tok:-}" "${cum_cost:-}"
 effort=$(ascii "${effort_raw:-${CLAUDE_CODE_EFFORT_LEVEL:-$(jq -r '.effortLevel // empty' "$HOME/.claude/settings.json" 2>/dev/null)}}")

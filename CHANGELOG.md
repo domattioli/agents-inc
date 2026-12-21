@@ -8,6 +8,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
 - The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
 
 ### Added
@@ -46,6 +47,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- The status line `CTX` gauge no longer scales the percentage a second time on Claude Code 2.1.336 and later, so it no longer reads far too high.
+- The price file charges `claude-sonnet-5-5` cache reads at $0.10 per million tokens instead of $0.20.
 - Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
 - The speckit pipeline preflight finds skills through `SPECKIT_SKILL_ROOTS`.
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.

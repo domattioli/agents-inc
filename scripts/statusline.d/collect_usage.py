@@ -13,7 +13,7 @@ import time
 
 DEFAULT_CONFIG = {
     # Padding roster only: the displayed rows are the top 4 exact model ids per provider by ALL-time tokens.
-    "claude_models": ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"],
+    "claude_models": ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"],
     "openai_models": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
     "subscriptions": {"claude": 100, "openai": 100},
     "prices_json": [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills", "codex-bridge", "reference", "prices.json")],

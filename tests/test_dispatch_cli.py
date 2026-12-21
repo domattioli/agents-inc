@@ -297,7 +297,7 @@ class DispatchCliTest(CliBase):
         self.assertEqual(calls["kind"], "claude")
         self.assertIsNone(calls["effort"])
         argv = spec["argv"]
-        self.assertEqual(argv[1:], ["-p", "--model", "claude-sonnet-5-5", "--permission-mode", "acceptEdits",
+        self.assertEqual(argv[1:], ["-p", "--model", "claude-sonnet-5-6", "--permission-mode", "acceptEdits",
                                     "--output-format", "stream-json", "--verbose"])
         self.assertIsNone(spec["effort"])
         self.assertNotIn("--effort", argv)
@@ -788,8 +788,8 @@ class DispatchCliTest(CliBase):
 
     def test_claude_model_ids_exact(self):
         self.assertEqual(dispatch.CLAUDE_MODELS, {
-            "fable": "claude-fable-5-2", "opus": "claude-opus-5-5",
-            "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"})
+            "fable": "claude-fable-5-2", "opus": "claude-opus-5-6",
+            "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"})
         self.assertEqual(dispatch.claude_argv("haiku", "plan")[3], "claude-haiku-5-5")
 
     def test_claude_argv_effort(self):
