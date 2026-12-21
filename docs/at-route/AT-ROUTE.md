@@ -54,9 +54,9 @@ Aliases, case-insensitive:
 | Alias | Model | Path |
 |---|---|---|
 | `haiku` | `claude-haiku-5-5` | `claude -p` |
-| `sonnet` | `claude-sonnet-5-5` | `claude -p` |
-| `opus` | `claude-opus-5-5` | `claude -p` |
-| `fable` | `claude-fable-5-1` | `claude -p` |
+| `sonnet` | `claude-sonnet-5-6` | `claude -p` |
+| `opus` | `claude-opus-5-6` | `claude -p` |
+| `fable` | `claude-fable-5-2` | `claude -p` |
 | `astra` | `gpt-6.3-astra` | codex-bridge daemon |
 | `sol` | `gpt-6.2-sol` | codex-bridge daemon |
 | `terra` | `gpt-5.6-terra` | codex-bridge daemon |
