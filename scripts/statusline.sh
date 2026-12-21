@@ -518,9 +518,11 @@ qclock(){
   printf '%s%-5s%s' "$DIM" "~$age" "$R"
  else lrst "$@"; fi
 }
-tsum(){ local b=$1 i out; if [ "$2" = - ]; then out="$CN$(pad_left "${NW:-12}" Σ)$R"; elif qlocked "$2" "${LOCK7:-}"; then out="$(lbar 100 LOCK) $(lrst "${LOCKR:-}" 604800)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}Σ$R"; else out="$(qbar "$2" "$(hotlbl "$2" 5H)") $(qclock "$3" 18000)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}Σ$R"; fi; for i in 0 1 2 3 4 5; do if [ "$i" -ge 3 ] && [ "$2" != - ]; then f=tokB; else f=tok; fi; out+=$(hc TH $((b+i)) "$($f "${TSUM[b+i]}")"); done; printf '%s' "$out"; }
+tsum(){ local b=$1 i out; if [ "$2" = - ]; then out="$CN$(pad_left "${NW:-12}" Σ)$R"; elif qlocked "$2" "${LOCK7:-}"; then out="$(lbar 100 LOCK) $(lrst "${LOCKR:-}" 604800)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}Σ$R"; else out="$(qbar "$2" "$(hotlbl "$2" "${Q5LBL:-5H}")") $(qclock "$3" 18000)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}Σ$R"; fi; for i in 0 1 2 3 4 5; do if [ "$i" -ge 3 ] && [ "$2" != - ]; then f=tokB; else f=tok; fi; out+=$(hc TH $((b+i)) "$($f "${TSUM[b+i]}")"); done; printf '%s' "$out"; }
 csum(){ local b=$1 cf=$2 i out lb=${LBL:-\$}; if [ "$3" = - ]; then out="$CN$(pad_left "${NW:-12}" "$lb")$R"; else out="$(qbar "$3" "$(hotlbl "$3" 7D)") $(qclock "$4" 604800)$(printf '%*s' $((${NW:-12}-13)) '') ${CN}${lb}$R"; fi; for i in 0 1 2 3 4 5; do out+=$(hc CH $((b+i)) "$(nod $cf "${CSUM[b+i]}")"); done; printf '%s' "$out"; }
-ant_rows[4]=$(LOCK7=$(pct "$cl7") LOCKR=$cl7_reset QSTALE=$cl5_stale QOBS=$cl5_observed NW=$onw tsum 0 "$cl5" "$cl5_reset"); oai_rows[4]=$(LOCK7=$(pct "$cd7") LOCKR=${cd7_reset:-} NW=$onw tsum 6 "$ch5" "${ch5_reset:-}"); ant_rows[5]=$(QSTALE=$cl7_stale QOBS=$cl7_observed NW=$onw csum 0 cost "$cl7" "$cl7_reset"); oai_rows[5]=$(LBL="~" NW=$onw csum 6 ecost "$cd7" "${cd7_reset:-}")
+# Claude Code can omit five_hour while it sends seven_day: say so in the bar.
+cl5_lbl=""; if [ "$cl5" = "—" ] && [ "$cl7" != "—" ]; then cl5_lbl=n/a; fi
+ant_rows[4]=$(Q5LBL=$cl5_lbl LOCK7=$(pct "$cl7") LOCKR=$cl7_reset QSTALE=$cl5_stale QOBS=$cl5_observed NW=$onw tsum 0 "$cl5" "$cl5_reset"); oai_rows[4]=$(LOCK7=$(pct "$cd7") LOCKR=${cd7_reset:-} NW=$onw tsum 6 "$ch5" "${ch5_reset:-}"); ant_rows[5]=$(QSTALE=$cl7_stale QOBS=$cl7_observed NW=$onw csum 0 cost "$cl7" "$cl7_reset"); oai_rows[5]=$(LBL="~" NW=$onw csum 6 ecost "$cd7" "${cd7_reset:-}")
 # Free-model label (<=8 chars, same name width as Fable51/Haiku45 in cols 4-5).
 # 1. drop vendor/ prefix, :free suffix, size tokens (120b, a12b) and noise words (latest, preview, instruct, free, exp, it)
 # 2. numeric tokens are kept verbatim with dots removed (3.8 -> 38)

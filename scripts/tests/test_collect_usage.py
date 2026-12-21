@@ -29,16 +29,16 @@ def run_collector(args, env=None):
 
 
 @pytest.mark.parametrize("reset", [None, 1788650999])
-def test_claude_five_hour_unknown_without_live_window(temp_dir, config_file, reset):
-    args = ["--session-id", "s", "--config", str(config_file), "--out", str(temp_dir / "out.json"),
-            "--now", "1788651000", "--force"]
+def test_claude_five_hour_rolls_without_live_window(temp_dir, config_file, reset):
+    args = ["--session-id", "s", "--config", str(config_file), "--out", str(temp_dir / "out.json"), "--force"]
     if reset is not None:
         args += ["--claude-h5-resets-at", str(reset)]
     result = run_collector(args)
     assert result.returncode == 0
     output = json.loads(result.stdout)
-    assert output["claude_h5"]["tokens"] is None
-    assert output["provider_windows"]["claude"]["h5"]["tokens"] is None
+    # u1 + u9 (1 h old); u10 (20 days old) is outside the last 5 h
+    assert output["claude_h5"]["tokens"] == 1000150
+    assert output["provider_windows"]["claude"]["h5"]["tokens"] == 1000150
 
 
 def test_gpt_guest_is_openai_even_without_openai_roster():
