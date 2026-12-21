@@ -42,4 +42,4 @@ Use these sources in order:
 2. `docs/DECISIONS.md` records binding rulings and overrides `docs/PLAN-MVP.md` on conflict.
 3. `docs/governance/` defines the control plane. The delegation model is `docs/governance/DELEGATION-MODEL.md`; the routing table is `docs/governance/ROUTING-RANKING.md`.
 
-Work lands in `development` via PR from a feature branch; `development` is protected. Releases go by PR from `development` to `main`.
+Work lands in `development` via PR from a feature branch; `development` is protected. Name the branch after its change: `<type>/<what-it-does>`, such as `fix/fan-out-default`, never `claude/<random-words>`. A cloud session that starts on such a branch switches before its first commit. Releases go by PR from `development` to `main`.
