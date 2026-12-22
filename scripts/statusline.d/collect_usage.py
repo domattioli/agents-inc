@@ -36,6 +36,53 @@ NATIVE_ONLY = "NOT (coalesce(backend,'') = 'gemini' AND coalesce(model,'') LIKE 
 CLAUDE_EFFORT = re.compile(r"^(claude-[a-z]+-\d+(?:-\d+)?)-(?:low|medium|high|xhigh|max|thinking)$")
 AGY_PANEL_ID = re.compile(r"^(?:claude-|gemini-(?:\d+(?:\.\d+)?-)?(?:neon|carbon|helium|hydrogen|argon)(?:-|$))")
 
+# Rows fetched from the other machines (usage_sync.py) sit in table remote_rows (older days summed). A TEMP view named `usage` joins them to
+# the local rows, so every window query below covers all machines; session queries name main.usage and stay local.
+# OpenAI rows are left out of the view: local OpenAI cells take the larger of two local sources, so the remote rows
+# must be added after that choice, never compared with it.
+OPENAI_ROW = "(coalesce(backend,'') IN ('codex','openai') OR model LIKE 'gpt-%' OR model LIKE 'o1%' OR model LIKE 'o3%' OR model LIKE 'o4%')"
+_USAGE_COLS = "uid, ts, day, backend, model, input_tokens, output_tokens, cache_read, cache_write"
+REMOTE_NEW = "NOT EXISTS (SELECT 1 FROM main.usage u WHERE u.uid = r.uid)"  # a session moved here is counted here only
+
+def open_usage(db_path):
+    """Usage database with the all-machines view when remote rows exist; a plain connection otherwise."""
+    conn = sqlite3.connect(db_path)
+    try:
+        if conn.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='remote_rows'").fetchone():
+            conn.execute("CREATE TEMP VIEW usage AS SELECT " + _USAGE_COLS + " FROM main.usage UNION ALL SELECT " + _USAGE_COLS
+                         + " FROM main.remote_rows r WHERE NOT " + OPENAI_ROW + " AND " + REMOTE_NEW)
+    except sqlite3.Error:
+        pass
+    return conn
+
+def read_fleet(db_path, now):
+    """(remote OpenAI rows, fleet dict) from the sync tables; ([], None) when this machine shares nothing."""
+    try:
+        conn = sqlite3.connect(db_path)
+        try:
+            state = dict(conn.execute("SELECT key, value FROM sync_state"))
+            if state.get("enabled") != "1":
+                return [], None
+            rows = conn.execute("SELECT ts, day, model, input_tokens, output_tokens, cache_read, cache_write FROM remote_rows r WHERE "
+                                + OPENAI_ROW + " AND " + REMOTE_NEW).fetchall()
+            fleet = {"machine": state.get("machine") or "local", "synced_at": int(state.get("pulled_at") or 0) or None,
+                     "error": state.get("error") or None, "windows": {}}
+            for w, since in (("d1", "date('now','localtime')"), ("d7", "date('now','localtime','-6 days')"),
+                             ("d28", "date('now','localtime','-27 days')"), ("all", "'0'")):
+                got = {"cloud": [0, 0, 0], "other": [0, 0, 0]}
+                for kind, tok, cr, n in conn.execute(
+                        "SELECT kind, SUM(coalesce(input_tokens,0) + coalesce(output_tokens,0) + coalesce(cache_read,0) + coalesce(cache_write,0)),"
+                        " SUM(coalesce(cache_read,0)), COUNT(DISTINCT machine) FROM remote_usage r WHERE day >= " + since + " AND " + REMOTE_NEW + " GROUP BY kind"):
+                    g = got["cloud" if kind == "cloud" else "other"]
+                    g[0] += int(tok or 0); g[1] += int(cr or 0); g[2] += int(n or 0)
+                fleet["windows"][w] = {"cloud": got["cloud"][0], "cloud_sessions": got["cloud"][2], "other": got["other"][0],
+                                       "other_machines": got["other"][2], "cache_read": got["cloud"][1] + got["other"][1]}
+            return rows, fleet
+        finally:
+            conn.close()
+    except (sqlite3.Error, ValueError, TypeError):
+        return [], None
+
 def null_pace():
     return {"usd_per_day": None, "days": None, "hist_days": None, "all_cost": None, "source": None}
 
@@ -143,7 +190,8 @@ def empty_result(session_id="", now=None):
         "cache_pct": {"claude": None, "openai": None},
         "session_list_cost": None,
         "sub_ratio_d7": {"claude": None, "openai": None},
-        "blended_usd_per_mtok_d7": {"claude": None, "openai": None}
+        "blended_usd_per_mtok_d7": {"claude": None, "openai": None},
+        "fleet": None
     }
 
 def resolve_config_path(cli_value="", env=None):
@@ -508,6 +556,8 @@ def main():
 
         def equiv_cost(backend, model_id, usage):
             """Anthropic-API-equivalent USD: direct price -> tier estimate -> free tier -> default tier."""
+            if backend == "jev":
+                return None  # typed answers, not text: no Anthropic price is equivalent
             if model_id:
                 c = calculate_cost(model_id, usage, prices)
                 if c is not None and (c > 0 or backend not in free_backends):
@@ -628,7 +678,7 @@ def main():
             cand_openai.add(openai_pin)
         if db_path and os.path.exists(db_path):
             try:
-                _c = sqlite3.connect(db_path)
+                _c = open_usage(db_path)
                 for (_m,) in _c.execute("SELECT DISTINCT model FROM usage WHERE backend = 'claude' AND model IS NOT NULL AND model != ''"):
                     cand_claude.add(normalize_model(_m))
                 for (_m,) in _c.execute("SELECT DISTINCT model FROM usage WHERE backend IN ('codex', 'openai') AND model IS NOT NULL AND model != ''"):
@@ -636,6 +686,8 @@ def main():
                 _c.close()
             except Exception:
                 pass
+        remote_openai, fleet = read_fleet(db_path, now) if db_path and os.path.exists(db_path) else ([], None)
+        cand_openai |= {normalize_model(r[2]) for r in remote_openai if r[2]}
         _sdb = expand_path(cfg.get("codex_state_db", "~/.codex/state_5.sqlite"))
         if _sdb and os.path.exists(_sdb):
             try:
@@ -712,6 +764,8 @@ def main():
         free_windows = {k: {"tokens": 0, "equiv_cost": None} for k in ("session", "today", "d7", "d28")}
         gemini_windows = {}  # backend gemini only, every model (the Gemini panel Σ/$ rows)
         cache_pct = {"claude": None, "openai": None}
+        local_cr = {}  # window -> cache-read tokens of this machine, local rows only (fleet line)
+        local_cr_openai = {}  # window -> model -> cache reads of the chosen local OpenAI source
 
         # Codex limits parsing (must happen BEFORE calculating h5 window starts)
         codex_glob_pat = expand_path(args.codex_glob) if args.codex_glob else expand_path(cfg.get("codex_sessions_glob", "~/.codex/sessions/**/*.jsonl"))
@@ -779,7 +833,7 @@ def main():
 
         if db_path and os.path.exists(db_path):
             try:
-                conn = sqlite3.connect(db_path)
+                conn = open_usage(db_path)
                 cur = conn.cursor()
 
                 # Convert session_start epoch to ISO string for comparison
@@ -1002,14 +1056,14 @@ def main():
                         sess_sql = ("SELECT SUM(input_tokens), SUM(output_tokens),"
                                     " SUM(coalesce(cache_read,0)), SUM(coalesce(cache_write,0)),"
                                     " SUM(input_tokens + output_tokens + coalesce(cache_read,0)"
-                                    " + coalesce(cache_write,0)) FROM usage"
+                                    " + coalesce(cache_write,0)) FROM main.usage"
                                     " WHERE backend IS ? AND model IS ? AND ts >= ?")
                         sess_params = (b, m, session_start_iso)
                     else:
                         sess_sql = ("SELECT SUM(input_tokens), SUM(output_tokens),"
                                     " SUM(coalesce(cache_read,0)), SUM(coalesce(cache_write,0)),"
                                     " SUM(input_tokens + output_tokens + coalesce(cache_read,0)"
-                                    " + coalesce(cache_write,0)) FROM usage"
+                                    " + coalesce(cache_write,0)) FROM main.usage"
                                     " WHERE backend IS ? AND model IS ? AND uid = ?")
                         sess_params = (b, m, args.session_id)
                     cur.execute(sess_sql, sess_params)
@@ -1059,7 +1113,7 @@ def main():
                 ):
                     cur.execute(
                         "SELECT backend, model, SUM(input_tokens), SUM(output_tokens),"
-                        " SUM(coalesce(cache_read,0)), SUM(coalesce(cache_write,0)) FROM usage"
+                        " SUM(coalesce(cache_read,0)), SUM(coalesce(cache_write,0)) FROM " + ("main.usage" if wname == "session" else "usage") +
                         " WHERE backend IN ('gemini', 'mistral', 'openrouter', 'ollama') AND " + wsql +
                         " GROUP BY backend, model", wparams)
                     wtok = 0
@@ -1082,7 +1136,7 @@ def main():
                 ):
                     cur.execute(
                         "SELECT model, SUM(input_tokens), SUM(output_tokens),"
-                        " SUM(coalesce(cache_read,0)), SUM(coalesce(cache_write,0)) FROM usage"
+                        " SUM(coalesce(cache_read,0)), SUM(coalesce(cache_write,0)) FROM " + ("main.usage" if wname == "session" else "usage") +
                         " WHERE backend = 'gemini' AND " + wsql + " GROUP BY model", wparams)
                     wtok = 0
                     wcost = 0.0
@@ -1099,6 +1153,14 @@ def main():
                     crd, ctot = cur.fetchone() or (0, 0)
                     if ctot and ctot > 0:
                         cache_pct[prov] = round(100.0 * crd / ctot, 1)
+
+                if fleet:
+                    for _w, _since in (("d1", "date('now','localtime')"), ("d7", "date('now','localtime','-6 days')")):
+                        local_cr[_w] = cur.execute("SELECT coalesce(SUM(cache_read),0) FROM main.usage WHERE day >= " + _since + " AND NOT " + OPENAI_ROW).fetchone()[0]
+                        local_cr_openai[_w] = {}
+                        for _m, _cr in cur.execute("SELECT model, SUM(cache_read) FROM main.usage WHERE day >= " + _since + " AND " + OPENAI_ROW + " GROUP BY model").fetchall():
+                            _k = normalize_model(_m) if _m else None
+                            local_cr_openai[_w][_k] = local_cr_openai[_w].get(_k, 0) + int(_cr or 0)
 
                 # 5-hour window queries for Claude and Codex (after all other queries)
                 if claude_h5_window_start > 0:
@@ -1233,6 +1295,8 @@ def main():
                             c = calculate_cost(model, {"input_tokens": r["input"], "output_tokens": r["output"], "cache_read": r["cache_read"]}, prices, estimates)
                             _take.cost_delta += (c or 0.0) - (data_map[model]["cost"] if data_map[model]["has_cost"] else 0.0)
                             data_map[model].update({"tokens": r["tokens"], "cost": c or 0.0, "has_cost": c is not None})
+                            if window in local_cr_openai:
+                                local_cr_openai[window][model] = r["cache_read"]
                     return gained
                 openai_total_d7_tokens += _take("d7", d7_models_data)
                 openai_total_d7_requests += sum(r["threads"] for r in _res.get("d7", {}).values())
@@ -1326,6 +1390,49 @@ def main():
                 conn.close()
             except Exception:
                 pass
+
+        # OpenAI calls of the other machines, on top of whichever local source won.
+        if remote_openai:
+            _today = datetime.datetime.fromtimestamp(now).date()
+            _d1, _d7, _d28 = ((_today - datetime.timedelta(days=n)).isoformat() for n in (0, 6, 27))
+            def _more(data, tok, c):
+                data["tokens"] += tok
+                if c is not None:
+                    data["cost"] += c
+                    data["has_cost"] = True
+            for _ts, _day, _m, i, o, cr, cw in remote_openai:
+                _k = normalize_model(_m) if _m else None
+                tot = (i or 0) + (o or 0) + (cr or 0) + (cw or 0)
+                c = calculate_cost(_k, {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}, prices, estimates)
+                _at = parse_iso_to_epoch(_ts)
+                note_id_first(_k, _at)
+                note_first("openai", _at)
+                openai_all_tok += tot
+                cum_openai_db["tokens"] += tot
+                if c is not None:
+                    openai_all_cost += c
+                    openai_all_has_cost = True
+                    cum_openai_db["cost"] += c
+                if _k in all_models_data:
+                    _more(all_models_data[_k], tot, c)
+                if _day >= _d28:
+                    openai_d28_tok += tot
+                    if c is not None:
+                        openai_d28_cost += c
+                        openai_d28_has_cost = True
+                    if _k in d28_models_data:
+                        _more(d28_models_data[_k], tot, c)
+                if _day >= _d7:
+                    openai_total_d7_tokens += tot
+                    openai_total_d7_requests += 1
+                    if _k in d7_models_data:
+                        _more(d7_models_data[_k], tot, c)
+                if _day >= _d1:
+                    _more(provider_today["openai"], tot, c)
+                    if _k in d1_models_data:
+                        _more(d1_models_data[_k], tot, c)
+                if codex_h5_window_start > 0 and _at and _at >= codex_h5_window_start:
+                    _more(h5_openai[_k] if _k in h5_openai else openai_h5_other, tot, c)
 
         # OpenAI 5H pair: sum of the chosen per-model pairs plus usage.db rows of no configured model.
         openai_h5_data = {"tokens": openai_h5_other["tokens"], "cost": openai_h5_other["cost"], "has_cost": openai_h5_other["has_cost"]}
@@ -1506,6 +1613,19 @@ def main():
         if _fw["all"]["tokens"] < (_fw["d28"]["tokens"] or 0):
             _fw["all"] = dict(_fw["d28"])
 
+        # Fleet line: all machines = the same totals as the tables; this machine = all minus what the others sent.
+        if fleet:
+            for _w, _f in fleet["windows"].items():
+                _total = 0
+                for _p in ("claude", "openai", "free"):
+                    _rows = sum(models_full[m][_w]["tokens"] or 0 for m in all_conf_models if models_full[m]["provider"] == _p)
+                    _total += max(provider_windows[_p][_w]["tokens"] or 0, _rows)
+                _total = max(_total, _f["cloud"] + _f["other"])
+                _f["total"] = _total
+                _f["local"] = _total - _f["cloud"] - _f["other"]
+                _cr = (local_cr[_w] + sum(local_cr_openai[_w].values()) + _f["cache_read"]) if _w in local_cr else None
+                _f["new"] = max(0, _total - _cr) if _cr is not None else None  # everything except cache reads
+
         def _agy_claude(r):
             return r["backend"] == "gemini" and r["model"].startswith("claude-")
         def _first(r):
@@ -1582,6 +1702,7 @@ def main():
                 "claude": cache_pct["claude"],
                 "openai": cache_pct["openai"],
             },
+            "fleet": fleet,
             "session_list_cost": session_list_cost,
             "sub_ratio_d7": {
                 "claude": claude_sub_ratio,

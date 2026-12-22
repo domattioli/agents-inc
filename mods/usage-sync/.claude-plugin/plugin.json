@@ -1,0 +1,6 @@
+{
+  "name": "usage-sync",
+  "version": "0.1.0",
+  "description": "Sends the token counts of a Claude Code cloud session (Claude and Codex) to your own usage hub, so your status line can add cloud and local use. Counts, model names, times and session ids only. Does nothing on a computer or without a hub address.",
+  "license": "PolyForm-Small-Business-1.0.0"
+}

@@ -1,0 +1,8 @@
+{
+  "hooks": {
+    "Stop": [{"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" now", "timeout": 10}]}],
+    "StopFailure": [{"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" now", "timeout": 10}]}],
+    "SubagentStop": [{"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" now", "timeout": 10}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" sometimes", "timeout": 10}]}]
+  }
+}

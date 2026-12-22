@@ -1,0 +1,14 @@
+# Own copy: put your database id and the two key hashes in, or pass them with `wrangler deploy --var`.
+# The hashes come from `python3 scripts/statusline.d/usage_sync.py setup --hub <url>`. A hash is not a key.
+name = "usage-hub"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+SEND_KEY_SHA256 = ""
+READ_KEY_SHA256 = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "usage-hub"
+database_id = "00000000-0000-0000-0000-000000000000"

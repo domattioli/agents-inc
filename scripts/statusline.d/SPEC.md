@@ -186,6 +186,16 @@ User file `~/.config/agents-inc/statusline.json` (path override: `AGENTS_INC_STA
 - Table widths: anthropic and openai 43, free and gemini `fnw+30`, custom its `width`. The narrow-terminal rule drops whole tables from the right in config order.
 - Not ported from the sections prototype (agents-inc-statusline-sections): the `google`, `mistral` and `openrouter` per-backend tables and `google+free`. They need per-backend groups in the collector, which has since diverged; the GEMINI table covers the Antigravity models.
 
+## All machines
+
+Off until a usage hub is set (`usage_sync.py setup`); then the counts of every machine are one total. Design and setup: `docs/usage-hub.md`.
+
+- `usage_sync.py sync` runs after `ingest_usage.py` in the background job (at most every 300 s), only when `~/.config/agents-inc/usage-hub.json` exists (`AGENTS_INC_USAGE_HUB_CONFIG` overrides the path). It is the only part of the status line that sends usage to a server. `collect_usage.py` still has no network access.
+- Tables in `usage.db`: `codex_usage` (Codex rollouts as single calls, only for sending), `remote_usage` (every row of the other machines), `remote_rows` (what the collector reads: single rows for today and yesterday, older days summed), `sync_sent`, `sync_state`.
+- Collector: a TEMP view `usage` joins local rows and `remote_rows`, so 5H, 1D, 7D, 28D, ALL, TOK and DOL cover all machines. SESS reads `main.usage` and stays local. OpenAI rows are not in the view: local OpenAI cells take the larger of two local sources, so remote OpenAI rows are added after that choice. A row id that exists locally is never taken from `remote_rows`.
+- Cache key `fleet` (null = no hub): `{"machine": str, "synced_at": epoch|null, "error": str|null, "windows": {"d1"|"d7"|"d28"|"all": {"total", "new", "local", "cloud", "cloud_sessions", "other", "other_machines", "cache_read"}}}`. `new` = total without cache reads (d1 and d7 only, else null). `local` = total - cloud - other.
+- Renderer: one line under the box, `ALL MACHINES  1D <total> (<new> new) = <machine> <local> + cloud <cloud> (<n> sessions)  7D ...  synced <age> ago`. Narrow terminal: session counts drop first, then 7D, then the split. Older than 30 min: the totals are dim, and `hub not reached` is added when the last sync failed. `fleet` null: no line, and the output is byte for byte the output without a hub.
+
 ## Install for other users
 
 `agents-inc statusline install` copies `statusline.sh`, `statusline.d/` (package data `agents_inc._statusline`) and the price file into `~/.local/share/agents-inc/statusline/` (repo layout kept, so the collector finds `skills/codex-bridge/reference/prices.json` two levels up), then sets `statusLine` in `~/.claude/settings.json` to `python3 <copy>/scripts/statusline.d/session_cache.py`. It keeps a timestamped backup of settings.json and a receipt `~/.config/agents-inc/statusline-receipt.json` with the previous `statusLine`; every other key is kept. `agents-inc statusline remove` restores the previous value only when the current one is still the installed one. `agents-inc install` asks once on a TTY (default no). Needs `bash`, `jq`, `python3`.

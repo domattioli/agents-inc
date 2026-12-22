@@ -6,6 +6,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A Claude call whose first log line was a streaming partial kept the small output count in the usage database. The final count now replaces it, for calls read from now on.
+
 ### Changed
 
 - The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
@@ -13,6 +17,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- The status line can add the token use of all your machines, cloud sessions included. `usage_sync.py` trades counts through your own small hub (`scripts/usage_hub`, a Cloudflare Worker with one table) and draws one line under the box. The `usage-sync` plugin sends from Claude Code cloud sessions. Off by default; see `docs/usage-hub.md`.
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
 - `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
 - A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
