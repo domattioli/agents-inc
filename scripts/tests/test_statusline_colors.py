@@ -72,7 +72,7 @@ class ColorTests(unittest.TestCase):
         # Gemini rows pass QCD=1 (live countdown while the reset is ahead) and the 7D LOCK inputs before the shared quota vars.
         for name in ('QCD=1 QSTALE=$g5s QOBS=$g5o NW=$fnw tsum 12', 'QCD=1 QSTALE=$g7s QOBS=$g7o LBL="~" NW=$fnw csum 12'):
             self.assertIn(name,SOURCE)
-        for fragment in ('$(qbar "$2" "$(hotlbl "$2" 5H)") $(qclock "$3" 18000)', '$(qbar "$3" "$(hotlbl "$3" 7D)") $(qclock "$4" 604800)'):
+        for fragment in ('$(qbar "$2" "$(hotlbl "$2" "${Q5LBL:-5H}")") $(qclock "$3" 18000)', '$(qbar "$3" "$(hotlbl "$3" 7D)") $(qclock "$4" 604800)'):
             self.assertIn(fragment,SOURCE)
 
     def test_cache_metric_values_change_with_data_unknown_stays_dim(self):

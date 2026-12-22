@@ -766,7 +766,8 @@ def main():
         claude_h5_resets_at = int(args.claude_h5_resets_at) if args.claude_h5_resets_at else 0
         if claude_h5_resets_at <= now:
             claude_h5_resets_at = 0
-        claude_h5_window_start = claude_h5_resets_at - 5 * 3600 if claude_h5_resets_at > 0 else 0
+        # No live reset: count the rolling last 5 hours.
+        claude_h5_window_start = (claude_h5_resets_at or now) - 5 * 3600
         codex_h5_resets_at = codex_res["h5"]["resets_at"] if codex_res["h5"]["resets_at"] else 0
         codex_h5_window_start = codex_h5_resets_at - 5 * 3600 if codex_h5_resets_at > 0 else 0
         codex_h5_ended = 0 < codex_h5_resets_at <= now
