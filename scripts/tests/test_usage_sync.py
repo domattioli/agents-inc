@@ -1,4 +1,4 @@
-"""Usage hub, client, Codex reader, merged collector and the all-machines line, end to end on loopback.
+"""Usage hub, client, Codex reader, merged collector and the ALL column, end to end on loopback.
 The hub is the real worker.js on node:sqlite. Two homes stand for two machines."""
 import datetime
 import hashlib
@@ -97,6 +97,10 @@ class Machine:
         return json.loads(out)
 
 
+def total(out, window):
+    return sum(out["provider_windows"][p][window]["tokens"] or 0 for p in ("claude", "openai", "free"))
+
+
 @needs_node
 def test_two_machines_become_one_total(tmp_path, hub):
     mac, cloud = Machine(tmp_path, "mac", hub, "read"), Machine(tmp_path, "cse_1", hub, "send", cloud=True)
@@ -112,13 +116,15 @@ def test_two_machines_become_one_total(tmp_path, hub):
     assert out["models"]["claude-haiku-5-5"]["d1"]["tokens"] == 2
     assert out["models"]["gpt-6.2-sol"]["d1"]["tokens"] == 3090  # last total, not the sum of totals
     assert out["models"]["gpt-6.2-sol"]["d1"]["cost"] > 0
-    w = out["fleet"]["windows"]["d1"]
-    assert (w["total"], w["local"], w["cloud"], w["cloud_sessions"], w["other"]) == (1035 + 5350 + 2 + 3090, 1035, 5352 + 3090, 1, 0)
-    assert w["new"] == w["total"] - 1000 - 5000 - 2000  # cache reads stay apart
+    for window in ("d1", "d7", "d28", "all"):
+        assert (opus[window]["tokens"], total(out, window)) == (1035 + 5350, 1035 + 5350 + 2 + 3090), window
     assert out["provider_windows"]["openai"]["all"]["tokens"] == 3090
     # Twice more changes nothing.
     cloud.run("push"); mac.run("sync"); mac.run("sync")
-    assert mac.collect()["fleet"]["windows"]["d1"] == w
+    assert mac.collect()["provider_windows"] == out["provider_windows"]
+    # Without the hub file this machine counts itself only.
+    (mac.home / ".config/agents-inc/usage-hub.json").unlink()
+    assert total(mac.collect(), "all") == 1035
 
 
 @needs_node
@@ -137,10 +143,9 @@ def test_teleported_session_counts_once(tmp_path, hub):
     mac, cloud = Machine(tmp_path, "mac", hub, "read"), Machine(tmp_path, "cse_1", hub, "send", cloud=True)
     call = [("msg_moved_01", "claude-opus-5-6", 10, 10, 0, 0)]
     cloud.claude("c", call); cloud.run("push"); mac.run("sync")
-    assert mac.collect()["fleet"]["windows"]["d1"]["cloud"] == 20
+    assert total(mac.collect(), "all") == 20
     mac.claude("c", call); mac.run("sync")
-    w = mac.collect()["fleet"]["windows"]["d1"]
-    assert (w["total"], w["local"], w["cloud"]) == (20, 20, 0)
+    assert total(mac.collect(), "all") == 20
     assert len(ask(hub, "GET", "/v1/rows")[1]["rows"]) == 1
 
 
@@ -149,7 +154,7 @@ def test_partial_stream_line_grows_to_the_final_count(tmp_path, hub):
     mac, cloud = Machine(tmp_path, "mac", hub, "read"), Machine(tmp_path, "cse_1", hub, "send", cloud=True)
     cloud.claude("c", [("msg_partial_1", "claude-opus-5-6", 10, 1, 0, 0)]); cloud.run("push"); mac.run("sync")
     cloud.claude("c", [("msg_partial_1", "claude-opus-5-6", 10, 400, 0, 0)]); cloud.run("push"); mac.run("sync")
-    assert mac.collect()["fleet"]["windows"]["d1"]["cloud"] == 410
+    assert total(mac.collect(), "all") == 410
 
 
 @needs_node
@@ -185,8 +190,8 @@ def test_offline_keeps_the_last_numbers(tmp_path, hub):
     cloud.claude("c", [("msg_cloud_01", "claude-opus-5-6", 100, 0, 0, 0)]); cloud.run("push"); mac.run("sync")
     (mac.home / ".config/agents-inc/usage-hub.json").write_text(json.dumps({"hub": "http://127.0.0.1:9", "key": "read", "machine": "mac"}))
     assert mac.run("sync", ok=False).returncode == 1
-    f = mac.collect()["fleet"]
-    assert f["windows"]["d1"]["cloud"] == 100 and f["error"] and f["synced_at"]
+    assert total(mac.collect(), "all") == 100
+    assert "last error: none" not in mac.run("status", ok=False).stdout
 
 
 def test_codex_fork_does_not_count_its_parent_again(tmp_path):
@@ -204,7 +209,7 @@ def test_no_hub_means_no_change(tmp_path):
     (m.home / ".config/agents-inc/usage-hub.json").unlink()
     assert "no usage hub" in m.run("sync").stdout
     m.claude("m", [("msg_local_01", "claude-opus-5-6", 1, 1, 0, 0)]); m.run(script=INGEST)
-    assert m.collect()["fleet"] is None
+    assert total(m.collect(), "all") == 2
 
 
 def test_plain_http_hub_is_refused(tmp_path):
@@ -246,23 +251,24 @@ def test_packed_plugin_sends_from_the_cloud_only(tmp_path, hub):
     assert [r["machine"] for r in ask(hub, "GET", "/v1/rows")[1]["rows"]] == ["cloud:cse_9"]
 
 
+@needs_node
 @pytest.mark.skipif(os.name != "posix" or not shutil.which("jq"), reason="needs bash and jq")
-def test_line_shows_all_machines_and_fits(tmp_path):
-    m = Machine(tmp_path, "mac", "x", "k")
-    (m.home / ".config/agents-inc/usage-hub.json").unlink()
-    win = {"total": 412_000_000, "new": 14_000_000, "local": 180_000_000, "cloud": 232_000_000, "cloud_sessions": 6, "other": 0, "other_machines": 0, "cache_read": 0}
-    fleet = {"machine": "MyMac", "synced_at": int(datetime.datetime.now().timestamp()) - 120, "error": None, "windows": {"d1": win, "d7": win}}
-    cache = m.home / ".claude/statusline-cache/s.json"
+def test_all_column_holds_every_machine_and_no_line_is_added(tmp_path, hub):
+    mac, cloud = Machine(tmp_path, "mac", hub, "read"), Machine(tmp_path, "cse_1", hub, "send", cloud=True)
+    mac.claude("m", [("msg_local_01", "claude-opus-5-6", 0, 11_000_000, 0, 0)])
+    cloud.claude("c", [("msg_cloud_01", "claude-opus-5-6", 0, 22_000_000, 0, 0)])
+    cache = mac.home / ".claude/statusline-cache/s.json"
     cache.parent.mkdir(parents=True)
-    out = m.collect()
-    def draw(f, columns="200"):
-        cache.write_text(json.dumps({**out, "session_id": "s", "generated_at": int(datetime.datetime.now().timestamp()), "fleet": f}))
-        env = {**m.env, "NO_COLOR": "1", "COLUMNS": columns}
+
+    def draw():
+        cache.write_text(json.dumps({**mac.collect(), "session_id": "s", "generated_at": int(time.time())}))
+        env = {**mac.env, "NO_COLOR": "1", "COLUMNS": "200"}
         return subprocess.run(["bash", str(ROOT / "scripts/statusline.sh")], env=env, input='{"session_id":"s","cwd":"/"}', capture_output=True, text=True, timeout=60).stdout.split("\n")
-    plain, lines = draw(None), draw(fleet)
-    assert lines[:-1] == plain  # the box is unchanged
-    assert lines[-1].startswith("ALL MACHINES  1D 412M (14.0M new) = MyMac 180M + cloud 232M (6 sessions)")
-    assert lines[-1].endswith("synced 2m ago")
-    assert len(draw(fleet, "100")[-1]) <= 100 and "412M" in draw(fleet, "50")[-1]
-    old = draw({**fleet, "synced_at": fleet["synced_at"] - 7200, "error": "x"})[-1]
-    assert old.endswith("synced 2h ago, hub not reached") and "412M" in old
+
+    mac.run(script=INGEST)
+    before = draw()
+    cloud.run("push"); mac.run("sync")
+    after = draw()
+    row = lambda lines: next(x for x in lines if "opus" in x.lower())
+    assert len(after) == len(before)
+    assert "11M" in row(before) and "33M" in row(after) and "11M" not in row(after)

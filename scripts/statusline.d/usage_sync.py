@@ -240,7 +240,7 @@ def run(db, fetch, timeout=20):
         with lock(path) as mine:
             if not mine:
                 return (0, 0)
-            set_state(conn, machine=cfg["machine"], enabled=1)
+            set_state(conn, machine=cfg["machine"])
             ingest(path)
             if fetch:
                 rebuild_view_rows(conn)  # also when the hub is out of reach: the day changes without it

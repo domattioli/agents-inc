@@ -8,13 +8,9 @@ The status line counts one computer. This adds the others: Claude Code cloud ses
 2. It sends new rows to your hub: a Cloudflare Worker with one D1 table, in your own account.
 3. Your computer fetches the rows of the other machines and keeps a copy. The status line reads only that copy, so it is as fast as before and still shows the last numbers offline.
 
-```
-ALL MACHINES  1D 412M (14.0M new) = MyMac 180M + cloud 232M   7D 2.10B (82.0M new) = MyMac 1.40B + cloud 700M  synced 2m ago
-```
+The status line keeps its shape: no new line and no new column. The `ALL` column of the CLAUDE, OPENAI and OTHER tables holds the total of every machine. `5H` to `28D` use the same rows, so they cover all machines too. Only `SESS` stays with the session you are in.
 
-`new` is everything except cache reads. On a wide terminal each part also shows the number of cloud sessions.
-
-The CLAUDE, OPENAI and OTHER tables also cover all machines. Only the `SESS` column stays with the session you are in.
+`usage_sync.py report --days 7` splits the counts by machine.
 
 ## What is counted
 
@@ -39,7 +35,7 @@ Cloud sessions that ran before the plugin was added are not counted.
 - A resumed session, a subagent file that repeats a message, and a cloud session moved to your computer with `--teleport` all repeat ids, so they count once.
 - A Codex fork starts with a copy of its parent. Those totals are recognised and skipped.
 - OpenAI calls can sit in both the rollouts and the agents-inc log. A machine with rollouts sends only the rollouts.
-- Cache reads are stored and shown apart from new input. They are most of the volume and cost about a tenth.
+- Cache reads are stored apart from new input. They are most of the volume and cost about a tenth.
 
 ## Privacy and keys
 

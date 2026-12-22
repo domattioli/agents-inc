@@ -127,7 +127,6 @@ dump=$(printf '%s' "$panel_data" | jq --argjson native "$native_session" -r '
  "PWC\t"+([("claude","openai","free") as $p|("h5","d1","d7","d28","all") as $w|(.provider_windows[$p][$w].cost|s)]|join("\t")),
  "HIST\t"+([(.history_days.claude|s),(.history_days.openai|s),(.history_days.free|s)]|join("\t")),
  ((.models//{})|to_entries[]|.key as $id|.value as $v|"MODEL\t"+([$id,($v.session.tokens|s),($v.session.cost|s),($v.d1.tokens|s),($v.d1.cost|s),($v.d7.tokens|s),($v.d7.cost|s),($v.d28.tokens|s),($v.d28.cost|s),($v.all.tokens|s),($v.all.cost|s),($v.h5.tokens|s),($v.session.tokens_noncache|s),($v.h5.cost|s),($v.pace.usd_per_day|s),($v.pace.days|s),($v.pace.hist_days|s),($v.pace.all_cost|s)]|join("\t"))),
- (if .fleet then .fleet as $f | "FLEET\t"+([($f.machine|s),($f.synced_at|s),(if $f.error then 1 else 0 end),(("d1","d7") as $w|$f.windows[$w]|(.total|s),(.new|s),(.local|s),(.cloud|s),(.cloud_sessions|s),(.other|s),(.other_machines|s))]|join("\t")) else empty end),
  "GSESS\t"+([(.gemini_windows.session.tokens|s),(.gemini_windows.session.cost|s)]|join("\t")),
  ((.free_top4_d7//[])[]|"FREE\t"+([(.model//""),(.tokens|s),(.session.tokens|s),((.session.equiv_cost//.session.cost)|s),(.d7.tokens|s),((.d7.equiv_cost//.d7.cost)|s),(.h5.tokens|s),(.d1.tokens|s),(.d1.equiv_cost|s),(.d28.tokens|s),(.d28.equiv_cost|s),(.all.tokens|s),(.all.equiv_cost|s),(.h5.equiv_cost|s),(.pace.usd_per_day|s),(.pace.days|s),(.pace.hist_days|s),(.pace.all_cost|s)]|join("\t")))
 ' 2>/dev/null)
@@ -138,7 +137,6 @@ dtok=(0 0 0 0 0 0 0 0 0 0 0 0); dcost=(— — — — — — — — — — �
 motok=(0 0 0 0 0 0 0 0 0 0 0 0); mocost=(— — — — — — — — — — — —)
 altok=(0 0 0 0 0 0 0 0 0 0 0 0); alcost=(— — — — — — — — — — — —)
 hist_c=—; hist_o=—; hist_f=—
-fleet=()  # all-machines line: machine, synced_at, error, then 1D and 7D as total new local cloud sessions other machines
 pwt=(); pwc=()  # provider_windows: 15 each, claude/openai/free x h5 d1 d7 d28 all; empty = absent
 fmod=("" "" "" ""); ftok=(0 0 0 0); fstok=(0 0 0 0); fscost=(— — — —); fdtok=(0 0 0 0); fdcost=(— — — —); ci=0; oi=0; fi=0
 mids=("" "" "" "" "" "" "" "")  # ANT 0-3, OAI 4-7: exact model ids
@@ -153,7 +151,6 @@ while IFS=$'\t' read -r kind a b c d e f g h i j k l m n o p q r s t u v w x y z
   case "$a" in claude*) if [ "$ci" -lt 4 ]; then x=$ci; ci=$((ci+1)); else x=; fi;; *) if [ "$oi" -lt 4 ]; then x=$((oi+4)); oi=$((oi+1)); else x=; fi;; esac
   [ -n "$x" ] && { mids[x]=$a; mtok[x]=$b; mcost[x]=$c; d1tok[x]=$d; d1cost[x]=$e; dtok[x]=$f; dcost[x]=$g; motok[x]=$h; mocost[x]=$i; altok[x]=$j; alcost[x]=$k; h5tok[x]=${l:-0}; sncache[x]=${m:-—}; h5cost[x]=${n:-—}; ppd[x]=${o:-—}; pdy[x]=${p:-—}; phs[x]=${q:-—}; pal[x]=${r:-—}; };;
  GSESS) gs_tok=$a; gs_cost=$b;;
- FLEET) fleet=("$a" "$b" "$c" "$d" "$e" "$f" "$g" "$h" "$i" "$j" "$k" "$l" "$m" "$n" "$o" "$p" "$q");;
  FREE) [ "$fi" -lt 4 ] && { fmod[fi]=$a; ftok[fi]=$b; fstok[fi]=$c; fscost[fi]=$d; fdtok[fi]=$e; fdcost[fi]=$f; x=$((fi+8)); mtok[x]=$c; mcost[x]=$d; dtok[x]=$e; dcost[x]=$f; h5tok[x]=${g:-0}; d1tok[x]=${h:-0}; d1cost[x]=${i:-—}; motok[x]=${j:-0}; mocost[x]=${k:-—}; altok[x]=${l:-0}; alcost[x]=${m:-—}; h5cost[x]=${n:-—}; ppd[x]=${o:-—}; pdy[x]=${p:-—}; phs[x]=${q:-—}; pal[x]=${r:-—}; fi=$((fi+1)); };;
  esac
 done <<EOF
@@ -699,23 +696,5 @@ row 6 '' "${c1_acost}$(sub2 CTX "$ctx_ac")" "$R" '' "${ant_rows[5]}" "$R" '' "${
 # Row 6: Dollar costs and cache bars in col2
 _bw=$((ws[0]+NCOL)); for ((k=0;k<NCOL;k++)); do _bw=$((_bw+sw[k])); done
 printf '%s╚%s╝%s' "$CB" "$(rep ═ "$_bw")" "$R"
-# All-machines line (SPEC.md "All machines"): drawn only when this machine shares counts through a usage hub.
-if [ "${#fleet[@]}" -gt 0 ] && [ "$cache_ok" -eq 1 ]; then
- _vc=$CNM; _sync="not synced yet"; _late=1
- case "${fleet[1]}" in ''|*[!0-9]*) ;; *) age_txt "$(( NOW>fleet[1] ? NOW-fleet[1] : 0 ))"; _sync="synced $_age ago"; [ $((NOW-fleet[1])) -le 1800 ] && _late=0;; esac
- [ "$_late" -eq 1 ] && [ "${fleet[2]}" = 1 ] && _sync="$_sync, hub not reached"
- { [ "$_late" -eq 1 ] || [ "$win_stale" -eq 1 ]; } && _vc=$CD
- fpart(){ local o=$1 t; t="${CN}$2${R} ${_vc}$(tok6 "${fleet[o]}")${R}"
-  [ "${fleet[o+1]}" != — ] && t="$t ${CD}($(tok6 "${fleet[o+1]}") new)${R}"
-  t="$t ${CN}= ${fleet[0]:0:12} $(tok6 "${fleet[o+2]}") + cloud $(tok6 "${fleet[o+3]}")${R}"
-  [ "$3" = long ] && [ "${fleet[o+4]}" != 0 ] && t="$t ${CD}(${fleet[o+4]} session$([ "${fleet[o+4]}" = 1 ] || printf s))${R}"
-  case "${fleet[o+5]}" in 0|—|'') ;; *) t="$t ${CN}+ other $(tok6 "${fleet[o+5]}")${R}";; esac; printf '%s' "$t"; }
- _w=$((_bw+2)); case "${COLUMNS:-}" in ''|*[!0-9]*) ;; *) _w=$((COLUMNS-4));; esac  # Claude Code needs 4 spare columns
- _sc=$CD; _head="${CN}ALL MACHINES${R}  "; _tail="  ${_sc}${_sync}${R}"
- for _line in "$_head$(fpart 3 1D long)   $(fpart 10 7D long)$_tail" "$_head$(fpart 3 1D short)   $(fpart 10 7D short)$_tail" "$_head$(fpart 3 1D long)$_tail" "${_head}${CN}1D${R} ${_vc}$(tok6 "${fleet[3]}")${R}$_tail"; do
-  vlen "$_line"; [ "$_len" -le "$_w" ] && break
- done
- printf '\n%s' "$_line"
-fi
 [ -f "$SL_LOG" ] && printf 'end   %s pid=%s sid=%s\n' "$(date +%H:%M:%S)" "$$" "${sid:0:8}" >&2
 exit 0

@@ -218,7 +218,7 @@ def test_collector_happy_path(temp_dir, config_file, transcript_file, usage_db, 
         "schema", "session_id", "generated_at", "codex", "models",
         "model_pins", "openai_total_d7", "claude_d7", "claude_today", "openai_today", "claude_h5", "openai_h5", "free_top4_d7", "cum_use",
         "claude_all", "openai_all", "free_all", "history_days", "free_windows", "gemini_windows", "gemini_rows", "provider_windows", "cache_pct",
-        "session_list_cost", "sub_ratio_d7", "blended_usd_per_mtok_d7", "openai_gaps", "gap_logged", "fleet"
+        "session_list_cost", "sub_ratio_d7", "blended_usd_per_mtok_d7", "openai_gaps", "gap_logged"
     }
     assert set(out.keys()) == required_keys
     assert set(out["codex"].keys()) == {"h5", "d7", "observed_at"}
