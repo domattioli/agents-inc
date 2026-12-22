@@ -353,6 +353,8 @@ def _parser() -> argparse.ArgumentParser:
     a.add_argument("--cache-read", type=int)
     a.add_argument("--cache-write", type=int)
     a.add_argument("--file-created", action="append", dest="files_created")
+    a.add_argument("--evidence", action="append", metavar="URL_OR_PATH",
+                   help="pointer to what the delegate produced; repeatable; stored, never fetched or checked")
     a.add_argument("--workspace")
 
     q = sub.add_parser("pending", help="list nodes still marked dispatched")
@@ -383,6 +385,9 @@ def cli(argv, state) -> int:
     if args.verdict is None:
         print(_VERDICT_MSG, file=sys.stderr)
         return 2
+    if any(not v.strip() for v in args.evidence or ()):
+        print("agents-inc ledger append: --evidence needs a non-empty url or path", file=sys.stderr)
+        return 2
     if args.node_id is None:
         args.node_id = args.run_id  # a dispatch node id is its run id
     run_id = args.run_id
@@ -403,5 +408,6 @@ def cli(argv, state) -> int:
         subscription_calls=args.subscription_calls, run_id=run_id, effort=args.effort,
         input_tokens=args.input_tokens, output_tokens=args.output_tokens,
         cache_read=args.cache_read, cache_write=args.cache_write,
-        files_created=args.files_created, verdict=args.verdict, store="jsonl")
+        files_created=args.files_created, verdict=args.verdict, store="jsonl",
+        evidence=args.evidence)
     return 0 if ok else 1

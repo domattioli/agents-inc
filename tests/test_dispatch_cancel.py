@@ -136,9 +136,9 @@ class CancelFlagTest(unittest.TestCase):
     def test_live_group_is_killed(self):
         p = self._sleeper()
         self._record(outcome=None, delegate_pgid=p.pid, delegate_start=_start_of(p.pid))
+        threading.Thread(target=p.wait, daemon=True).start()  # dispatch reaps its delegate; a zombie leader keeps the group
         rc, out = self._cancel()
-        self.assertEqual(rc, 0)
-        self.assertNotIn("nothing to cancel", out)
+        self.assertEqual((rc, out), (0, f"cancelled group {p.pid}"))
         p.wait(timeout=8)
         self.assertIsNotNone(p.returncode)
 
@@ -153,7 +153,7 @@ class CancelFlagTest(unittest.TestCase):
         p = self._sleeper()
         self._record(outcome=None, delegate_pgid=p.pid, delegate_start="Thu Jan  1 00:00:00 1970")
         rc, out = self._cancel()
-        self.assertEqual((rc, out), (0, "nothing to cancel"))
+        self.assertEqual((rc, out), (1, f"cancel-unknown group {p.pid}"))  # 053: the group is alive, so not "nothing"
         self.assertIsNone(p.poll())
 
     def test_missing_run_json_or_group_is_nothing_to_cancel(self):

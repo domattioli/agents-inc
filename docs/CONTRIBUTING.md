@@ -19,6 +19,20 @@ docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/docker/stress_check.sh
 
 A fix must work with no setup beyond `agents-inc install`. Without docker, run `env -u SANDBOX_RUNTIME python3 -m unittest discover -s tests -p 'test_*.py'` on Python 3.11 or later. Unset `SANDBOX_RUNTIME` so the sandbox probe tests see a normal terminal.
 
+## Edit the checker scripts
+
+Dispatch loads the checker scripts that `agents-inc install` put in place. It uses a checkout's copy only when you ask for it. Run the direct CLI call from the checkout, with the variable set:
+
+```bash
+AGENTS_INC_CHECKOUT_SCRIPTS=1 agents-inc dispatch --slots slots.json --model sonnet --dry-run
+```
+
+A dry run prints one line on stderr that a checkout was used, and records `scripts_source: checkout` in `run.json`. A real run also shows `lint=checkout` on the outcome line. Delegates, broker Workers and the MCP server never use the variable. A process that runs with your shell can still set it. That is a residual risk.
+
+## Codex profile
+
+`CODEX_HOME` is not supported. agents-inc reads the Codex profile at `~/.codex`, and `agents-inc doctor` warns when `CODEX_HOME` is set. The codex CLI still follows `CODEX_HOME` when `bridge.py` or `codex_agent_mcp.py` starts it.
+
 ## Clear the scratch directory
 
 Run `python3 scripts/clear_scratch.py` for the pre-checks and a dry-run manifest. Nothing is deleted until you rerun it with `--delete`. See [RELEASING.md](RELEASING.md) for the keep-list.
@@ -35,6 +49,27 @@ Each per-user default location has one environment override. The override is a f
 | DelegateAgent reply files `~/.local/state/agents-inc/delegate-replies` | `AGENTS_INC_REPLY_DIR` | `skills/codex-bridge/mcp/codex_agent_mcp.py` |
 
 Tests for the overrides use temporary files and never read a real key file: `tests/test_path_overrides.py`. Statusline details: [scripts/statusline.d/SPEC.md](../scripts/statusline.d/SPEC.md).
+
+## Demo, submit, and bridge commands
+
+Run the local demo without provider keys:
+
+```bash
+PYTHONPATH=. python3 tools/governance_demo.py --fake
+```
+
+Submit a Codex job after provider setup:
+
+```bash
+skills/codex-bridge/scripts/agent.sh submit --backend codex --wait "your prompt"
+```
+
+Run the HTTP bridge:
+
+```bash
+export CODEX_BRIDGE_TOKEN=$(openssl rand -hex 32)
+python3 bridge.py --port 8787
+```
 
 ## Pull requests
 

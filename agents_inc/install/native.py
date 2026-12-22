@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import native_names
-from . import luna_native, native_http
+from . import luna_native, native_http, no_verdict
 from .free_launch import FREE_MODELS
 from .hook import write_setting
 from .paths import InstallPaths
@@ -516,12 +516,21 @@ def run_cli(paths: InstallPaths, args) -> int:
             print(json.dumps(allow(paths, provider, args.workspace or args.cwd, args.write_dir)))
             return 0
         nick = args.model or (nick_for_provider(args.provider) if args.provider else None)
+        if verb == "no-verdict":
+            if nick is None or not args.session: raise ValueError("native no-verdict needs --model and --session")
+            print(json.dumps(no_verdict.record(paths, nick, args.tool or "", args.session)))
+            return 0
+        if verb == "gate":
+            if nick is None: raise ValueError("native gate needs --model")
+            print(json.dumps(no_verdict.gate(paths, nick, args.bash, args.session)))
+            return 0
         if verb == "status":
             if nick is None:
                 report = status_all(paths, args.cwd)
                 if args.json: print(json.dumps(report))
                 else:
                     for m in report["models"]: print(f"{m['nickname']}: {'offered' if m['offered'] else 'not offered'} ({m['reason']})")
+                    if args.session: print(no_verdict.status_line(paths, args.session))
                 return 0
             if nick == "luna" and not args.json: return luna_native.run(paths, "status", False)
             report = status_one(paths, nick, args.cwd)

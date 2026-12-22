@@ -35,7 +35,7 @@ Codex's constraint is a rate-limit window rather than a dollar amount. Heavy fan
 | Hard analysis over large material | Gemini (`digest` tier) | The `deep`/pro tier returns `limit: 0` on this account — it is not available on the free tier, verified 2026-09-02 |
 | Stuck debugging, independent second hypothesis | Codex | Can actually run and reproduce locally, not merely read |
 | **Writing or editing code** | **Haiku subagent** | Limited to small, narrow jobs by `AGENTS.md` "Project rules". |
-| Orchestration — decomposition, dispatch, holding the thread | Fable 5, falling back to Opus 5 | Orchestrator tier; the fallback applies when Fable is unavailable or its cost is unwarranted |
+| Orchestration — decomposition, dispatch, holding the thread | Fable 5, falling back to Opus 5 | Orchestration tier; the fallback applies when Fable is unavailable or its cost is unwarranted |
 | Planning, architecture, review, integration, verification | Claude main session | Requires conversation context, which cannot be exported |
 | Anything sensitive, proprietary, or personal | Codex or Claude only | Gemini free tier trains on input |
 | Anything depending on what was said earlier in this conversation | Claude main session | The other backends cannot see it, and summarizing it for them costs the tokens the delegation was meant to save |

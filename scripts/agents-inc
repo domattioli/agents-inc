@@ -1,5 +1,6 @@
 #!/bin/sh
 # Developer bootstrap only. Installed launchers live in the active release.
-# Put the repo root on PYTHONPATH so this works from any cwd (#35).
+# PYTHONPATH is the repo root, replacing any inherited value, and -P keeps the cwd off sys.path: a workspace cannot
+# supply its own agents_inc. Works from any cwd (#35).
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" exec "${PYTHON:-python3}" -m agents_inc.install.cli "$@"
+PYTHONPATH="$ROOT" exec "${PYTHON:-python3}" -P -m agents_inc.install.cli "$@"

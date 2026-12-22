@@ -58,7 +58,7 @@ Code authorship *does* move in budget mode. The operator ratified this on 2026-0
 
 **Cooldowns are recorded**, not remembered, in `~/.codex-bridge/backend-health.json`, so the state survives between sessions and a fresh session doesn't re-hammer an exhausted backend to rediscover it.
 
-## Orchestrator tier and its fallback
+## Orchestration tier and its fallback
 
 Fable 5 is the orchestration tier: it holds the task thread, decomposes work, and dispatches. Opus 5 is its fallback, and the direction of fallback differs by mode.
 

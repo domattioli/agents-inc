@@ -53,7 +53,7 @@ const working = (s: State | undefined) => s === 'running' || s === 'review'
 // up: the Lead itself, on the CoS-Lead link (CoS dispatches only the Lead; Lead reports to CoS).
 // spoke: a child of the Lead, or any delegate when there is no Lead (the main session then does the Lead's job).
 // cos: no parent while a Lead exists: the main session started it itself; it reports straight to the CoS.
-// child: a child of a delegate that is not the Lead (Workhorse -> Grunt), on a curve between the two stations.
+// child: a child of a delegate that is not the Lead (Associate -> Junior), on a curve between the two stations.
 // none: a parent that is not on the map, or parent and child on one station: nothing is drawn, no relation invented.
 export type Route = { kind: 'up' | 'spoke' | 'cos' | 'child' | 'none'; parent?: Category }
 export function routeOf(d: Delegate, all: Delegate[], h: Hierarchy = hierarchy(all)): Route {

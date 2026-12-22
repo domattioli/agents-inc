@@ -146,7 +146,7 @@ def _process_worker_result(source: str, source_id: str, res: WorkerResult) -> tu
             receipt["content_review"] = "uncited_draft"
             receipt["uncited"] = dc["bad_citations"]
         if dc["uncited_sentences"]:
-            status = "needs-review"
+            # A bad citation wins: keep the status set above (#255); only record the sentences.
             receipt["uncited_sentences"] = dc["uncited_sentences"]
     return status, rep, claims, draft, receipt
 
@@ -157,6 +157,9 @@ class BriefResult:
     report: Report | None = None
     route: Route | None = None
     receipt: dict = field(default_factory=dict)
+
+# Providers `_cmd` can run. brief() offers only these to the router (#256).
+_RUNNABLE_PROVIDERS = frozenset({"claude", "codex", "ollama"})
 
 def _cmd(route: Route, prompt: str, codex_executable: str | None = None) -> tuple[list[str], str]:
     if route.provider == "claude":
@@ -219,11 +222,13 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         worker_provider = "ollama"
         route = pick_model("extract", worker_tier, avail, is_authorized(workspace),
                           prefer_provider=worker_provider, local_authorized=is_local_authorized(workspace), local_only=True,
-                          benchlm_snapshot=benchlm_snapshot, benchlm_job=benchlm_job)
+                          benchlm_snapshot=benchlm_snapshot, benchlm_job=benchlm_job,
+                          providers=_RUNNABLE_PROVIDERS)
     else:
         route = pick_model("extract", worker_tier, avail, is_authorized(workspace), prefer_provider=worker_provider,
                           local_authorized=is_local_authorized(workspace),
-                          benchlm_snapshot=benchlm_snapshot, benchlm_job=benchlm_job)
+                          benchlm_snapshot=benchlm_snapshot, benchlm_job=benchlm_job,
+                          providers=_RUNNABLE_PROVIDERS)
     if route is None:
         if local_only:
             return BriefResult("blocked", receipt={"reason": "WB_LOCAL_UNAVAILABLE"})
@@ -253,7 +258,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         return BriefResult("blocked", route=route, receipt=block_receipt)
 
     status, rep, claims, draft, worker_receipt = _process_worker_result(source, source_id, res)
-    receipt = {"route": route.__dict__, "corrections": 0}
+    receipt = {"route": route.__dict__, "corrections": 0, "reviewer": {"model": None}, "accepted": "not-recorded"}
     if not dispatch_ok or not return_ok:
         receipt["ledger_error"] = "write_failed"
     receipt.update(worker_receipt)
@@ -305,7 +310,8 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
             if not return_ok:
                 receipt["ledger_error"] = "write_failed"
 
-        receipt["reviewer"] = {"status": rv.status, "verdicts": rv.verdicts, "omissions": rv.omissions}
+        receipt["reviewer"] = {"status": rv.status, "verdicts": rv.verdicts, "omissions": rv.omissions,
+                               "model": reviewer_route.model if reviewer_route and rv.status in ("ok", "issues") else None}
         if rv.status == "ok":
             status, receipt["content_review"], receipt["human_decision_needed"] = "verified", "pass", False
             break
@@ -352,6 +358,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         if status != "needs-review":
             if status in {"paused", "failed"}:
                 return BriefResult(status, draft=prior_draft, report=prior_rep, route=route, receipt=receipt)
+            receipt["reviewer"] = {"model": None}  # the new draft is returned unreviewed
             return BriefResult(status, draft=draft, report=rep, route=route, receipt=receipt)
     if status == "verified" and receipt.get("uncited_sentences"):
         status = "needs-review"

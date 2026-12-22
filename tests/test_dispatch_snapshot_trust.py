@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from agents_inc.install import cli, dispatch
-from tests.test_dispatch_cli import EXAMPLE, GOOD_REPORT, assert_status_output, _git_repo
+from tests.test_dispatch_cli import EXAMPLE, GOOD_REPORT, assert_status_output, write_gate_consent, _git_repo
 
 
 class DispatchBase(unittest.TestCase):
@@ -24,11 +24,12 @@ class DispatchBase(unittest.TestCase):
         self.root = Path(self.tmp.name).resolve()
         self.repo = _git_repo(self.root)
         self.runs = self.root / "runs"
-        patcher = mock.patch.dict("os.environ", {"HOME": str(self.root)})
+        patcher = mock.patch.dict("os.environ", {"HOME": str(self.root), "USERPROFILE": str(self.root)})
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop("AGENTS_INC_HOME_REPO", None)
         self.addCleanup(self.tmp.cleanup)
+        write_gate_consent(self.root)
         self.state = self.root / ".local/state/agents-inc"
 
     def slots(self, **extra) -> Path:

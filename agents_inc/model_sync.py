@@ -20,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 
+from .install.paths import codex_home
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(_HERE)
 
@@ -30,7 +32,7 @@ PERSONA_ORDER = ("astra", "sol", "terra", "luna")
 MODES = ("auto", "approve")
 PINNED_LINE = "codex {}: pinned, skipped"
 
-DEFAULT_CACHE = os.path.join(os.path.expanduser("~"), ".codex", "models_cache.json")
+DEFAULT_CACHE = str(codex_home(os.path.expanduser("~")) / "models_cache.json")
 DEFAULT_ROUTING = os.path.join(_HERE, "routing.json")
 DEFAULT_MODELS = os.path.join(_HERE, "models.json")
 DEFAULT_SETTINGS = os.path.join(os.path.expanduser("~"), ".config", "agents-inc", "settings.json")

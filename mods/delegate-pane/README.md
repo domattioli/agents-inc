@@ -27,7 +27,7 @@ One poll a second feeds the tree, the map, the status line and the feed. It list
 
 At the top the pane draws a mission map (spec 039): the animated map, one dim roles line, and six stations. Delegates show on the map and in the feed below it, not as lines under a station.
 
-- Stations: Review, Build, Write, Scout, Plan, Other. The category comes from a fixed rule table (subagent type, dispatch slots `TASK_KIND` or `ROLE`, the leading verb of the task text, then the grunt rung), never from a model.
+- Stations: Review, Build, Write, Scout, Plan, Other. The category comes from a fixed rule table (subagent type, dispatch slots `TASK_KIND` or `ROLE`, the leading verb of the task text, then the junior rung), never from a model.
 - Sources: every subagent type of the session (`Explore`, `general-purpose`, `agents-inc:*`) and every `agents-inc dispatch` run of this session found under `.scratch/agents-inc-runs`.
 - Rung: from `hooks/rungs.ts`, which `tests/test_delegate_pane_rungs.py` checks against `agents_inc/models.json`. An unknown model shows `?`.
 - State: running, review (dispatch outcome `unverified`), done, failed, paused (`quota-paused`).
@@ -43,13 +43,13 @@ In a terminal pane 34 columns or wider the map gains a Raster above the station 
 - Three role nodes, placed the same way every time so nothing jumps when one comes or goes:
   - **CoS** (Chief of Staff): a small node at the top of the spine, labelled `CoS` and the session's model. It is the main session, the agent you talk to.
   - **Lead**: the middle of the spine, labelled `Lead · <name>` to its right. The Lead is a delegate that has started delegates of its own. If several have, the one on the higher rung wins, then the one that started first. If none has, the main session is doing the Lead's job itself: the hub shows a hollow `○` labelled `CoS as Lead`, with no link to the CoS node, because both are the same agent.
-  - **Worker**: the hub below the Lead on the same spine, labelled `Worker · <name>` to its right. It names the Lead's workhorse-rung delegate with the newest running task (any delegate's, when there is no Lead). When none runs, the hub is not drawn.
+  - **Worker**: the hub below the Lead on the same spine, labelled `Worker · <name>` to its right. It names the Lead's associate-rung delegate with the newest running task (any delegate's, when there is no Lead). When none runs, the hub is not drawn.
 - One vertical spine runs CoS, Lead, Worker from top to bottom. Six stations stand in a column on each side: Plan, Scout and Write on the left, Other, Review and Build on the right. A thin, dim spoke joins the Lead to each station, along the spine and across (Scout is straight). It brightens while the Lead's work on that station runs. The Lead and the primary Worker are named on their hubs only, not again under their station, which stays lit. A failed station shows one red mark and its count (`✗ Review 2`).
 - Who talks to whom (delegation model, Chains):
   - The CoS dispatches the Lead and gets its one report: a permanent link joins them while a Lead exists.
   - The Lead dispatches and hears from its Workers on the spokes. Each running Worker sends a small pulse out every 2.4 s.
   - A delegate the main session started itself while a Lead runs gets a CoS edge, drawn only while its dispatch or its result travels.
-  - A Worker that starts its own helper (workhorse to grunt) draws a curve between the two stations, only while that pulse travels.
+  - A Worker that starts its own helper (associate to junior) draws a curve between the two stations, only while that pulse travels.
   - Results go back to whoever started the delegate. A Lead's Worker never sends anything to the CoS. A failed result travels in red.
 - Each station shows the names of its working delegates, or its newest delegate when none works. When they do not all fit, it shows `x2`, `x3` and so on.
 - An unacknowledged failure shows a steady red `✗` and its count. It does not blink.
@@ -77,7 +77,7 @@ Framing inspired by lot-map (https://github.com/alexeyw/lot-map, MIT); no code o
 
 ## Roles
 
-Feed rows show a dim role word (the delegate's rung: executive, orchestrator, workhorse, grunt) between name and task; blank when the rung is unknown, dropped on a narrow pane. Only the hubs carry role words (CoS, Lead, Worker); stations show none.
+Feed rows show a dim role word (the delegate's rung: principal, senior, associate, junior) between name and task; blank when the rung is unknown, dropped on a narrow pane. Only the hubs carry role words (CoS, Lead, Worker); stations show none.
 
 ## Checks
 

@@ -14,9 +14,9 @@ from .paths import InstallPaths
 from .receipt import InstallReceipt
 
 ALLOWLIST = ("agents_inc", "skills/workerbee", "skills/codex-bridge")
-OPTIONAL_ALLOWLIST = ("workerbees", "mods/agents-inc", "mods/delegate-pane")  # the mod (spec 027) ships from a checkout, not from package data
+OPTIONAL_ALLOWLIST = ("workerbees", "mods/agents-inc", "mods/delegate-pane", "scripts/statusline.d")  # the mod (spec 027) ships from a checkout, not from package data
 # Single files the runtime reads; agents_inc/schema.py parses the 3NF doc.
-FILE_ALLOWLIST = ("docs/governance/SCHEMA-3NF.md",)
+FILE_ALLOWLIST = ("docs/governance/SCHEMA-3NF.md", "scripts/statusline.sh")  # statusline: `agents-inc statusline install` copies it
 EXCLUDED = {".git", ".env", ".workerbees", "__pycache__", "bridge.py", "node_modules"}
 
 @dataclass(frozen=True)

@@ -151,7 +151,7 @@ def write_slots(run_dir, stamp_name, build_model):
                "outside this trial directory.")
     build = build_slots(
         build_model,
-        role=f"Grunt builder. Build the csv2json tool described in the spec, inside {rel} only.",
+        role=f"Junior builder. Build the csv2json tool described in the spec, inside {rel} only.",
         task=(f"Read {rel}/SPEC.md. Write only {rel}/csv2json.py, the tool it describes. "
               "No tests and no other files; the supervisor verifies it."),
         constraints=(f"Write only inside {rel}. Python 3.10+ standard library only. {no_peek} "
@@ -165,7 +165,7 @@ def write_slots(run_dir, stamp_name, build_model):
     )
     review = build_slots(
         "haiku",
-        role=f"Grunt reviewer. Review the csv2json build in {rel}. Read-only on code.",
+        role=f"Junior reviewer. Review the csv2json build in {rel}. Read-only on code.",
         task=(f"Read {rel}/csv2json.py, the tests under {rel}/tests and {rel}/VERIFICATION.md. Write "
               f"{rel}/REVIEW.md: for each requirement R1 to R6 in {rel}/SPEC.md say covered or not "
               "covered, cite the test name, and list any claim in VERIFICATION.md you could not "

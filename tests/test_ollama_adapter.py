@@ -522,7 +522,7 @@ class TestUnloadUnconfirmed(unittest.TestCase):
                  patch.dict(ollama._CONFIG, {"unload_verify_s": 0.02, "deadline_s": 5}):
                 code, err = run_main([model], stdin_text="hi", state_dir=state_dir)
             self.assertEqual(code, 4)
-            self.assertTrue(err.startswith("WB_LOCAL_UNLOAD_UNCONFIRMED"))
+            self.assertTrue(err.startswith("WB_LOCAL_UNLOAD_UNCONFIRMED"), msg=repr(err[:2000]))
             self.assertTrue((Path(state_dir) / "ollama.disabled").exists())
         finally:
             shutil.rmtree(state_dir, ignore_errors=True)

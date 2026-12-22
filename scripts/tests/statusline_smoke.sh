@@ -2,7 +2,7 @@
 # Smoke coverage for scripts/statusline.sh: box layout, row labels, values, bars, failure inputs, cache cases.
 # Layout under test (operator-confirmed 2026-10-02): 8 lines (top border, 6 rows, bottom border), a magenta
 # box with three table separators (│) at display columns 20, 64 and 108. The box is 139 columns plus the
-# longest FREE model name (minimum 7): 147 with no FREE rows, 148 when the longest abbreviated name is 8 chars.
+# longest OTHER (free) model name, minimum 8 ("═ OTHER " needs 8): 148 with no free rows or names of 8 chars or fewer.
 # Needs bash, jq, python3. Portable to bash 3.2 and bash 5 (no GNU-only or BSD-only flags).
 set -uo pipefail
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -120,7 +120,7 @@ border_gate(){
  case "$bot" in '╚'*'╝') ok;; *) bad "bottom border corners";; esac
  n=$(printf '%s' "$bot"|python3 -c 'import sys;s=sys.stdin.read();print(s.count("═"))')
  [ "$n" -eq $((${#bot}-2)) ]&&ok||bad "bottom border is all ═ ($n of $((${#bot}-2)))"
- for t in ' STATUS ' ' ANTROP ' ' OAI ' ' FREE ';do has "$top" "$t" "header label$t"; done
+ for t in ' STATUS ' ' CLAUDE ' ' OPENAI ' ' OTHER ';do has "$top" "$t" "header label$t"; done
  n=$(printf '%s' "$top"|grep -o 'SESS═══5H═══1D═══7D══28D══ALL'|wc -l|tr -d ' ')
  eq "$n" 3 "window letters SESS 5H 1D 7D 28D ALL under each of three tables"
  n=$(printf '%s\n' "$DISPLAY"|sed -n '2,7p'|grep -c '^║.*║$')
@@ -131,7 +131,7 @@ bars_rows56(){ printf '%s' "$RAW"|python3 "$WORK/probe.py" bars|awk '$1==5||$1==
 
 # ---------------------------------------------------------------- 1. fixture, no cache
 run_case "$FIXTURE"; base=$DISPLAY; baseraw=$RAW
-width_gate 147; sep_gate; border_gate
+width_gate 148; sep_gate; border_gate
 strict_raw="$WORK/s.out"; strict_err="$WORK/s.err"
 STATUSLINE_STRICT=1 bash "$SCRIPT" < "$FIXTURE" >"$strict_raw" 2>"$strict_err" && ok || bad "strict fixture exit 0"
 [ ! -s "$strict_err" ] && ok || bad "strict fixture stderr empty"
@@ -139,44 +139,66 @@ STATUSLINE_STRICT=1 bash "$SCRIPT" < "$FIXTURE" >"$strict_raw" 2>"$strict_err" &
 # Row labels (col 1 left, col 1 right) with their fixture values.
 has "$base" 'CLK 12m' "CLK label + 754 s session = 12m"
 has "$base" 'DIR pr…ct' "DIR label + project name middle-ellipsized to 5"
-for label in TPM TOK DOL;do has "$base" "$label " "$label label";done
-for label in DSK RAM CPU GPU;do hasre "$base" "$label +([0-9][0-9]|--)" "$label label + 2-char value";done
+for label in A1D O1D TOK DOL;do has "$base" "$label " "$label label";done
+for label in DSK RAM CPU GPU;do hasre "$base" "$label +([0-9]{1,2}|--)" "$label label + value (zero shows 0, not 00)";done
 has "$base" 'EFF    HI' "EFF label + effort high = HI"
 has "$base" 'CTX    42' "CTX label + context 42"
 # Table labels: model names, sum rows, reset countdown (resets_at 0 is no data -> dash).
-for label in 'Fable 5.1' 'Opus 5.5' 'Sonnet 5.5' 'Haiku 4.5' 'GPT-6.2 Astra' 'GPT-6.2 Sol' 'GPT-6.1 Terra' 'GPT-6 Luna';do has "$base" "$label" "$label label";done
+for label in 'Fable 5.2' 'Opus 5.6' 'Sonnet 5.6' 'Haiku 5.5' 'GPT-6.3 Astra' 'GPT-6.2 Sol' 'GPT-6.1 Terra' 'GPT-6 Luna';do has "$base" "$label" "$label label";done
 has "$base" '5H —     Σ' "Claude 5H row: bar label, reset dash (resets_at 0), Σ"
 has "$base" '7D —     $' "Claude 7D row: bar label, reset dash (resets_at 0), \$"
-# Bar fill: 5 cells, n = (pct*5+50)/100, at least 1 when pct > 0. EFF high 60% = 3, Claude 5H 41% = 2,
-# CTX 42% = 2, Claude 7D 2.0000000000000004% = 1, Codex without data = 0.
-eq "$(bars_rows56)" '5 HI 3;5 5H 2;5 5H 0;6 42 2;6 7D 1;6 7D 0;' "bar fill: EFF 3, Claude 5H 2, Codex 5H 0, CTX 2, Claude 7D 1, Codex 7D 0"
+# Bar fill: 5 cells, n = (pct*5+50)/100, at least 1 when pct > 0. EFF high 60% = 3, CTX 42% = 2, Codex without data = 0.
+# The fixture's Claude windows have resets_at 0 (already passed): quota_snapshot.py drops them, so both Claude bars are empty.
+eq "$(bars_rows56)" '5 HI 3;5 5H 0;5 5H 0;6 42 2;6 7D 0;6 7D 0;' "bar fill: EFF 3, Claude 5H 0 (reset passed), Codex 5H 0, CTX 2, Claude 7D 0 (reset passed), Codex 7D 0"
+# Same percentages with a future reset: Claude 5H 41% = 2, Claude 7D 2.0000000000000004% = 1.
+live_rl="$WORK/live_rl.json"; jq '.rate_limits.five_hour.resets_at = 4102444800 | .rate_limits.seven_day.resets_at = 4102444800' "$FIXTURE" >"$live_rl"
+run_case "$live_rl"; eq "$(bars_rows56)" '5 HI 3;5 5H 2;5 5H 0;6 42 2;6 7D 1;6 7D 0;' "bar fill, future reset: EFF 3, Claude 5H 2, Codex 5H 0, CTX 2, Claude 7D 1, Codex 7D 0"
+printf '{}' >"$HOME/.claude/statusline-rate-limits.json"  # forget the future-reset observation for the cases below
+run_case "$FIXTURE"
 lacks "$base" '00002%' "percentage regression"
 lacks "$base" '0000000' "float noise in rendered numbers"
 lacks "$base" ELAPSED "ELAPSED removed"
 lacks "$base" '00:12:34' "elapsed value removed"
 for label in TOTAL 'ANTH ALL' 'CC ALL' 'OAI ALL' 'CODEX SEEN' 'API $' 'CUM 1D' 'CUM USE';do lacks "$base" "$label" "retired label $label stays removed"; done
 if printf '%s\n' "$base" | sed -n '2,7p' | awk -F'│' '{for(i=2;i<=NF;i++) if($i ~ /…/) exit 1}'; then ok; else bad "no ellipsis inside the model tables"; fi
-# Colors (raw): chrome violet, label slate, tier teal per model name.
+# Colors (raw): chrome violet, label slate, rung color per model name.
 has "$baseraw" $'\033[38;2;120;86;168m' "box border violet escape present (raw)"
 has "$baseraw" $'\033[38;2;158;166;190m' "label slate escape present (raw)"
-has "$baseraw" $'\033[38;2;130;245;205mFable 5.1' "Fable 5.1 top-tier teal (raw)"
-has "$baseraw" $'\033[38;2;112;213;186mOpus 5.5' "Opus 5.5 tier-2 teal (raw)"
-has "$baseraw" $'\033[38;2;95;182;167mSonnet 5.5' "Sonnet 5.5 tier-3 teal (raw)"
-has "$baseraw" $'\033[38;2;77;151;148mHaiku 4.5' "Haiku 4.5 tier-4 teal (raw)"
-has "$baseraw" $'\033[38;2;130;245;205mGPT-6.2 Astra' "GPT-6.2 Astra top-tier teal (raw)"
-has "$baseraw" $'\033[38;2;112;213;186mGPT-6.2 Sol' "GPT-6.2 Sol tier-2 teal (raw)"
-has "$baseraw" $'\033[38;2;95;182;167mGPT-6.1 Terra' "GPT-6.1 Terra tier-3 teal (raw)"
-has "$baseraw" $'\033[38;2;77;151;148mGPT-6 Luna' "GPT-6 Luna tier-4 teal (raw)"
+has "$baseraw" $'\033[38;2;130;245;205mFable 5.2' "Fable 5.2 Principal rung color (raw)"
+has "$baseraw" $'\033[38;2;95;182;167mOpus 5.6' "Opus 5.6 Senior rung color (raw)"
+has "$baseraw" $'\033[38;2;77;151;148mSonnet 5.6' "Sonnet 5.6 Associate rung color (raw)"
+has "$baseraw" $'\033[38;2;60;120;130mHaiku 5.5' "Haiku 5.5 Junior rung color (raw)"
+has "$baseraw" $'\033[38;2;130;245;205mGPT-6.3 Astra' "GPT-6.3 Astra Principal rung color (raw)"
+has "$baseraw" $'\033[38;2;95;182;167mGPT-6.2 Sol' "GPT-6.2 Sol Senior rung color (raw)"
+has "$baseraw" $'\033[38;2;77;151;148mGPT-6.1 Terra' "GPT-6.1 Terra Associate rung color (raw)"
+has "$baseraw" $'\033[38;2;60;120;130mGPT-6 Luna' "GPT-6 Luna Junior rung color (raw)"
 
 # ---------------------------------------------------------------- 2. current-model highlight (reverse video)
 hl_fixture="$WORK/hl.json"
-jq '.model.id = "claude-haiku-4-5"' "$FIXTURE" >"$hl_fixture"
+jq '.model.id = "claude-haiku-5-5"' "$FIXTURE" >"$hl_fixture"
 run_case "$hl_fixture"
-has "$RAW" $'\033[38;2;77;151;148m\033[7mHaiku 4.5' "model.id highlights Haiku 4.5 row (reverse video)"
-lacks "$RAW" $'\033[7mSonnet 5.5' "only the running model is highlighted"
-jq '.model.display_name = "Sonnet 5.5"' "$FIXTURE" >"$hl_fixture"
+has "$RAW" $'\033[38;2;60;120;130m\033[7mHaiku 5.5' "model.id highlights Haiku 5.5 row (reverse video)"
+lacks "$RAW" $'\033[7mSonnet 5.6' "only the running model is highlighted"
+jq '.model.display_name = "Sonnet 5.6"' "$FIXTURE" >"$hl_fixture"
 run_case "$hl_fixture"
-has "$RAW" $'\033[38;2;95;182;167m\033[7mSonnet 5.5' "display-name fallback highlights Sonnet 5.5 row"
+has "$RAW" $'\033[38;2;77;151;148m\033[7mSonnet 5.6' "display-name fallback highlights Sonnet 5.6 row"
+
+# CTX gauge by Claude Code version: 2.1.336+ sends used_percentage already scaled to the auto-compact window.
+# The window cap comes from the env override (25% of 1M = 250000), so no settings file is needed.
+export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=25
+ctx_case(){ # <version, or - for none> <used_percentage> <want> <label>
+ jq --arg v "$1" --argjson u "$2" '.context_window.context_window_size=1000000 | .context_window.used_percentage=$u | if $v=="-" then del(.version) else .version=$v end' "$FIXTURE" >"$WORK/ctx.json"
+ run_case "$WORK/ctx.json"; hasre "$DISPLAY" "CTX +$3│" "$4"
+}
+ctx_case 2.1.354 45 45 "CTX 2.1.354: used_percentage shown as is"
+ctx_case 2.1.336 45 45 "CTX 2.1.336 boundary: shown as is"
+ctx_case 2.2.0 45 45 "CTX 2.2.0 counts as new"
+ctx_case 3.0.0 45 45 "CTX 3.0.0 counts as new"
+ctx_case 2.1.335 11 44 "CTX 2.1.335: rescaled to the auto-compact window"
+ctx_case 2.1.99 11 44 "CTX 2.1.99: compared numerically, rescaled"
+ctx_case - 11 44 "CTX without version: rescaled"
+ctx_case dev 11 44 "CTX unparseable version: rescaled"
+unset CLAUDE_AUTOCOMPACT_PCT_OVERRIDE
 
 # ---------------------------------------------------------------- 3. seeded cache (new collector schema)
 now=$(date +%s); h5r=$((now+7200)); d7r=$((now+3*86400))
@@ -201,7 +223,7 @@ cat >"$HOME/.claude/statusline-domi-cache.json" <<EOF
 EOF
 SIDFIX="$WORK/sid.json"; jq '.session_id = "sess-test"' "$FIXTURE" >"$SIDFIX"
 run_case "$SIDFIX"; seeded=$DISPLAY; seededraw=$RAW
-# Longest abbreviated FREE name is 8 chars (Nemo3Sup, Codstral), so the box grows from 147 to 148.
+# Longest abbreviated free name is 8 chars (Nemo3Sup, Codstral): the box stays 148 (minimum name field 8).
 width_gate 148; sep_gate; border_gate
 STATUSLINE_STRICT=1 bash "$SCRIPT" < "$SIDFIX" >"$strict_raw" 2>"$strict_err" && ok || bad "strict seeded exit 0"
 [ ! -s "$strict_err" ] && ok || bad "strict seeded stderr empty"
@@ -226,20 +248,23 @@ has "$seeded" 'Σ    0    —    — 6.2M 9.0M    —' "OAI token sums"
 has "$seeded" '~    —  .40    —   13   45    —' "OAI dollar sums: null cost is a dash, cents under \$0.50"
 # FREE table: abbreviated names, vendor prefix dropped.
 has "$seeded" 'GemFlLt   20k   1k   2k 348k 400k 500k' "free #1 fields"
-has "$seeded" 'Nemo3Sup   5k    0    0  40k    0    0' "free #2 fields"
-has "$seeded" 'Codstral    0    0    0  23k    0    0' "free #3 fields"
+# Windows the cache leaves out (no h5/d1/d28/all keys) are unknown, shown as a dash, not 0 (SPEC: unknown -> null).
+has "$seeded" 'Nemo3Sup   5k    —    —  40k    —    —' "free #2 fields"
+has "$seeded" 'Codstral    0    —    —  23k    —    —' "free #3 fields"
 has "$seeded" 'Σ  25k   1k   2k 411k 400k 500k' "free token sums"
 has "$seeded" '$    1  .20    1   35   40   50' "free dollar sums (equivalent)"
 lacks "$seeded" 'nvidia/' "free vendor prefix dropped"
 # Col 1: session burn rate, all-time tokens, all-time dollars (Claude + OpenAI + free).
-has "$seeded" 'TPM 83k' "TPM = 1.0M non-cache session tokens / 12 min (cache reads excluded)"
+# Rows 3-4 of the classic left column are A1D / O1D (cache_pct.claude / .openai, local today); TPM is no longer drawn (SPEC "Left column").
+hasre "$seeded" 'A1D +83%' "A1D = cache_pct.claude 83"
+hasre "$seeded" 'O1D +61%' "O1D = cache_pct.openai 61"
 has "$seeded" 'TOK 2.80B' "TOK = 2.6B + 150M + 50M"
 has "$seeded" 'DOL $2.5k' "DOL = 2200 + 300 + 17.4"
 # Token colour (raw escapes). Model cells in SESS 5H 1D 7D 28D: cost-weighted pace (spec 043), permille = clamp(500 + 250*log2(r), 0, 1000); this cache has no pace block, so those cells are grey 128;128;136. The ALL column keeps LOG share of the column max over the 12 model cells.
 # Σ token cells follow the Σ dollar cells (same pace colour, columns SESS to 28D), no history_days in this cache -> days 28. No noise floor (only zero/missing is dim).
 # RGB = (255t/1000, 224-122t/1000, 255-41t/1000), integer division, t = permille.
-# TPM 83k: fixed bands, between mid 20k and hi 200k -> permille 809.
-has "$seededraw" $'\033[38;2;206;126;222m83k' "TPM 83k sits on the fixed ramp at permille 809 (raw)"
+# A1D / O1D render in the dim CD 128;128;136.
+has "$seededraw" $'\033[38;2;128;128;136mO1D   61%' "O1D renders in CD (raw)"
 # (1) Old cache without pace fields: a model window cell is grey 128;128;136 (unknown is not zero), not a share ramp colour.
 has "$seededraw" $'\033[38;2;128;128;136m .26B' "Opus 7D 259M, no pace block: grey (raw)"
 # (2) Haiku 7D 85M: no pace block -> grey.
@@ -311,7 +336,7 @@ has "$RAW" $'\033[38;2;128;128;136m    8' "ANT SESS \$ 8 in a 4 min session rend
 # (e) Zero token cell stays dim and is left out of the rank set.
 has "$seededraw" $'\033[38;2;128;128;136m    0' "zero token cell is dim (raw)"
 # Rate-limit bars: Codex 5H 87% = 4 cells, Codex 7D 29% = 1 cell; Claude unchanged.
-eq "$(bars_rows56)" '5 HI 3;5 5H 2;5 5H 4;6 42 2;6 7D 1;6 7D 1;' "bar fill with Codex data: 5H 4, 7D 1"
+eq "$(bars_rows56)" '5 HI 3;5 5H 0;5 5H 4;6 42 2;6 7D 0;6 7D 1;' "bar fill with Codex data: 5H 4, 7D 1 (Claude bars empty: fixture reset passed)"
 hasre "$seeded" '5H +[12]h[0-9]+m +Σ' "Codex 5H reset countdown in hours"
 hasre "$seeded" '7D +(2d23h|3d0h) +~' "Codex 7D reset countdown in days"
 eq "$(printf '%s' "$seeded" | grep -o '5H —' | wc -l | tr -d ' ')" 1 "only the Claude 5H countdown is a dash; Codex reset is known"
@@ -386,7 +411,7 @@ if [ -f "$CAPD/truecolor.raw" ] && [ -f "$CAPD/cache.json" ] && [ -f "$CAPD/sess
  done
 fi
 # No session id in the payload: the session is unknown, so SESS and TPM show a dash (cache stays trusted for windows).
-run_case "$FIXTURE"; has "$DISPLAY" 'TPM —' "payload without session id: TPM is a dash"
+run_case "$FIXTURE"; hasre "$DISPLAY" 'O1D +61%' "payload without session id: O1D (not session-bound) still shows the cache value"
 hasre "$DISPLAY" 'Fable 5.1 +— +900k' "payload without session id: SESS cell is a dash, windows kept"
 # Cache older than 5 min: SESS dash, window cells dim.
 sed "s/\"generated_at\":[0-9]*/\"generated_at\":$((now-1000))/" "$HOME/.claude/statusline-domi-cache.json" >"$WORK/stale.json"
@@ -418,28 +443,28 @@ for pair in "45 45s" "420 7m" "10800 3h" "172800 2d" "59 59s" "3599 59m" "86399 
 done
 # Fresh cache: TPM as today. Unreadable cache: dash as today.
 cp "$WORK/fresh.json" "$HOME/.claude/statusline-domi-cache.json"
-run_case "$SIDFIX"; has "$DISPLAY" 'TPM 83k' "fresh cache: TPM renders as today"; lacks "$DISPLAY" 'AGE' "fresh cache: no AGE label"
+run_case "$SIDFIX"; hasre "$DISPLAY" 'O1D +61%' "fresh cache: O1D renders"; lacks "$DISPLAY" 'AGE' "fresh cache: no AGE label"
 printf 'not json' >"$HOME/.claude/statusline-domi-cache.json"
-run_case "$SIDFIX"; has "$DISPLAY" 'TPM —' "unreadable cache: TPM dash as today"; lacks "$DISPLAY" 'AGE' "unreadable cache: no AGE label"
+run_case "$SIDFIX"; has "$DISPLAY" 'O1D     —' "unreadable cache: O1D is a dash"; lacks "$DISPLAY" 'AGE' "unreadable cache: no AGE label"
 cp "$WORK/fresh.json" "$HOME/.claude/statusline-domi-cache.json"
 
 # ---------------------------------------------------------------- 4. cache variants and bad input
 sed 's/"used_pct":87/"used_pct":null/;s/"used_pct":29/"used_pct":null/' "$HOME/.claude/statusline-domi-cache.json" >"$WORK/nocodex.json"
 cp "$WORK/nocodex.json" "$HOME/.claude/statusline-domi-cache.json"
 run_case "$SIDFIX"; width_gate 148; sep_gate
-eq "$(bars_rows56)" '5 HI 3;5 5H 2;5 5H 0;6 42 2;6 7D 1;6 7D 0;' "Codex bars empty when used_pct is null"
+eq "$(bars_rows56)" '5 HI 3;5 5H 0;5 5H 0;6 42 2;6 7D 0;6 7D 0;' "Codex bars empty when used_pct is null"
 
 printf 'not json' >"$HOME/.claude/statusline-domi-cache.json"
-run_case "$FIXTURE"; width_gate 147; sep_gate; border_gate
+run_case "$FIXTURE"; width_gate 148; sep_gate; border_gate
 has "$DISPLAY" 'TOK —' "corrupt cache shows a dash, not zero totals"
-has "$DISPLAY" 'TPM —' "corrupt cache: TPM is a dash"
+has "$DISPLAY" 'O1D     —' "corrupt cache: O1D is a dash"
 has "$DISPLAY" 'DOL —' "corrupt cache: DOL is a dash"
 rm -f "$HOME/.claude/statusline-domi-cache.json"
 
 empty="$WORK/empty.json"; : >"$empty"
-run_case "$empty"; width_gate 147; sep_gate; has "$DISPLAY" 'CLK ' "empty stdin: box with CLK row"; has "$DISPLAY" 'CTX ' "empty stdin: CTX row"
+run_case "$empty"; width_gate 148; sep_gate; has "$DISPLAY" 'CLK ' "empty stdin: box with CLK row"; has "$DISPLAY" 'CTX ' "empty stdin: CTX row"
 braces="$WORK/braces.json"; printf '{}' >"$braces"
-run_case "$braces"; width_gate 147; sep_gate; has "$DISPLAY" 'CTX ' "{} stdin: CTX row"; hasre "$DISPLAY" 'EFF +(--|[A-Z]+)' "{} stdin: EFF row"
+run_case "$braces"; width_gate 148; sep_gate; has "$DISPLAY" 'CTX ' "{} stdin: CTX row"; hasre "$DISPLAY" 'EFF +(--|[A-Z]+)' "{} stdin: EFF row"
 STATUSLINE_STRICT=1 bash "$SCRIPT" < "$empty" >"$strict_raw" 2>"$strict_err" && ok || bad "strict empty stdin exit 0"
 [ ! -s "$strict_err" ] && ok || bad "strict empty stdin stderr empty"
 
@@ -464,7 +489,7 @@ PYEOF
 python3 "$DIR/../statusline.d/collect_usage.py" --session-id sess-rank --config "$RANKCFG" --out "$HOME/.claude/statusline-cache/sess-rank.json" --current-claude-model 'claude-fable-5-1[1m]' --force >/dev/null
 RANKFIX="$WORK/rank_in.json"; jq '.session_id = "sess-rank" | .model.id = "claude-fable-5-1"' "$FIXTURE" >"$RANKFIX"
 run_case "$RANKFIX"; rank=$DISPLAY; rankraw=$RAW
-width_gate 147; sep_gate; border_gate
+width_gate 148; sep_gate; border_gate
 # Full-name labels from the exact id; older versions appear when they rank top 4 (Opus 5 next to Opus 5.5, never merged).
 for label in 'Sonnet 5 ' 'Opus 5 ' 'Opus 5.5' 'Fable 5.1' 'GPT-5.6 Sol' 'GPT-5.6 Luna' 'GPT-5.6 Terra' 'GPT-6 Astra';do has "$rank" "$label" "ranked label $label"; done
 lacks "$rank" 'Haiku 4.5' "Haiku ranks 4th but the pinned current model (Fable 5.1, 5th) takes row 4"
@@ -475,12 +500,12 @@ eq "$(printf '%s\n' "$rank" | sed -n '2,5p' | cut -d'│' -f3 | cut -c1-13 | tr 
 # ALL for gpt-5.6-sol comes from the seeded rows (9,086,965 -> 9.1M), not a dash and not a merged alias.
 hasre "$rank" 'GPT-5.6 Sol +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +9\.1M' "nonzero ALL for gpt-5.6-sol (9.1M) from the seeded usage db"
 hasre "$rank" 'Opus 5 +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +[^ ]+ +8\.0M' "claude-opus-5 keeps its own ALL (8.0M), not merged into Opus 5.5"
-# Current-model highlight follows the exact id (claude-fable-5-1 is row 4), tier colour stays by name.
-has "$rankraw" $'\033[38;2;130;245;205m\033[7mFable 5.1' "pinned current model row is reverse video, Fable tier teal (raw)"
+# Current-model highlight follows the exact id (claude-fable-5-1 is row 4), rung colour stays by name.
+has "$rankraw" $'\033[38;2;130;245;205m\033[7mFable 5.1' "pinned current model row is reverse video, Fable Principal color (raw)"
 lacks "$rankraw" $'\033[7mOpus 5' "only the running model is highlighted (Opus rows plain)"
-has "$rankraw" $'\033[38;2;112;213;186mOpus 5.5' "Opus 5.5 tier-2 teal (raw)"
-has "$rankraw" $'\033[38;2;95;182;167mSonnet 5' "Sonnet 5 tier-3 teal (raw)"
-has "$rankraw" $'\033[38;2;130;245;205mGPT-6 Astra' "GPT-6 Astra top-tier teal (raw)"
+has "$rankraw" $'\033[38;2;95;182;167mOpus 5.5' "Opus 5.5 Senior rung color (raw)"
+has "$rankraw" $'\033[38;2;77;151;148mSonnet 5' "Sonnet 5 Associate rung color (raw)"
+has "$rankraw" $'\033[38;2;130;245;205mGPT-6 Astra' "GPT-6 Astra Principal rung color (raw)"
 # Pin inside the top 4 keeps its rank: current model claude-sonnet-5 stays row 1 (highlighted); Fable 5.1 is not pinned over Haiku.
 python3 "$DIR/../statusline.d/collect_usage.py" --session-id sess-rank --config "$RANKCFG" --out "$HOME/.claude/statusline-cache/sess-rank.json" --current-claude-model claude-sonnet-5 --force >/dev/null
 jq '.model.id = "claude-sonnet-5"' "$RANKFIX" >"$WORK/rank_in2.json"

@@ -15,11 +15,11 @@ Fixed facts for this run:
 
 Print one line. Build model `luna`:
 
-`BEAT 1 routing: vendor gate: operator named luna -> luna (Grunt, Codex) builds, opus verifies`
+`BEAT 1 routing: vendor gate: operator named luna -> luna (Junior, Codex) builds, opus verifies`
 
 Build model `haiku`:
 
-`BEAT 1 routing: vendor gate: operator named haiku -> haiku (Grunt, Claude) builds, opus verifies`
+`BEAT 1 routing: vendor gate: operator named haiku -> haiku (Junior, Claude) builds, opus verifies`
 
 ## Beat 2: build
 

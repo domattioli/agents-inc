@@ -75,14 +75,24 @@ class DefaultsTest(_Home):
 class OverrideTest(_Home):
     def test_write_rung_orchestrator(self):
         self.roles(write_rung="orchestrator")
-        self.assertIn("- Rungs: orchestrator (opus, sol) writes code, docs, git and PRs", "\n".join(self.body()))
+        self.assertIn("- Rungs: Senior (opus, sol) writes code, docs, git and PRs", "\n".join(self.body()))
         self.assertIn("writes", role_defaults.rung_roles(role_defaults.load(self.paths.settings))["orchestrator"])
+
+    def test_write_rung_new_words_are_aliases_of_the_stored_tokens(self):
+        """D110: settings may say `senior` or `associate`; the stored value stays the old token."""
+        self.roles(write_rung="senior")
+        roles = role_defaults.load(self.paths.settings)
+        self.assertEqual((roles["write_rung"], roles.sources["write_rung"], roles.warnings), ("orchestrator", "settings", []))
+        self.assertIn("- Rungs: Senior (opus, sol) writes code, docs, git and PRs", "\n".join(self.body()))
+        self.assertEqual(role_defaults.parse_value("write_rung", "associate"), "workhorse")
+        self.assertEqual(role_defaults.parse_value("write_rung", "workhorse"), "workhorse")
+        self.assertIn('"senior"', "\n".join(role_defaults.show_lines(role_defaults.load(self.paths.settings))))
 
     def test_grunt_writes(self):
         self.roles(grunt_read_only=False)
         text = "\n".join(self.body())
-        self.assertIn("grunt (haiku, luna) may write when authorized by the task and scoped permissions", text)
-        self.assertNotIn("grunt (haiku, luna) is read-only", text)
+        self.assertIn("Junior (haiku, luna) may write when authorized by the task and scoped permissions", text)
+        self.assertNotIn("Junior (haiku, luna) is read-only", text)
 
     def test_executive_may_write(self):
         self.roles(executive_judgment_only=False)
@@ -94,15 +104,15 @@ class OverrideTest(_Home):
         self.roles(native_small_edit=False)
         self.assertIn("For delegated edits, use authorized dispatch", "\n".join(self.body()))
         for text in (self.session(), self.nudge()):
-            self.assertNotIn("native workhorse subagent", text)
+            self.assertNotIn("native Associate subagent", text)
             self.assertIn("For delegated edits, use authorized dispatch", text)
 
     def test_native_edit_model_and_small_task_calls(self):
         self.roles(native_edit_model="opus", small_task_calls=5)
-        self.assertIn("5 or fewer tool calls on a native orchestrator subagent (model opus)",
+        self.assertIn("5 or fewer tool calls on a native Senior subagent (model opus)",
                       "\n".join(self.body()))
         for text in (self.session(), self.nudge()):
-            self.assertIn("5 or fewer tool calls on a native orchestrator subagent (model opus)", text)
+            self.assertIn("5 or fewer tool calls on a native Senior subagent (model opus)", text)
 
     def test_free_diff_lines_default_and_setting(self):
         """D96: the free-model small-diff limit is 50 lines by default and an operator setting changes it."""
@@ -118,9 +128,24 @@ class OverrideTest(_Home):
             self.assertEqual(r["free_diff_lines"], 50)
             self.assertTrue(any("free_diff_lines" in w for w in r.warnings))
 
+    def test_read_delegate_model_default_and_setting(self):
+        """D108: read-only scouts and triage go to haiku by default; the operator may pick sonnet."""
+        self.assertEqual(role_defaults.load(None)["read_delegate_model"], "haiku")
+        self.assertIn("scouts over 3 tool calls and triage to a haiku subagent", self.nudge())
+        self.roles(read_delegate_model="sonnet")
+        roles = role_defaults.load(self.paths.settings)
+        self.assertEqual((roles["read_delegate_model"], roles.sources["read_delegate_model"]), ("sonnet", "settings"))
+        self.assertIn("triage to a sonnet subagent", hook._nudge_text(self.paths, {"session_id": "s2"}))
+        self.assertIn('role read_delegate_model="sonnet" (settings)', "\n".join(role_defaults.show_lines(roles)))
+        self.assertEqual(roles["native_edit_model"], "sonnet")  # the edit route is a separate item
+
+    def test_read_delegate_model_does_not_move_the_edit_route(self):
+        self.roles(read_delegate_model="sonnet", native_edit_model="opus")
+        self.assertIn("native Senior subagent (model opus)", self.nudge())
+
     def test_haiku_edit_model_needs_grunt_writes(self):
         self.roles(native_edit_model="haiku", grunt_read_only=False)
-        self.assertIn("native grunt subagent (model haiku)", self.nudge())
+        self.assertIn("native Junior subagent (model haiku)", self.nudge())
 
     def test_hook_text_changes_at_once(self):
         before = self.session()
@@ -137,7 +162,7 @@ class OverrideTest(_Home):
 
 class InvalidTest(_Home):
     CASES = (("unknown_item", 1), ("write_rung", "grunt"), ("grunt_read_only", "no"), ("native_small_edit", 0),
-             ("native_edit_model", "gpt"), ("small_task_calls", 0), ("small_task_calls", 11),
+             ("native_edit_model", "gpt"), ("read_delegate_model", "fable"), ("read_delegate_model", 3), ("small_task_calls", 0), ("small_task_calls", 11),
              ("small_task_calls", True), ("small_task_calls", "3"), ("executive_judgment_only", None))
 
     def test_each_bad_item_falls_back_with_one_warning_naming_the_key(self):

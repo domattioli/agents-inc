@@ -1,6 +1,6 @@
 """T003: check a dispatch prompt text file for the 14-element delegation contract and contract-reference compliance.
 
-Usage: python3 check_dispatch_prompt.py <prompt_file> [--with-handoff-lint] [--tier grunt] [--transport file|bare]
+Usage: python3 check_dispatch_prompt.py <prompt_file> [--with-handoff-lint] [--tier junior] [--transport file|bare]
        python3 check_dispatch_prompt.py <report_file> --profile report [--with-handoff-lint]
 Exit 0 + prints "COMPLIANT" if all 14 elements present (and tier requirements met).
 Exit 1 + prints missing element numbers if not, or NON-COMPLIANT for contract violations.
@@ -19,7 +19,7 @@ CONTRACT lines: `CONTRACT: <path>` with optional trailing text, e.g.
 `CONTRACT: <path> (sha256 <hex>)`. Only the first token after the colon is
 the path. A `sha256 <hex>` in the suffix must match the file, else NON-COMPLIANT.
 
---tier grunt adds Grunt-tier requirements: "files in scope:" and "stop rule:" with digit.
+--tier junior (alias: grunt) adds Junior-rung requirements: "files in scope:" and "stop rule:" with digit.
 
 --transport file|bare (default file): when bare, rejects CONTRACT: references (bare API cannot read files).
 When file, tries to read contract file (expanded ~, relative to cwd then prompt file dir); unreadable = NON-COMPLIANT.
@@ -84,12 +84,13 @@ WORKERS_LINE_RE = re.compile(r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?work
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from dispatch_rungs import FAN_OUT_BY_RUNG, MODEL_RUNG  # noqa: E402
+from dispatch_rungs import FAN_OUT_BY_RUNG, MODEL_RUNG, RUNG_DISPLAY, normalize_rung  # noqa: E402
 RUNG_RE = re.compile(r"^rung:\s*(\w+)", re.MULTILINE)
 
-# Reporting chain: role word to rank. Aliases rank through MODEL_RUNG (grunt 1 .. executive 4).
-ROLE_RANK = {"operator": 5, "executive": 4, "supervisor": 3, "orchestrator": 3,
-             "cos": 3, "workhorse": 2, "grunt": 1}
+# Reporting chain: role word to rank. Aliases rank through MODEL_RUNG (junior/grunt 1 .. principal/executive 4).
+# D110: the new rung words rank with the old ones; the old words stay accepted.
+ROLE_RANK = {"operator": 5, "executive": 4, "principal": 4, "supervisor": 3, "orchestrator": 3, "senior": 3,
+             "cos": 3, "workhorse": 2, "associate": 2, "grunt": 1, "junior": 1}
 _RUNG_RANK = {"grunt": 1, "workhorse": 2, "orchestrator": 3, "executive": 4}
 _REPORTS_TO_RE = re.compile(r"\breports? to\b")
 
@@ -171,9 +172,7 @@ def known_rung(text: str, model: str | None = None) -> str | None:
     if model and model.strip().lower() in MODEL_RUNG:
         return MODEL_RUNG[model.strip().lower()]
     m = RUNG_RE.search(text.lower())
-    if m and m.group(1) in FAN_OUT_BY_RUNG:
-        return m.group(1)
-    return None
+    return normalize_rung(m.group(1)) if m else None
 
 # D48 fan-out line: `FAN_OUT: width <n>, total <n>, depth <n>`.
 FAN_OUT_RE = re.compile(r"^fan_out:\s*width\s+(\d+),\s*total\s+(\d+),\s*depth\s+(\d+)(?:[.;,]?\s.*)?$")
@@ -253,9 +252,9 @@ REFUSAL_RULES = {
         'lower width, total and depth to the rung ceiling'),
     'lint-reporting-chain-inverted': ('a seat reports to a seat of equal or higher rank',
         'name the supervisor one level up the chain'),
-    'lint-files-in-scope': ('a Grunt prompt has a line-start FILES IN SCOPE label',
+    'lint-files-in-scope': ('a Junior prompt has a line-start FILES IN SCOPE label',
         'FILES IN SCOPE: path/a.py'),
-    'lint-stop-rule': ('a Grunt prompt has a line-start STOP RULE with a number',
+    'lint-stop-rule': ('a Junior prompt has a line-start STOP RULE with a number',
         'STOP RULE: stop after 20 tool calls'),
     'lint-contract-unparsable': ('a CONTRACT line names a path',
         'CONTRACT: <path> (sha256 <64 hex>)'),
@@ -379,7 +378,7 @@ def check(text: str, tier: str | None = None, prompt_text: str | None = None,
           model: str | None = None) -> list[int | str]:
     """Return list of missing element numbers (1-14) and tier-specific requirements.
 
-    For tier="grunt", also check for "files in scope:" and "stop rule:" with digit.
+    For tier="grunt" (or "junior"), also check for "files in scope:" and "stop rule:" with digit.
     Missing tier requirements added as strings: "files-in-scope", "stop-rule".
 
     When prompt_text is given (contract loaded from external file), element 5 is checked
@@ -436,7 +435,7 @@ def check(text: str, tier: str | None = None, prompt_text: str | None = None,
         missing.append("reporting-chain-inverted")
 
     # Check tier-specific requirements.
-    if tier == "grunt":
+    if tier == "grunt":  # main() normalizes "junior" to "grunt"
         # "files in scope:" line must start with this label (stripped).
         files_in_scope_found = any(ln.strip().startswith("files in scope:") for ln in lower.splitlines())
         if not files_in_scope_found:
@@ -516,11 +515,12 @@ def main() -> int:
     if profile not in (None, "report"):
         print(f"--profile must be report, got {profile!r}", file=sys.stderr)
         return 2
-    if tier not in (None, "grunt"):
-        print(f"--tier must be grunt, got {tier!r}", file=sys.stderr)
+    if tier is not None and normalize_rung(tier) != "grunt":
+        print(f"--tier must be junior (alias grunt), got {tier!r}", file=sys.stderr)
         return 2
+    tier = "grunt" if tier is not None else None
     if len(args) != 1:
-        print("usage: check_dispatch_prompt.py <prompt_file> [--with-handoff-lint] [--profile report] [--tier grunt] [--transport file|bare]",
+        print("usage: check_dispatch_prompt.py <prompt_file> [--with-handoff-lint] [--profile report] [--tier junior] [--transport file|bare]",
               file=sys.stderr)
         return 2
 
@@ -606,9 +606,9 @@ def main() -> int:
     if over:
         rung = known_rung(text, model)
         w, t, d = FAN_OUT_BY_RUNG[rung]
-        print(f"NON-COMPLIANT FAN_OUT exceeds the {rung} ceiling (width {w}, total {t}, depth {d}). "
+        print(f"NON-COMPLIANT FAN_OUT exceeds the {RUNG_DISPLAY[rung]} ceiling (width {w}, total {t}, depth {d}). "
               f"Reduce FAN_OUT to that ceiling or lower, or dispatch with the right --model.")
-        _emit("lint-fan-out-ceiling", _offending_line(text, "fan-out") + f" (the {rung} ceiling is width {w}, total {t}, depth {d})")
+        _emit("lint-fan-out-ceiling", _offending_line(text, "fan-out") + f" (the {RUNG_DISPLAY[rung]} ceiling is width {w}, total {t}, depth {d})")
     if not missing and not over:
         print("COMPLIANT")
     elif missing:

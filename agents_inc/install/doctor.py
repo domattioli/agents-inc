@@ -15,7 +15,7 @@ import time
 from .bundle import stage_bundle, verify_bundle
 from . import source_git
 from .host_wiring import AT_ROUTE, wiring_problems
-from .paths import InstallPaths
+from .paths import InstallPaths, codex_home
 from .receipt import InstallReceipt
 from .runtime import MODEL_ALIASES, build_codex_argv, is_temp_or_shim_path
 
@@ -281,6 +281,24 @@ def _sandbox_exclusion(paths: InstallPaths) -> list[str]:
         out.append("WB_SANDBOX_EXCLUDE_MISSING")  # only the narrow `agents-inc dispatch *` counts (D98)
     return out
 
+def _claude_login_item(home: Path, runner, which) -> DoctorItem:
+    """`claude auth status`, parsed for `loggedIn` only. Anything else is "not tested". Raw output is never kept or shown."""
+    unknown = DoctorItem("claude-login", False, "not-tested", "could-not-test", "login state not tested")
+    claude = which("claude")
+    if not claude: return unknown
+    try: done = runner([claude, "auth", "status"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
+                       check=False, env=dict(os.environ, HOME=str(home)))
+    except (OSError, ValueError, subprocess.SubprocessError): return unknown  # ValueError: output not UTF-8
+    try:
+        value = json.loads(done.stdout or "").get("loggedIn")
+    except (ValueError, AttributeError): return unknown
+    if value is True: return DoctorItem("claude-login", False, "now", "pass", "logged in")
+    if value is False and os.environ.get("SANDBOX_RUNTIME"):
+        return DoctorItem("claude-login", False, "not-tested", "could-not-test", "login state not tested inside a sandbox")
+    if value is False: return DoctorItem("claude-login", False, "now", "warn", "logged out")
+    return unknown
+
+
 def _mod_missing(release: Path, home: Path, runner, which) -> list[str]:
     """Spec 027: the release ships the live-view mod but Claude Code does not list it. Warning only; READY stays."""
     if not (release / "mods/agents-inc/.claude-plugin/plugin.json").is_file(): return []
@@ -386,12 +404,15 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
     if not claude_found: codes.append("WB_CLAUDE_NOT_FOUND")
     items.append(DoctorItem("claude-cli", True, "now", "pass" if claude_found else "fail"))
     if sys.platform == "darwin" and not sandbox_probe(): warnings.append("WB_SANDBOX_NESTED")  # inside another sandbox
+    items.append(_claude_login_item(paths.home, runner, which))
+    if os.environ.get("CODEX_HOME"):
+        warnings.append(f"CODEX_HOME_IGNORED: CODEX_HOME is not supported; using {codex_home(paths.home)}")
     warnings.extend(_mod_missing(release, paths.home, runner, which))
     warnings.extend(_mcp_user_scope(paths.home, runner, which))
     warnings.extend(_luna_warnings(release, paths))
     warnings.extend(_hook_drift(paths))
     warnings.extend(_sandbox_exclusion(paths))
-    if models is None:  # the catalog of the home being checked; CODEX_HOME still wins. [] stops a re-read of the default.
+    if models is None:  # the catalog of the home being checked; CODEX_HOME is ignored. [] stops a re-read of the default.
         default = catalog.cache_path({**os.environ, "HOME": str(paths.home)})
         models = catalog.load(catalog_path or default)  # None: missing or unreadable (spec 047 H2)
     # Spec 047: D52 drift lines, gated by catalog trust, plus pin and host CLI version warnings.

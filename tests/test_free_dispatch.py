@@ -114,7 +114,7 @@ class FreeLaunchUnitTest(unittest.TestCase):
         for slug in free_launch.FREE_MODELS:
             self.assertEqual(render_dispatch.default_fan_out({}, slug), "width 0, total 0, depth 0", slug)
             self.assertEqual(render_dispatch.default_fan_out({"MODEL": slug}), "width 0, total 0, depth 0", slug)
-        self.assertEqual(render_dispatch.default_fan_out({}, "sonnet"), "width 2, total 4, depth 1")  # unchanged
+        self.assertEqual(render_dispatch.default_fan_out({"ALLOWLIST": "haiku"}, "sonnet"), "width 2, total 4, depth 1")  # unchanged
 
 
 class RunTest(FreeBase):

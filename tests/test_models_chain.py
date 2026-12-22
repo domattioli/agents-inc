@@ -46,7 +46,13 @@ class ModelsChainTest(unittest.TestCase):
         self.assertEqual(data, {"model_updates": "auto", "chain": {"supervisor": "opus", "executive": "fable"}})
         rc, out, _ = self._cli("chain")
         self.assertIn("supervisor opus setting", out)
-        self.assertIn("executive fable setting", out)
+        self.assertIn("principal fable setting", out)
+
+    def test_principal_is_an_alias_of_the_stored_executive_key(self):
+        """D110: `principal=` is accepted and stored under the old `executive` key, so older installs still read it."""
+        rc, _, _ = self._cli("chain", "principal=fable")
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(self.settings.read_text(encoding="utf-8"))["chain"], {"executive": "fable"})
 
     def test_clear_removes_chain(self):
         self._cli("chain", "supervisor=opus")

@@ -15,6 +15,7 @@ export const RUNGS: Record<string, string> = {
   'gpt-5.6-sol': 'orchestrator',
   'gpt-6-astra': 'executive',
   'gpt-6.2-astra': 'executive',
+  'gpt-6.3-astra': 'executive',
   'gemini-2.5-flash': 'grunt',
   'gemini-flash-lite': 'grunt',
   'gemini-flash-lite-latest': 'grunt',

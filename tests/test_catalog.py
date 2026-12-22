@@ -50,14 +50,15 @@ class CatalogTest(unittest.TestCase):
             bad.write_text('{"models": 3}', encoding="utf-8")
             self.assertIsNone(catalog.load(bad))
 
-    def test_cache_path_honors_codex_home_and_home(self):
-        self.assertEqual(catalog.cache_path({"CODEX_HOME": "/x/ch", "HOME": "/h"}), Path("/x/ch/models_cache.json"))
+    def test_cache_path_ignores_codex_home_and_uses_home(self):
+        self.assertEqual(catalog.cache_path({"CODEX_HOME": "/x/ch", "HOME": "/h"}), Path("/h/.codex/models_cache.json"))
         self.assertEqual(catalog.cache_path({"HOME": "/h"}), Path("/h/.codex/models_cache.json"))
 
-    def test_load_reads_codex_home_cache(self):
+    def test_load_reads_home_cache(self):
         with tempfile.TemporaryDirectory() as raw:
-            (Path(raw) / "models_cache.json").write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
-            models = catalog.load(catalog.cache_path({"CODEX_HOME": raw}))
+            (Path(raw) / ".codex").mkdir()
+            (Path(raw) / ".codex" / "models_cache.json").write_text(FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
+            models = catalog.load(catalog.cache_path({"HOME": raw}))
             self.assertEqual(catalog.newest("sol", models), "gpt-6.1-sol")
 
 

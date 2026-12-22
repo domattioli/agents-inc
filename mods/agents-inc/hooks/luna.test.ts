@@ -769,6 +769,27 @@ test('a retry after any other failure carries no ask note', async ($, on) => {
   expect(calls[1].stdin).not.toContain('Your previous attempt')
 })
 
+// Spec 053: the Codex guest gets the instruction text and the brief, not the main session's own blocks; the tool list is cut to names.
+test('luna: the first prompt drops the coordinator history, memory and sandbox text, keeps instruction text, and lists extra tools by name', async ($, on) => {
+  const calls: Call[] = []
+  const rem = (body: string, attrs = '') => text('user', `<system-reminder${attrs}>${body}</system-reminder${attrs}>`)
+  const rows = [
+    rem('\nWhat the user said to the coordinator session that started this agent\nHISTORY-LINE\n', ' id="a1"'),
+    rem('\n## Bash command sandbox\nBy default, Bash commands run inside an OS-level sandbox (made up).\nLONG-ALLOW-LIST\n'),
+    rem('\nCodebase and user instructions are shown below.\n\nContents of /w/AGENTS.md (project):\n\nKEPT-RULE\n\nContents of /w/MEMORY.md (user\'s auto-memory):\n\nINDEX-LINE\n'),
+    text('user', TASK),
+  ]
+  await setup($, on, { agentId: 'tr1', rows, replies: [READ], calls })
+  await step($, 'tr1')
+  const input = String(calls[0].stdin)
+  for (const gone of ['HISTORY-LINE', 'LONG-ALLOW-LIST', 'INDEX-LINE']) expect(input).not.toContain(gone)
+  expect(input).toContain('KEPT-RULE')
+  expect(input).toContain(TASK)
+  expect(input).toContain('- Read: Reads a file.')
+  expect(input).toMatch(/names only[^\n]*: mcp__x__y/)
+  expect(input).not.toContain('- mcp__x__y: ')
+})
+
 test('a hand-back that refuses before any tool ran (the sandbox note) gets the push', async ($, on) => {
   const calls: Call[] = []
   const blocked = JSON.stringify({ say: 'Blocked: the active filesystem permission profile grants read access only to root.', tools: [{ name: 'SubagentHandback', input: { message: 'Blocked before reading any files: the active filesystem permission profile grants read access only to root, not the repository.' } }] })

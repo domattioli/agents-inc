@@ -209,10 +209,10 @@
     <rect x="1190" y="432" width="326" height="194" rx="14"
       fill="#eceff3" stroke="#596273" stroke-width="3"/>
     <text x="1208" y="461" font-size="19" font-weight="700">Cost classes (rungs, not roles)</text>
-    <text x="1208" y="491" font-size="18">Executive: fable, astra</text>
-    <text x="1208" y="517" font-size="18">Orchestrator: opus, sol</text>
-    <text x="1208" y="543" font-size="18">Workhorse: sonnet, terra</text>
-    <text x="1208" y="569" font-size="18">Grunt: haiku, luna</text>
+    <text x="1208" y="491" font-size="18">Principal: fable, astra</text>
+    <text x="1208" y="517" font-size="18">Senior: opus, sol</text>
+    <text x="1208" y="543" font-size="18">Associate: sonnet, terra</text>
+    <text x="1208" y="569" font-size="18">Junior: haiku, luna</text>
     <text x="1208" y="597" font-size="15">Any rung can serve as Lead or Worker.</text>
 
     <rect x="1190" y="650" width="326" height="258" rx="14"

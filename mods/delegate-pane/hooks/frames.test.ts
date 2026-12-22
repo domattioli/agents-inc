@@ -163,7 +163,7 @@ test('routes: results go back to whoever started the delegate', () => {
   expect(routeOf(W, all).kind).toBe('spoke') // the Lead's Worker: a Lead spoke, never the CoS
   expect(routeOf(X, all).kind).toBe('cos') // started by the main session while a Lead runs
   const g2 = d('g2', 'Write', 'running', { startedAt: 300, parentId: 'W' })
-  expect(routeOf(g2, [...all, g2])).toEqual({ kind: 'child', parent: 'Build' }) // Workhorse -> Grunt: a curve
+  expect(routeOf(g2, [...all, g2])).toEqual({ kind: 'child', parent: 'Build' }) // Associate -> Junior: a curve
   expect(routeOf(d('o', 'Build', 'running', { parentId: 'gone' }), all).kind).toBe('none') // parent not on the map: nothing invented
   expect(routeOf(d('s', 'Build', 'running', { parentId: 'W' }), [...all]).kind).toBe('none') // same station as its parent
   // no Lead: the main session does the Lead's job on the spokes; nothing goes to a CoS edge

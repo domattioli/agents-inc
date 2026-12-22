@@ -2,102 +2,10 @@
 // The hooks are captured from registerLoop through a stand-in `on` and driven with a stand-in `$`.
 import { expect, test } from 'claude-code/testing'
 import type { Adapter } from './adapter'
-import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, guestTools, noVerdict, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
+import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, fullTools, render, guestTools, instructionFiles, taskText, trimReminders, noVerdict, AUTO_NOTE, declaresBash, salvage, SALVAGE_CAP, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
 
-type Run = { out?: string; code?: number; hang?: boolean }
-type Chunk = { kind: string; [k: string]: unknown }
-
-const fakeAdapter = (over: Partial<Adapter> = {}): Adapter => ({
-  provider: 'gemini',
-  kind: 'thread',
-  auth: 'cli-login',
-  nickname: 'fake',
-  cli: ['agents-inc', 'fake'],
-  description: slug => `fake agent (${slug})`,
-  toolHome: 'TOOL-HOME. ',
-  identity: slug => `You are fake (${slug}).\n`,
-  ownTools: 'OWN-TOOLS. ',
-  deltaRule: 'DELTA-RULE. ',
-  pushes: { refusal: 'PUSH-REFUSAL\n', unfinished: 'PUSH-UNFINISHED\n', asked: 'PUSH-ASKED\n' },
-  timeoutEnv: 'AGENTS_INC_FAKE_STEP_TIMEOUT_S',
-  timeoutText: s => `fake failed: timeout after ${s} s`,
-  argv: (_m, o) => ['fake-run', '--thread', o.thread, ...(o.timeoutS !== null ? ['--timeout', String(o.timeoutS)] : [])],
-  rejectsTimeout: () => false,
-  classify: () => null,
-  ...over,
-})
-
-function harness(adapter: Adapter, o: { replies?: Run[]; task?: string; agents?: 'throw' | unknown[]; timeout?: boolean; also?: Adapter[]; writeDirs?: string[]; beginDirs?: string[]; tools?: boolean; maxChars?: number; messages?: unknown[]; system?: string; fs?: Map<string, string>; failWrite?: boolean } = {}) {
-  const hooks: Record<string, (...a: unknown[]) => unknown> = {}
-  const on = (event: string, a: unknown, b?: unknown) => {
-    hooks[event] = (b ?? a) as (...a: unknown[]) => unknown
-    return { catch: () => undefined }
-  }
-  const runs: { argv: string[]; input?: string }[] = []
-  const verbs: string[][] = []
-  const registered: unknown[] = []
-  const logs: string[] = []
-  const replies = [...(o.replies ?? [])]
-  const files = o.fs ?? new Map<string, string>()
-  const $ = {
-    agent: {
-      list: async () => { if (o.agents === 'throw') throw new Error('list down'); return o.agents ?? [] },
-      register: async (a: unknown) => { registered.push(a) },
-    },
-    session: {
-      messages: async () => [{ role: 'user', content: [{ type: 'text', text: o.task ?? 'Count the lines.' }] }, ...(o.messages ?? [])],
-      id: async () => 's1',
-    },
-    // Heartbeats never fire; the step limit fires at once when the test asks for a timeout.
-    clock: { now: async () => 0, sleep: (ms: number) => (o.timeout && ms >= 60_000 ? Promise.resolve() : new Promise<never>(() => {})) },
-    env: { get: async () => undefined },
-    tool: { list: async () => [{ name: 'Read', description: 'Reads a file.' }, { name: 'Bash', description: 'Runs a command.' }, { name: 'Write', description: 'Writes a file.' }, { name: 'Edit', description: 'Edits a file.' }, { name: 'SubagentHandback', description: 'Hand back.' }] },
-    prompt: { compose: async () => ({ sections: [{ text: o.system ?? 'System.' }] }) },
-    // In-memory fs (spec 048): a read of a missing path is empty, as the engine's is.
-    fs: {
-      read: async (p: string) => files.get(p) ?? '',
-      write: async (p: string, c: string) => { if (o.failWrite) throw new Error('disk full'); files.set(p, c) },
-    },
-    plugin: { root: '/p' },
-    ui: { log: (m: string) => { logs.push(m) } },
-    process: {
-      spawn: (a: { argv: string[]; input?: string }) => (async function* () {
-        if (a.argv[0] === 'agents-inc') {
-          verbs.push(a.argv)
-          const out = a.argv[2] === 'status' ? JSON.stringify({ offered: true, slug: 'fake-1', write_dirs: o.writeDirs, tools: o.tools, max_input_chars: o.maxChars }) : a.argv[2] === 'begin' ? JSON.stringify({ snapshot: 'captured', write_dirs: o.beginDirs }) : JSON.stringify({ snapshot: 'unchanged', changed: [] })
-          yield { stream: 'stdout' as const, text: out }
-          return { code: 0 }
-        }
-        runs.push(a)
-        const r = replies.shift() ?? { out: '' }
-        if (r.hang) await new Promise<never>(() => {})
-        if (r.out) yield { stream: 'stdout' as const, text: r.out }
-        return { code: r.code ?? 0 }
-      })(),
-    },
-  }
-  if (o.also) registerLoops(on as never, [adapter, ...o.also])
-  else registerLoop(on as never, adapter)
-  let placeholder = 0
-  const step = async (agentId: string, signal = new AbortController().signal, effort?: string | number) => {
-    const next = Object.assign(function* () {
-      placeholder++
-      yield { kind: 'text', index: 0, text: 'placeholder' }
-      return { answer: 'placeholder', toolUses: [], stopReason: 'end_turn', usage: null }
-    }, { signal })
-    const gen = hooks['turn.step']($, { agentId, turnId: 't1', index: 0, ...(effort !== undefined ? { effort } : {}) }, next) as AsyncGenerator<Chunk, Record<string, unknown>>
-    const chunks: Chunk[] = []
-    for (;;) {
-      const n = await gen.next()
-      if (n.done) return { chunks, result: n.value }
-      chunks.push(n.value)
-    }
-  }
-  const spawn = async (agentId: string, nick = adapter.nickname) => {
-    await hooks['agent.spawn']($, { subagentType: `agents-inc:${nick}`, prompt: o.task ?? 'Count the lines.' }, async () => ({ agentId }))
-  }
-  return { $, hooks, files, runs, verbs, registered, logs, step, spawn, placeholderCalls: () => placeholder }
-}
+import { fakeAdapter, harness } from './loop-harness'
+import type { Run } from './loop-harness'
 
 const BASH = JSON.stringify({ say: '', tools: [{ name: 'Bash', input: { command: 'wc -l a.txt' } }] })
 const message = (r: Record<string, unknown>) => String(((r.toolUses as { input: { message?: string } }[])[0]?.input)?.message ?? r.answer)
@@ -115,46 +23,79 @@ test('no-verdict counts only matching error results at the start of text', () =>
   expect(noVerdict(triples(resultTurn(`Exit code 1\n${NO_VERDICT}`)))).toBeNull()
   expect(noVerdict(triples(resultTurn('Permission denied')))).toBeNull()
   expect(noVerdict(triples(resultTurn(NO_VERDICT, 'true')))).toBeNull()
-  expect(noVerdict(triples(resultTurn(` \n${NO_VERDICT.toLowerCase()}`)))).toContain('three no-verdict turns')
-  expect(noVerdict(triples(resultTurn([{ type: 'text', text: NO_VERDICT }])))).toContain('three no-verdict turns')
+  expect(noVerdict(triples(resultTurn(` \n${NO_VERDICT.toLowerCase()}`)))).toContain('not an outage')
+  expect(noVerdict(triples(resultTurn([{ type: 'text', text: NO_VERDICT }])))).toContain('not an outage')
   expect(noVerdict(triples(resultTurn([{ type: 'text', text: 'Exit code 1' }, { type: 'text', text: NO_VERDICT }])))).toBeNull()
 })
 
-test('no-verdict counts result turns and resets on a clean turn or plain user text', () => {
-  const bad = noVerdictTurn()
-  const good = resultTurn('ok', false)
-  const parallel = { role: 'user' as const, content: [...good.content, ...bad.content] }
-  expect(noVerdict([bad])).toBeNull()
-  expect(noVerdict([bad, userText, bad])).toBeNull()
-  expect(noVerdict([bad, parallel, bad])).toContain('three no-verdict turns')
-  expect(noVerdict([bad, bad, bad, userText])).toBeNull()
-  expect(noVerdict([bad, bad, userText, bad])).toBeNull()
-  expect(noVerdict([bad, bad, bad, { role: 'assistant' as const, content: [{ type: 'text', text: 'stopped' }] }, userText])).toBeNull()
-  expect(noVerdict([bad, bad, good, bad, bad])).toBeNull()
-  expect(noVerdict([bad, bad, good, bad, bad, bad])).toContain('three no-verdict turns')
-  expect(noVerdict([{ role: 'user', content: [...bad.content, ...bad.content, ...bad.content] }])).toBeNull()
+test('salvage keeps refused Write and Edit calls and caps the block', () => {
+  const call = (id: string, name: string, input: Record<string, unknown>) => ({ role: 'assistant' as const, content: [{ type: 'tool_use', id, name, input }] })
+  const refuse = (id: string) => ({ role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: NO_VERDICT }] })
+  const ok = { role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: 'w0', is_error: false, content: 'done' }] }
+  const msgs = [call('w0', 'Write', { file_path: '/a', content: 'landed' }), ok, call('w1', 'Write', { file_path: '/b.md', content: 'DRAFT' }), refuse('w1'), call('e1', 'Edit', { file_path: '/c', new_string: 'NEW' }), refuse('e1'), call('r1', 'Read', { file_path: '/d' }), refuse('r1')]
+  const text = salvage(msgs as never)
+  expect(text).toContain('SALVAGE')
+  expect(text).toContain('--- /b.md\nDRAFT')
+  expect(text).toContain('--- /c\nNEW')
+  expect(text).not.toContain('landed')
+  expect(text).not.toContain('/d')
+  expect(salvage([call('r1', 'Read', {}), refuse('r1')] as never)).toBe('')
+  const big = salvage([call('w1', 'Write', { file_path: '/big', content: 'x'.repeat(SALVAGE_CAP * 2) }), refuse('w1')] as never)
+  expect(Buffer.byteLength(big)).toBeLessThan(SALVAGE_CAP + 200)
+  expect(big).toContain('truncated at 20 KB cap')
 })
 
-test('step sends one and two no-verdict errors to the model; three hand back', async () => {
+test('no-verdict stops at the first refusal in the latest tool-result turn and resets on plain user text', () => {
+  const bad = noVerdictTurn()
+  const good = resultTurn('ok', false)
+  expect(noVerdict([bad])).toContain('not an outage')
+  expect(noVerdict([bad, userText])).toBeNull()
+  expect(noVerdict([bad, good])).toBeNull()
+  expect(noVerdict([good, bad])).toContain('not an outage')
+  expect(noVerdict([bad, { role: 'assistant' as const, content: [{ type: 'text', text: 'stopped' }] }, userText])).toBeNull()
+})
+
+test('no-verdict text names the tool, has no retry-later advice and maps the Codex rungs', () => {
+  const text = noVerdict([{ role: 'assistant' as const, content: [{ type: 'tool_use', id: 'call', name: 'Write', input: {} }] }, noVerdictTurn()]) ?? ''
+  expect(text).toContain("agent's Write call")
+  expect(text).toContain(NO_VERDICT)
+  expect(text).toContain('terra to sonnet, sol and astra to opus, luna to haiku')
+  expect(text.toLowerCase()).not.toContain('retry later')
+})
+
+test('step hands back at the first no-verdict result', async () => {
   const a = fakeAdapter()
-  const messages = [noVerdictTurn()]
-  const h = harness(a, { replies: [{ out: BASH }, { out: BASH }], messages })
+  const h = harness(a, { replies: [{ out: BASH }], messages: [noVerdictTurn()] })
   await registerAgent(h.$ as never, a, { cwd: '/w' })
   await h.spawn('verdict')
   const first = await h.step('verdict')
-  expect(first.result.toolUses).toEqual([{ name: 'Bash', input: { command: 'wc -l a.txt' } }])
-  expect(h.runs.length).toBe(1)
-  expect(h.runs[0].input).toContain(NO_VERDICT)
-  messages.push(noVerdictTurn())
-  const second = await h.step('verdict')
-  expect(second.result.toolUses).toEqual([{ name: 'Bash', input: { command: 'wc -l a.txt' } }])
-  expect(h.runs.length).toBe(2)
-  messages.push(noVerdictTurn())
-  const third = await h.step('verdict')
-  expect(h.runs.length).toBe(2)
-  expect(third.result.stopReason).toBe('tool_use')
-  expect(third.result.toolUses).toMatchObject([{ name: 'SubagentHandback' }])
-  expect(message(third.result)).toContain('three no-verdict turns')
+  expect(h.runs.length).toBe(0)
+  expect(first.result.toolUses).toMatchObject([{ name: 'SubagentHandback' }])
+  expect(message(first.result)).toContain('not an outage')
+})
+
+test('agent.spawn adds the auto-mode note only for a guest type in auto mode', async () => {
+  const a = fakeAdapter()
+  const h = harness(a, { replies: [] })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  expect(await h.spawn('s1', a.nickname, 'auto')).toBe(`Count the lines.${AUTO_NOTE}`)
+  expect(await h.spawn('s2', a.nickname, 'default')).toBe('Count the lines.')
+  expect(await h.spawn('s3', a.nickname)).toBe('Count the lines.')
+  expect(await h.spawn('s4', a.nickname, 'auto', 'general-purpose')).toBe('Count the lines.')
+})
+
+test('a brief declares it needs Bash only with a NEEDS_BASH: yes line', () => {
+  expect(declaresBash('Count the lines.')).toBe(false)
+  expect(declaresBash('Count the lines.\nNEEDS_BASH: yes\nThen stop.')).toBe(true)
+  expect(declaresBash('NEEDS_BASH: no')).toBe(false)
+  expect(declaresBash('We discuss NEEDS_BASH: yes inline')).toBe(false)
+})
+
+test('the auto-mode note names the Bash refusal, the working directories and no scratchpad', () => {
+  expect(AUTO_NOTE).toContain('refuses your Bash calls')
+  expect(AUTO_NOTE).toContain('Write and Edit work inside')
+  expect(AUTO_NOTE).toContain('allow rule does not change that')
+  expect(AUTO_NOTE.toLowerCase()).not.toContain('scratchpad')
 })
 
 test('the prompt carries the adapter fragments and the run uses the adapter argv', async () => {
@@ -557,13 +498,14 @@ test('an admitted gap is pushed once; a second admitting reply stands; chat-only
 })
 
 const rem = (body: string) => ({ role: 'user', content: [{ type: 'text', text: `<system-reminder>${body}</system-reminder>` }] })
-const SANDBOX = rem('\n## Bash command sandbox\nFilesystem: {"write":{"allowOnly":["/x/y"]}}\n')
+const remId = (body: string) => ({ role: 'user', content: [{ type: 'text', text: `<system-reminder id="r1f3">${body}</system-reminder id="r1f3">` }] })
+const SANDBOX = rem('\n## Bash command sandbox\nBy default, Bash commands run inside an OS-level sandbox (made up).\nFilesystem: {"write":{"allowOnly":["/x/y"]}}\n')
 const SKILLS = rem('\nThe following skills are available for use with the Skill tool:\n\n- alpha: does a thing\n- beta\n')
 const DEFERRED = rem('\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded.\n\nWebFetch\nMonitor-DEFERRED-NAME\n')
 const EMPTY = rem('\n')
 const INSTR = rem('\nCodebase and user instructions are shown below. Follow them.\n\nContents of /x/AGENTS.md (project instructions):\n\nSECRET-RULES\n\nContents of /x/MEMORY.md (auto-memory):\n\nMEM-INDEX\n')
 const KEEP = [
-  rem('\n# Environment\n - Platform: test\n'),
+  rem('\n# Environment\nYou have been invoked in the following environment:\n - Platform: test\n'),
   rem("\nToday's date is 2026-01-01.\n"),
   rem('\nYour final report is delivered through SubagentHandback: call it last.\n'),
 ]
@@ -581,7 +523,8 @@ test('stateless: sandbox, skills, empty and instruction reminders are removed; k
   const input = inputOf(h.runs[0])
   for (const gone of ['Bash command sandbox', 'allowOnly', '- alpha: does a thing', 'SECRET-RULES', 'MEM-INDEX', 'Codebase and user instructions', 'Monitor-DEFERRED-NAME']) expect(input).not.toContain(gone)
   expect(input).not.toContain('<system-reminder>\n</system-reminder>')
-  for (const k of KEEP) expect(input).toContain(textOf(k).slice(0, 60))
+  for (const k of [KEEP[0], KEEP[2]]) expect(input).toContain(textOf(k).slice(18, 60))
+  expect(input).not.toContain("Today's date is 2026-01-01") // an unknown reminder is dropped on this route
   expect(input).toContain(TASK_TEXT)
 })
 
@@ -595,14 +538,238 @@ test('stateless: the prompt the cap check sees is the filtered one', async () =>
   expect(inputOf(h.runs[0]).length).toBeLessThan(4000)
 })
 
-test('thread adapter: conversation and system prompt are sent unchanged', async () => {
+// Spec 053 A7 to A9: what a thread guest (Codex) is sent from the main session's reminders.
+const COORD = (tag: typeof rem) => tag('\nWhat the user said to the coordinator session that started this agent\nCOORD-HISTORY-LINE\n')
+const COORD2 = rem('\nBackground recorded in the coordinator session that started this agent\nCOORD-BACKGROUND-LINE\n')
+const MEMORY_BLOCK = rem('\nAuto-memory is shown below.\n\nContents of /x/memory/MEMORY.md (user\'s auto-memory, persists across conversations):\n\nMEM-INDEX-LINE\n')
+const THREAD_CASE = [COORD(remId), COORD2, SANDBOX, SKILLS, DEFERRED, EMPTY, INSTR, MEMORY_BLOCK, ...KEEP]
+
+test('thread adapter: main-session blocks go, instruction text and kept reminders stay, the memory section leaves the system prompt', async () => {
   const a = fakeAdapter({ kind: 'thread' })
-  const h = harness(a, { replies: [{ out: BASH }], messages: [SANDBOX, SKILLS, DEFERRED, EMPTY, INSTR], system: 'Intro.\n# Memory\nWrite files to /m.\n# Other\nx' })
+  const h = harness(a, { replies: [{ out: BASH }], messages: THREAD_CASE, system: 'Intro.\n# Memory\nWrite files to /m.\n# Other\nx' })
   await registerAgent(h.$ as never, a, { cwd: '/w' })
   await h.spawn('s1')
   await h.step('s1')
   const input = inputOf(h.runs[0])
-  for (const k of ['Bash command sandbox', 'allowOnly', 'SECRET-RULES', 'Monitor-DEFERRED-NAME', '# Memory', 'Write files to /m.']) expect(input).toContain(k)
+  for (const gone of ['COORD-HISTORY-LINE', 'COORD-BACKGROUND-LINE', 'allowOnly', 'Monitor-DEFERRED-NAME', 'MEM-INDEX-LINE', 'Auto-memory is shown below', '- alpha: does a thing', 'Write files to /m.']) expect(input).not.toContain(gone)
+  for (const kept of ['SECRET-RULES', 'Codebase and user instructions', 'Platform: test', '# Other', 'Your final report is delivered through SubagentHandback', 'Count the lines.']) expect(input).toContain(kept)
+  expect(input).toContain('alpha, beta')
+  expect(input).toContain('Stay inside its file and network boundary, never try to bypass it, and keep temporary files in $TMPDIR')
+})
+
+test('thread adapter: a merged block is cut by section; text under an unknown heading stays', async () => {
+  const a = fakeAdapter({ kind: 'thread' })
+  const merged = remId('\n## Bash command sandbox\nBy default, Bash commands run inside an OS-level sandbox (made up).\nLONG-SANDBOX-TEXT\n# Environment\nYou have been invoked in the following environment:\n - Platform: test\nThe following deferred tools are now available via ToolSearch.\nDEFERRED-ONE\n## Unknown host heading\nUNKNOWN-TEXT-STAYS\n')
+  const h = harness(a, { replies: [{ out: BASH }], messages: [merged] })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('s1')
+  await h.step('s1')
+  const input = inputOf(h.runs[0])
+  expect(input).not.toContain('LONG-SANDBOX-TEXT')
+  expect(input).not.toContain('DEFERRED-ONE')
+  expect(input).toContain('Platform: test')
+  expect(input).toContain('UNKNOWN-TEXT-STAYS')
+  expect(input).toContain('<system-reminder id="r1f3">')
+})
+
+test('taskText: a coordinator history block with attributes is not task text', () => {
+  const m = [{ role: 'user', content: [{ type: 'text', text: `${textOf(COORD(remId) as never)}The real task.` }] }]
+  expect(taskText(m as never)).toBe('The real task.')
+})
+
+test('instructionFiles: every file stays, each cut at the cap with a read-the-rest line; the memory index goes', () => {
+  const big = 'x'.repeat(13_000)
+  const out = instructionFiles(`Codebase and user instructions are shown below.\n\nContents of /a/AGENTS.md (user):\n\n${big}\n\nContents of /b/AGENTS.md (project):\n\n# Own heading\nSMALL-FILE\n\nContents of /c/MEMORY.md (user's auto-memory, persists):\n\nMEM-LINE\n`)
+  expect(out).toContain('SMALL-FILE')
+  expect(out).toContain('# Own heading')
+  expect(out).not.toContain('MEM-LINE')
+  expect(out).toContain('Cut after 12000 characters. Before any work, read the rest of this file at /a/AGENTS.md; if you cannot, report a blocker and stop.')
+  expect(out).toContain('x'.repeat(11_990))
+  expect(out).not.toContain('x'.repeat(12_000))
+  expect(instructionFiles('no files here')).toBe('no files here')
+})
+
+const T = (name: string, mcp = false) => ({ name, description: `${name} does a thing. It has more text.`, mcp })
+const GUEST_LIST = [T('Read'), T('Bash'), T('Write'), T('Edit'), T('Agent'), T('ToolSearch'), T('mcp__srv__alpha', true), T('mcp__srv__beta', true), T('SubagentHandback')]
+
+test('catalog: full entries for core tools and tools the brief names, names only for the rest', () => {
+  const offered = GUEST_LIST.filter(t => t.name !== 'ToolSearch')
+  const full = fullTools(offered, 'Use mcp__srv__beta to look it up.')
+  expect([...full].sort()).toEqual(['Bash', 'Edit', 'Read', 'SubagentHandback', 'Write', 'mcp__srv__beta'])
+  const text = catalog(offered, '', true, full)
+  expect(text).toContain('- mcp__srv__beta: mcp__srv__beta does a thing.')
+  expect(text).not.toContain('- Agent: ')
+  expect(text).not.toContain('- mcp__srv__alpha: ')
+  expect(text).toContain('names only')
+  expect(text).toMatch(/names only[^\n]*: Agent, mcp__srv__alpha$/m)
+  expect(fullTools(offered, 'mcp__srv__betamax is not a tool name')).not.toContain('mcp__srv__beta')
+  expect(fullTools(offered, 'line one\nAgent\n')).toContain('Agent')
+})
+
+const AGENT_CALL = JSON.stringify({ say: 'Spawning.', tools: [{ name: 'Agent', input: { prompt: 'p' } }] })
+const AGENT_CALL_FIXED = JSON.stringify({ say: 'Spawning.', tools: [{ name: 'Agent', input: { description: 'd', prompt: 'p' } }] })
+
+test('thread adapter: ToolSearch is not offered; a name-only tool call holds the batch, sends the full entry once and runs the corrected batch', async () => {
+  const a = fakeAdapter({ kind: 'thread' })
+  const h = harness(a, { replies: [{ out: AGENT_CALL }, { out: AGENT_CALL_FIXED }, { out: AGENT_CALL }], toolList: GUEST_LIST })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('t1')
+  const { result } = await h.step('t1')
+  expect(inputOf(h.runs[0])).not.toContain('ToolSearch')
+  expect(inputOf(h.runs[0])).toContain('names only')
+  expect(h.runs.length).toBe(2)
+  expect(inputOf(h.runs[1])).toContain('None of your calls ran')
+  expect(inputOf(h.runs[1])).toContain('- Agent: Agent does a thing.')
+  expect((result.toolUses as { input: unknown }[])[0].input).toEqual({ description: 'd', prompt: 'p' })
+  // The entry was sent once: the same tool called again does not hold the batch.
+  const again = await h.step('t1')
+  expect(h.runs.length).toBe(3)
+  expect(nameOf(again.result)).toBe('Agent')
+})
+
+const callOf = (name: string, input: unknown = {}) => JSON.stringify({ say: 'Go.', tools: [{ name, input }] })
+const HOLD_LIST = [...GUEST_LIST, T('mcp__srv__gamma', true)]
+async function holdStep(replies: Run[]) {
+  const a = fakeAdapter({ kind: 'thread' })
+  const h = harness(a, { replies, toolList: HOLD_LIST })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('t1')
+  return { h, ...(await h.step('t1')) }
+}
+const ranNames = (r: Record<string, unknown>) => (r.toolUses as { name: string }[]).map(t => t.name)
+
+test('held batch: a retry that fails never runs the held calls; the step fails with the reason', async () => {
+  const { result } = await holdStep([{ out: AGENT_CALL }, { out: '', code: 1 }, { out: '', code: 1 }])
+  expect(ranNames(result)).not.toContain('Agent')
+  expect(message(result)).toContain('held batch (Agent) not corrected')
+})
+test('held batch: an empty retry never runs the held calls; the step fails with the reason', async () => {
+  const { result } = await holdStep([{ out: AGENT_CALL }, { out: JSON.stringify({ say: '', tools: [] }) }])
+  expect(ranNames(result)).not.toContain('Agent')
+  expect(message(result)).toContain('held batch (Agent) not corrected')
+})
+test('held batch: a second cold tool holds once more; a third ends the step', async () => {
+  const ok = await holdStep([{ out: callOf('Agent') }, { out: callOf('mcp__srv__alpha') }, { out: callOf('mcp__srv__alpha', { a: 1 }) }])
+  expect(ok.h.runs.length).toBe(3)
+  expect(ranNames(ok.result)).toEqual(['mcp__srv__alpha'])
+  const bad = await holdStep([{ out: callOf('Agent') }, { out: callOf('mcp__srv__alpha') }, { out: callOf('mcp__srv__gamma') }, { out: callOf('mcp__srv__gamma') }])
+  expect(bad.h.runs.length).toBe(3)
+  expect(ranNames(bad.result)).not.toContain('mcp__srv__gamma')
+  expect(message(bad.result)).toContain('after 2 holds')
+})
+
+// Dropped sections whose text can hold headings of its own: only a strong host sentence ends them.
+const HIST = '\nWhat the user said to the coordinator session that started this agent\nHIST-TOP\n## A heading in the user message\nHIST-TAIL\n# Another\nHIST-TAIL2\n'
+const MEM = '\nAuto-memory is shown below.\n\nContents of /x/MEMORY.md (user\'s auto-memory):\n\n# Index\nMEM-TAIL\n## Part\nMEM-TAIL2\n'
+const AFTER = '\n## Auto mode rules\nIn auto mode an automated check reviews tool calls\nRULES-STAY\n# Environment\nYou have been invoked in the following environment:\n - Platform: test\n'
+const cases: [string, string][] = [['history alone', HIST], ['memory alone', MEM], ['history merged with kept sections', HIST + AFTER], ['memory merged with kept sections', MEM + AFTER]]
+for (const [label, body] of cases) {
+  test(`thread adapter: ${label} leaves no tail`, () => {
+    const first = trimReminders([remId(body)] as never)[0]
+    const out = first ? textOf(first as never) : ''
+    for (const gone of ['HIST-TOP', 'HIST-TAIL', 'HIST-TAIL2', 'MEM-TAIL', 'MEM-TAIL2', 'A heading in the user message', 'Index']) expect(out).not.toContain(gone)
+    if (body.includes('RULES-STAY')) { expect(out).toContain('RULES-STAY'); expect(out).toContain('Platform: test'); expect(out.endsWith('</system-reminder id="r1f3">')).toBe(true) }
+  })
+}
+test('stateless: a block with headings inside is dropped whole, no tail', () => {
+  expect(dropNoiseReminders([rem(MEM), rem(HIST)] as never)).toEqual([])
+})
+
+// The host's closing tag carries the same attributes as the opening tag.
+test('closing tag with the id: the coordinator history is dropped, and a quoted bare closing tag does not end the block', () => {
+  const body = '\nWhat the user said to the coordinator session that started this agent\nHIST-A </system-reminder> HIST-B\n'
+  expect(trimReminders([remId(body)] as never)).toEqual([])
+  expect(taskText([{ role: 'user', content: [{ type: 'text', text: `${textOf(remId(body) as never)}Task.` }] }] as never)).toBe('Task.')
+  expect(dropNoiseReminders([remId(body)] as never)).toEqual([])
+})
+test('stateless: both coordinator openings are dropped, with the id on both tags', async () => {
+  const a = fakeAdapter({ kind: 'stateless' })
+  const h = harness(a, { replies: [{ out: BASH }], messages: [remId('\nWhat the user said to the coordinator session that started this agent\nOPERATOR-TYPED-1\n'), remId('\nBackground recorded in the coordinator session that started this agent\nOPERATOR-TYPED-2\n'), KEEP[0]] })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('s1')
+  await h.step('s1')
+  const input = inputOf(h.runs[0])
+  expect(input).not.toContain('OPERATOR-TYPED')
+  expect(input).toContain('Platform: test')
+})
+test('thread adapter: a skill section already cut to names stays unchanged', () => {
+  const body = '\nThe following skills are available for use with the Skill tool:\nalpha, beta\n'
+  expect(textOf(trimReminders([rem(body)] as never)[0] as never)).toBe(`<system-reminder>${body}</system-reminder>`)
+})
+
+// Host reminders appended inside a tool result reach the model too (luna Read, limit 5: 509 chars of file, ~20k of reminders).
+const readCall = (input: Record<string, unknown>) => ({ role: 'assistant', content: [{ type: 'tool_use', id: 'r1', name: 'Read', input }] })
+const readResult = (content: unknown) => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'r1', content }] })
+const FILE5 = '     1\talpha\n     2\tbeta\n     3\tgamma\n     4\tdelta\n     5\tepsilon\n'
+const EMBEDDED = '\n<system-reminder>\nThe following skills are available for use with the Skill tool:\n\n- alpha: does a thing\n- beta\n</system-reminder>\n<system-reminder>\nThe following deferred tools are now available via ToolSearch. Their schemas are NOT loaded.\n\nWebFetch\nMonitor-DEFERRED-NAME\n</system-reminder>'
+test('thread adapter: a reminder inside a string tool result is trimmed, the file text stays byte-identical', () => {
+  const out = trimReminders([readCall({ limit: 5 }), readResult(FILE5 + EMBEDDED)] as never)
+  const content = (out[1].content[0] as { content: string }).content
+  expect(content.startsWith(FILE5)).toBe(true)
+  expect(content).toContain('alpha, beta')
+  expect(content).not.toContain('does a thing')
+  expect(content).not.toContain('Monitor-DEFERRED-NAME')
+  expect(out[1].content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'r1' })
+})
+test('thread adapter: a reminder inside a text block of a tool result is trimmed', () => {
+  const out = trimReminders([readResult([{ type: 'text', text: FILE5 + EMBEDDED }])] as never)
+  const text = ((out[0].content[0] as { content: { text: string }[] }).content[0]).text
+  expect(text.startsWith(FILE5)).toBe(true)
+  expect(text).not.toContain('Monitor-DEFERRED-NAME')
+})
+test('thread adapter: a tool result with no reminder is unchanged', () => {
+  const plain = [readCall({}), readResult(FILE5), readResult([{ type: 'text', text: 'ok' }, { type: 'image' }])]
+  expect(trimReminders(plain as never)).toEqual(plain)
+  const quoted = readResult('a file that mentions <system-reminder> as text, never closed')
+  expect(trimReminders([quoted] as never)).toEqual([quoted])
+})
+test('thread adapter: a tool result that was only a reminder stays, with empty text', () => {
+  const out = trimReminders([readResult('<system-reminder>\nThe following deferred tools are now available via ToolSearch.\nX-GONE\n</system-reminder>')] as never)
+  expect(out.length).toBe(1)
+  expect((out[0].content[0] as { content: string }).content).not.toContain('X-GONE')
+})
+test('render: a partial Read still carries its tag after the embedded reminder is trimmed', () => {
+  const msgs = trimReminders([readCall({ offset: 2, limit: 5 }), readResult(FILE5 + EMBEDDED)] as never)
+  const text = render(msgs)
+  expect(text).toContain('[partial Read (offset 2, limit 5)')
+  expect(text).toContain('epsilon')
+  expect(text).not.toContain('Monitor-DEFERRED-NAME')
+  expect(text.length).toBeLessThan(FILE5.length + 700)
+})
+
+test('thread adapter: a call to ToolSearch is not in the allowed names', async () => {
+  const a = fakeAdapter({ kind: 'thread' })
+  const call = JSON.stringify({ say: 'Searching.', tools: [{ name: 'ToolSearch', input: { query: 'x' } }] })
+  const h = harness(a, { replies: [{ out: call }, { out: BASH }], toolList: GUEST_LIST })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('t1')
+  const { result } = await h.step('t1')
+  expect(nameOf(result)).toBe('Bash')
+  expect(inputOf(h.runs[1])).toContain('rejected')
+})
+
+test('prompt render passes a tool result with schema text through as text (it does not show that a live ToolSearch result does)', () => {
+  const result = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'x', content: [{ type: 'text', text: '<functions>{"name":"WebFetch"}</functions>' }] }] }
+  expect(buildPrompt(fakeAdapter({ kind: 'thread' }), 'm', 'S.', '', [result] as never)).toContain('WebFetch')
+})
+
+test('thread adapter: a resumed thread gets its delta with the same trim', async () => {
+  const fs = new Map<string, string>()
+  const a1 = fakeAdapter({ kind: 'thread' })
+  const h1 = harness(a1, { replies: [{ out: OK }], fs })
+  await registerAgent(h1.$ as never, a1, { cwd: '/w' })
+  await h1.spawn('r1')
+  await h1.step('r1')
+  fs.set(TP('r1'), 'thread body')
+  const a2 = fakeAdapter({ kind: 'thread' })
+  const h2 = harness(a2, { replies: [{ out: OK }], fs, messages: [...msgs(1), SANDBOX, COORD2, MEMORY_BLOCK, KEEP[0]] })
+  await registerAgent(h2.$ as never, a2, { cwd: '/w' })
+  await h2.spawn('r1')
+  await h2.step('r1')
+  const input = inputOf(h2.runs[0])
+  expect(input).toContain('DELTA-RULE')
+  expect(input).toContain('Platform: test')
+  for (const gone of ['allowOnly', 'COORD-BACKGROUND-LINE', 'MEM-INDEX-LINE']) expect(input).not.toContain(gone)
 })
 
 test('stateless: the Memory section leaves the system prompt', async () => {
@@ -622,13 +789,49 @@ test('dropMemorySection: cuts to the next top-level heading or the end; no headi
   expect(dropMemorySection('A\nsee # Memory here\n# B')).toBe('A\nsee # Memory here\n# B')
 })
 
-test('dropNoiseReminders: partial or mixed blocks and unknown shapes are kept; a bad input never throws', () => {
+// Privacy (spec 053 A10): the auto-memory block and the user-context block (email address, git status) never reach a free provider.
+const AUTO_MEMORY = (tag: typeof rem) => tag('\nAuto-memory is shown below.\n\nContents of /x/memory/MEMORY.md (user\'s auto-memory, persists across conversations):\n\nPRIVATE-MEMORY-LINE\n')
+const USER_CONTEXT = (tag: typeof rem) => tag("\nAs you answer the user's questions, you can use the following context:\n# userEmail\nprivate.person@example.invalid\n# gitStatus\nM secret-branch-file.py\n")
+for (const [label, tag] of [['bare tag', rem], ['tag with attributes', remId]] as const) {
+  test(`stateless: the auto-memory block never reaches the provider (${label})`, async () => {
+    const a = fakeAdapter({ kind: 'stateless' })
+    const h = harness(a, { replies: [{ out: BASH }], messages: [AUTO_MEMORY(tag), KEEP[0]] })
+    await registerAgent(h.$ as never, a, { cwd: '/w' })
+    await h.spawn('s1')
+    await h.step('s1')
+    const input = inputOf(h.runs[0])
+    expect(input).not.toContain('PRIVATE-MEMORY-LINE')
+    expect(input).not.toContain('Auto-memory is shown below')
+    expect(input).toContain('Platform: test')
+  })
+  test(`stateless: the user-context block never reaches the provider (${label})`, async () => {
+    const a = fakeAdapter({ kind: 'stateless' })
+    const h = harness(a, { replies: [{ out: BASH }], messages: [USER_CONTEXT(tag), KEEP[0]] })
+    await registerAgent(h.$ as never, a, { cwd: '/w' })
+    await h.spawn('s1')
+    await h.step('s1')
+    const input = inputOf(h.runs[0])
+    expect(input).not.toContain('private.person@example.invalid')
+    expect(input).not.toContain('secret-branch-file.py')
+    expect(input).toContain('Platform: test')
+  })
+}
+test('stateless: an unknown reminder with attributes is dropped whole', async () => {
+  const a = fakeAdapter({ kind: 'stateless' })
+  const unknown = remId('\nA host note the filter does not know.\n')
+  const h = harness(a, { replies: [{ out: BASH }], messages: [unknown] })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('s1')
+  await h.step('s1')
+  expect(inputOf(h.runs[0])).not.toContain('A host note the filter does not know.')
+})
+
+test('dropNoiseReminders: text outside spans stays; unknown spans go; a bad input never throws', () => {
   const mixed = { role: 'user' as const, content: [{ type: 'text', text: '<system-reminder>\n## Bash command sandbox\nx</system-reminder> and more text' }] }
-  const two = { role: 'user' as const, content: [{ type: 'text', text: '<system-reminder>\n## Bash command sandbox\n</system-reminder><system-reminder>keep</system-reminder>' }] }
-  const quoted = { role: 'user' as const, content: [{ type: 'text', text: '<system-reminder>\nContents of x are here.\n</system-reminder>' }] }
+  const two = { role: 'user' as const, content: [{ type: 'text', text: '<system-reminder>\n## Bash command sandbox\n</system-reminder><system-reminder>unknown</system-reminder>' }] }
   const quotedDeferred = { role: 'user' as const, content: [{ type: 'text', text: 'Note: The following deferred tools are now available via ToolSearch. is a host sentence.' }] }
   const odd = { role: 'user' as const, content: [{ type: 'text', text: 42 }, { type: 'image' }] }
-  expect(dropNoiseReminders([mixed, two, quoted, quotedDeferred, odd] as never)).toEqual([mixed, two, quoted, quotedDeferred, odd])
+  expect(dropNoiseReminders([mixed, two, quotedDeferred, odd] as never)).toEqual([{ role: 'user', content: [{ type: 'text', text: '[host note removed] and more text' }] }, quotedDeferred, odd])
   expect(dropNoiseReminders(null as never)).toEqual([])
 })
 
@@ -864,4 +1067,243 @@ test('a 3-step run logs 3 fingerprints, a changed flag and sent yes|no', async (
   expect(fp[0]).toMatch(/sys-fp [0-9a-f]{8} len \d+ changed first sent yes/)
   expect(fp[1]).toMatch(/changed no sent no/)
   expect(fp[2]).toMatch(/changed yes sent no/)
+})
+
+// ---- Spec 053 review round: privacy of adjacent and merged reminders, tool results, scanner cost, holds, entries per thread.
+const SB_REAL = 'By default, Bash commands run inside an OS-level sandbox (made up).\n'
+const ENV_REAL = '# Environment\nYou have been invoked in the following environment:\n - Platform: test\n'
+const RULES_REAL = '## Auto mode rules\nIn auto mode an automated check reviews tool calls\nRULES-STAY\n'
+const PRIVATE_BODIES: [string, string][] = [
+  ['memory', '\nAuto-memory is shown below.\n\nContents of /x/MEMORY.md (user\'s auto-memory):\n\nSENTINEL-MEMORY\n'],
+  ['user context', "\nAs you answer the user's questions, you can use the following context:\n# userEmail\nSENTINEL-EMAIL\n"],
+  ['instruction files', '\nCodebase and user instructions are shown below.\n\nContents of /x/AGENTS.md (project):\n\nSENTINEL-RULES-FILE\n'],
+  ['coordinator history', '\nWhat the user said to the coordinator session that started this agent\nSENTINEL-HISTORY\n## A user heading\nSENTINEL-HISTORY-TAIL\n'],
+  ['coordinator background', '\nBackground recorded in the coordinator session that started this agent\nSENTINEL-BACKGROUND\n'],
+]
+const sentinels = (s: string) => s.match(/SENTINEL-[A-Z-]+/g) ?? []
+const asText = (t: string) => ({ role: 'user' as const, content: [{ type: 'text', text: t }] })
+
+for (const [label, priv] of PRIVATE_BODIES) {
+  const spanId = (b: string) => `<system-reminder id="a1">${b}</system-reminder id="a1">`
+  const cases: [string, string][] = [
+    ['two adjacent reminders', `${spanId(priv)}${spanId(ENV_REAL)}`],
+    ['a reminder next to the brief', `${spanId(priv)}\nThe brief text.`],
+    ['private first, public after, in one span', spanId(priv + ENV_REAL + RULES_REAL)],
+    ['public first, private after, in one span', spanId(ENV_REAL + priv + RULES_REAL)],
+    ['a span starting with # Environment and continuing', spanId(ENV_REAL + priv)],
+    ['the compaction envelope before public sections', spanId('\nInstruction files were re-read after the conversation was compacted; they differ.\n\nContents of /x/AGENTS.md (project):\n\nSENTINEL-COMPACT\n' + priv + ENV_REAL + RULES_REAL)],
+  ]
+  for (const [where, text] of cases) {
+    test(`stateless leak: ${label}, ${where}`, () => {
+      const out = dropNoiseReminders([asText(text)] as never)
+      const sent = out.map(m => (m.content as { text?: string }[]).map(b => b.text ?? '').join('')).join('')
+      expect(sentinels(sent)).toEqual([])
+      if (text.includes('Platform: test')) expect(sent).toContain('Platform: test')
+      if (text.includes('RULES-STAY')) expect(sent).toContain('RULES-STAY')
+      if (text.includes('The brief text.')) expect(sent).toContain('The brief text.')
+    })
+  }
+  test(`stateless leak: ${label}, a quoted closing tag ends a bare span early`, () => {
+    const text = `<system-reminder>${priv}quoted </system-reminder> SENTINEL-AFTER-QUOTE\n</system-reminder>\nTail.`
+    const sent = dropNoiseReminders([asText(text)] as never).map(m => String((m.content[0] as { text: string }).text)).join('')
+    expect(sentinels(sent)).toEqual([])
+  })
+  test(`thread leak: ${label} in both section orders loses no kept section`, () => {
+    for (const body of [priv + ENV_REAL + RULES_REAL, ENV_REAL + RULES_REAL + priv, RULES_REAL + priv + ENV_REAL]) {
+      const first = trimReminders([asText(`<system-reminder id="a1">${body}</system-reminder id="a1">`)] as never)[0]
+      const out = first ? textOf(first as never) : ''
+      if (label.startsWith('instruction')) { expect(out).toContain('SENTINEL-RULES-FILE'); continue }
+      if (label === 'user context') { expect(out).toContain('SENTINEL-EMAIL'); continue }
+      expect(sentinels(out)).toEqual([])
+      expect(out).toContain('Platform: test')
+      expect(out).toContain('RULES-STAY')
+    }
+  })
+}
+
+test('stateless: spans in tool results are cut to public sections or replaced by a note, string or block list; text outside spans is byte for byte', () => {
+  const priv = `<system-reminder id="q1">${PRIVATE_BODIES[1][1]}${ENV_REAL}</system-reminder id="q1">`
+  const plain = '<system-reminder>\nA note the filter does not know.\n</system-reminder>\nfile text  with   spaces\n'
+  const turn = (content: unknown) => ({ role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: 'c', content }] })
+  const [a, b, c] = dropNoiseReminders([turn(`out\n${priv}`), turn([{ type: 'text', text: `out\n${priv}` }]), turn(plain)] as never)
+  expect(JSON.stringify([a, b])).not.toContain('SENTINEL-EMAIL')
+  expect(JSON.stringify([a, b])).toContain('Platform: test')
+  expect(JSON.stringify(c)).toContain('[host note removed]')
+  expect(JSON.stringify(c)).toContain('file text  with   spaces')
+  expect(JSON.stringify(c)).not.toContain('A note the filter does not know')
+})
+
+test('scanner cost: 5,000 unmatched openers with ids stay linear', () => {
+  const junk = Array.from({ length: 5000 }, (_, i) => `<system-reminder id="u${i}">text ${i} `).join('')
+  const text = `${junk}\n<system-reminder id="ok">\nAuto-memory is shown below.\nSENTINEL-SCAN\n</system-reminder id="ok">\nBrief.`
+  const t0 = Date.now()
+  const out = dropNoiseReminders([asText(text)] as never)
+  const kept = trimReminders([asText(text)] as never)
+  const task = taskText([asText(text)] as never)
+  expect(Date.now() - t0).toBeLessThan(1000)
+  expect(JSON.stringify(out)).not.toContain('SENTINEL-SCAN')
+  expect(JSON.stringify(kept)).not.toContain('SENTINEL-SCAN')
+  expect(task.endsWith('Brief.')).toBe(true)
+})
+
+// Holds run after every push; every held call is named; a silent retry gets one more ask.
+const NAMED = JSON.stringify({ say: 'Go.', tools: [{ name: 'Read', input: { file_path: '/a' } }, { name: 'Agent', input: { prompt: 'p' } }] })
+test('held batch: the hold names every held call, a partial corrected batch is accepted', async () => {
+  const { h, result } = await holdStep([{ out: NAMED }, { out: callOf('Agent', { description: 'd', prompt: 'p' }) }])
+  expect(inputOf(h.runs[1])).toContain('These calls are held: Read, Agent')
+  expect(ranNames(result)).toEqual(['Agent'])
+})
+test('held batch: a retry with a reason but no call gets one more ask; the second such answer stands', async () => {
+  const say = JSON.stringify({ say: 'I drop the call: it is not needed.', tools: [] })
+  const { h, result } = await holdStep([{ out: AGENT_CALL }, { out: say }, { out: say }])
+  expect(h.runs.length).toBe(3)
+  expect(inputOf(h.runs[2])).toContain('None of the held calls ran (Agent)')
+  expect(ranNames(result)).not.toContain('Agent')
+})
+test('held batch: a reply that only passed a push still goes through the hold', async () => {
+  // The first reply refuses (no tool), the push asks again, the second reply calls a name-only tool: it is held.
+  const refuse = JSON.stringify({ say: "I can't run Agent from this interface.", tools: [] })
+  const a = fakeAdapter({ kind: 'thread' })
+  const h = harness(a, { replies: [{ out: refuse }, { out: AGENT_CALL }, { out: AGENT_CALL_FIXED }], toolList: HOLD_LIST, task: 'Use the Agent tool to ask a question.' })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('t1')
+  const { result } = await h.step('t1')
+  expect(ranNames(result)).toEqual(['Agent']) // the brief names Agent, so its entry was already full: no hold, the pushed reply runs
+  expect(h.runs.length).toBe(2)
+})
+
+// Entries per thread.
+test('entries per thread: delivered names are saved and loaded; an old handle file without the field loads; a restart forgets them', async () => {
+  const fs = new Map<string, string>()
+  const a1 = fakeAdapter({ kind: 'thread' })
+  const h1 = harness(a1, { replies: [{ out: AGENT_CALL }, { out: AGENT_CALL_FIXED }], fs, toolList: GUEST_LIST })
+  await registerAgent(h1.$ as never, a1, { cwd: '/w' })
+  await h1.spawn('e1')
+  await h1.step('e1')
+  expect(stored(fs).e1.opened).toContain('Agent')
+  // An old file without the field loads with nothing opened.
+  const old = JSON.parse(fs.get(HP) as string)
+  delete old.handles.e1.opened
+  fs.set(HP, JSON.stringify(old))
+  fs.set(TP('e1'), 'thread body')
+  const a2 = fakeAdapter({ kind: 'thread' })
+  const h2 = harness(a2, { replies: [{ out: AGENT_CALL }, { out: AGENT_CALL_FIXED }], fs, toolList: GUEST_LIST, messages: msgs(2) })
+  await registerAgent(h2.$ as never, a2, { cwd: '/w' })
+  await h2.spawn('e1')
+  await h2.step('e1')
+  expect(h2.runs.length).toBe(2) // Agent was cold again on the loaded thread: held once
+})
+test('entries per thread: a follow-up on a resumed thread that names a tool brings its entry in the delta', async () => {
+  const fs = new Map<string, string>()
+  const a1 = fakeAdapter({ kind: 'thread' })
+  const h1 = harness(a1, { replies: [{ out: OK }], fs, toolList: GUEST_LIST })
+  await registerAgent(h1.$ as never, a1, { cwd: '/w' })
+  await h1.spawn('e2')
+  await h1.step('e2')
+  fs.set(TP('e2'), 'thread body')
+  const a2 = fakeAdapter({ kind: 'thread' })
+  const follow = { role: 'user', content: [{ type: 'text', text: 'Now use mcp__srv__alpha to look it up.' }] }
+  const h2 = harness(a2, { replies: [{ out: OK }], fs, toolList: GUEST_LIST, messages: [...msgs(1), follow] })
+  await registerAgent(h2.$ as never, a2, { cwd: '/w' })
+  await h2.spawn('e2')
+  await h2.step('e2')
+  expect(inputOf(h2.runs[0])).toContain('- mcp__srv__alpha: mcp__srv__alpha does a thing.')
+})
+
+// ---- Allow-list round: unknown envelopes, compaction re-read, stray tags, hold budgets, delivered entries.
+const COMPACT = '\nInstruction files were re-read after the conversation was compacted; these differ from their earlier copies.\n\nContents of /x/AGENTS.md (project):\n\nSENTINEL-COMPACT-FILE\n'
+test('stateless: the compaction envelope and a span of bare Contents entries never arrive; an unknown reminder goes whole', () => {
+  const texts = [`<system-reminder>${COMPACT}</system-reminder>`, '<system-reminder>\nContents of /x/AGENTS.md (project):\n\nSENTINEL-BARE-CONTENTS\n</system-reminder>', '<system-reminder id="z9">\nA brand new host envelope SENTINEL-UNKNOWN\n</system-reminder id="z9">', `<system-reminder>${ENV_REAL}${COMPACT}</system-reminder>`]
+  for (const t of texts) {
+    const sent = JSON.stringify(dropNoiseReminders([asText(t)] as never))
+    expect(sentinels(sent)).toEqual([])
+  }
+  expect(JSON.stringify(dropNoiseReminders([asText(texts[3])] as never))).toContain('Platform: test')
+})
+test('codex: the compaction envelope and a span that starts at a Contents line are instruction text with the cap and without the memory index', () => {
+  const big = 'x'.repeat(13_000)
+  const compact = `<system-reminder>\nInstruction files were re-read after the conversation was compacted; they differ.\n\nContents of /a/AGENTS.md (user):\n\n${big}\n\nContents of /b/MEMORY.md (user's auto-memory):\n\nMEM-LINE\n</system-reminder>`
+  const bare = '<system-reminder>\nContents of /c/AGENTS.md (project):\n\nBARE-FILE\n\nContents of /d/MEMORY.md (user\'s auto-memory):\n\nMEM-LINE2\n</system-reminder>'
+  const out = JSON.stringify(trimReminders([asText(compact), asText(bare)] as never))
+  expect(out).toContain('Cut after 12000 characters')
+  expect(out).toContain('BARE-FILE')
+  expect(out).not.toContain('MEM-LINE')
+})
+test('stray closing tags: an id span never extends; a bare private span extends to a bare stray only; many spans stay linear', () => {
+  const priv = '\nAuto-memory is shown below.\nSENTINEL-IN-SPAN\n'
+  const idSpan = `<system-reminder id="k1">${priv}</system-reminder id="k1">The brief stays whole. </system-reminder> and this.`
+  expect(dropNoiseReminders([asText(idSpan)] as never)[0].content[0].text).toBe('[host note removed]The brief stays whole. </system-reminder> and this.')
+  const bareSpan = `<system-reminder>${priv}quoted </system-reminder id="k2"> SENTINEL-KEEP-ID-TAG\n</system-reminder>`
+  const a = dropNoiseReminders([asText(bareSpan)] as never)
+  expect(JSON.stringify(a)).not.toContain('SENTINEL-IN-SPAN')
+  const many = Array.from({ length: 3000 }, (_, i) => `<system-reminder>${priv}q ${i}</system-reminder> tail ${i}</system-reminder>\n`).join('')
+  const t0 = Date.now()
+  dropNoiseReminders([asText(many)] as never)
+  expect(Date.now() - t0).toBeLessThan(1000)
+})
+test('stateless: the hand-back cue is read from the original messages, even when its reminder is dropped', async () => {
+  const a = fakeAdapter({ kind: 'stateless' })
+  const cue = rem('\nAn unknown envelope: when your work is complete, call SubagentHandback({message: <your full report>})\n')
+  const h = harness(a, { replies: [{ out: BASH }], messages: [cue], toolList: [{ name: 'Read', description: 'Reads.' }, { name: 'Bash', description: 'Runs.' }] })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('s1')
+  await h.step('s1')
+  expect(inputOf(h.runs[0])).not.toContain('An unknown envelope')
+  expect(inputOf(h.runs[0])).toContain('- SubagentHandback: Deliver your final report')
+})
+test('stateless: with the debug switch on, the first line of each dropped unknown span goes beside the prompt, never into it', async () => {
+  const a = fakeAdapter({ kind: 'stateless' })
+  const files = new Map<string, string>()
+  const g = globalThis as { process?: unknown }
+  const before = g.process
+  g.process = { env: { AGENTS_INC_FAKE_DEBUG: '1' } } // the loop reads the debug switch from the global process
+  try {
+    const h = harness(a, { replies: [{ out: BASH }], messages: [rem('\nOdd envelope first line\nsecond line\n')], fs: files })
+    await registerAgent(h.$ as never, a, { cwd: '/w' })
+    await h.spawn('s1')
+    await h.step('s1')
+    expect(inputOf(h.runs[0])).not.toContain('Odd envelope')
+    expect([...files.entries()].some(([k, v]) => k.endsWith('.dropped.txt') && v.includes('Odd envelope first line') && !v.includes('second line'))).toBe(true)
+  } finally {
+    g.process = before
+  }
+})
+test('held batch: the extra ask after a silent retry has its own budget; the cold-hold limit of 2 stays', async () => {
+  const say = JSON.stringify({ say: 'Dropping it: not needed.', tools: [] })
+  // cold hold 1 -> silent -> extra ask -> tool call cold again (hold 2) -> silent again: stands without a third ask
+  const r = await holdStep([{ out: callOf('Agent') }, { out: say }, { out: callOf('mcp__srv__alpha') }, { out: say }])
+  expect(r.h.runs.length).toBe(4)
+  expect(ranNames(r.result)).not.toContain('Agent')
+})
+test('entries per thread: a failed hold send does not mark the tool delivered', async () => {
+  const fs = new Map<string, string>()
+  const a = fakeAdapter({ kind: 'thread' })
+  const h = harness(a, { replies: [{ out: AGENT_CALL }, { out: '', code: 1 }, { out: '', code: 1 }], fs, toolList: GUEST_LIST })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('d1')
+  await h.step('d1')
+  expect(stored(fs).d1.opened ?? []).not.toContain('Agent')
+})
+
+test('stateless: a span dropped whole next to other text leaves a note; a block of only reminders goes without one', () => {
+  const quote = 'Count the bytes inside this literal: <system-reminder>abc</system-reminder>'
+  expect(dropNoiseReminders([asText(quote)] as never)[0].content[0].text).toBe('Count the bytes inside this literal: [host note removed]')
+  expect(dropNoiseReminders([asText('<system-reminder>abc</system-reminder>\n')] as never)).toEqual([])
+})
+test('entries per thread: an aborted hold send leaves the entry closed, so the next call to the tool is held', async () => {
+  const fs = new Map<string, string>()
+  const a = fakeAdapter({ kind: 'thread' })
+  const h = harness(a, { replies: [{ out: OK }, { out: AGENT_CALL }, { hang: true }, { out: AGENT_CALL }, { out: AGENT_CALL_FIXED }], fs, toolList: GUEST_LIST })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('ab9')
+  await h.step('ab9') // a used thread
+  const ctl = new AbortController()
+  const pending = h.step('ab9', ctl.signal)
+  for (let i = 0; i < 40; i++) await Promise.resolve()
+  ctl.abort()
+  await pending
+  expect(stored(fs).ab9.opened ?? []).not.toContain('Agent')
+  const { result } = await h.step('ab9')
+  expect(h.runs.length).toBe(5) // the call to Agent was held again, then corrected
+  expect(ranNames(result)).toEqual(['Agent'])
 })

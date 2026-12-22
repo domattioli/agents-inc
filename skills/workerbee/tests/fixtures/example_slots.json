@@ -1,5 +1,5 @@
 {
-  "ROLE": "Grunt scout (haiku, Agent tool), dispatched by the CoS in <repo>.",
+  "ROLE": "Junior scout (haiku, Agent tool), dispatched by the CoS in <repo>.",
   "TASK": "Read-only scout. 1. Read agents_inc/policy.py. 2. List every function name that contains the word route, with file:line. 3. Return the list; write nothing.",
   "CONSTRAINTS": "read-only; no file writes; no network; at most 10 tool calls. Follow STOP ON BLOCK below.",
   "OUT_OF_SCOPE": "editing any file; judging routing design; running unittest suites.",
@@ -13,7 +13,7 @@
   "FAN_OUT": "width 0, total 0, depth 0",
   "CLASSIFICATION": "internal (repo source, non-secret)",
   "EFFORT": "as set by the transport; medium when unset",
-  "SECOND_OPINION": "not applicable -- grunt rung, no escalation trigger fired",
+  "SECOND_OPINION": "not applicable -- Junior rung, no escalation trigger fired",
   "PLAN_CONTRACT": "not applicable -- deliverable is not a plan.",
   "STYLE": ""
 }

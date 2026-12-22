@@ -6,6 +6,7 @@ Usage: python3 render_dispatch.py --slots <json> [--contract-ref <path>] [--head
 --contract-ref: path to contract file; if given, output "CONTRACT: <path>" instead of pasted header text.
 --header: path to header.md; default: skills/workerbee/header.md relative to script directory.
 --template: path to slots.md; default: skills/workerbee/slots.md relative to script directory.
+--prompt-mode: extensive (default), compact (self-contained), or reference (requires file-reading worker).
 --model: delegate model alias; feeds the derived REPORTING CHAIN line (see derive_chain).
 
 Output: filled template (slots substituted), blank line, then either pasted header text or
@@ -29,7 +30,7 @@ from pathlib import Path
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
-from dispatch_rungs import ALIAS_VENDOR, FAN_OUT_BY_RUNG, LADDER, MODEL_RUNG  # noqa: E402
+from dispatch_rungs import ALIAS_VENDOR, FAN_OUT_BY_RUNG, LADDER, MODEL_RUNG, normalize_rung  # noqa: E402
 import dispatch_schema  # noqa: E402  (#131: loaded from this directory, so a pinned copy is the one that runs)
 
 # Spec 042 FR-022 (contracts/refusal-format.md): a refusal prints the rule, the value and one fix. Scripts here cannot import
@@ -131,7 +132,10 @@ def _is_free_slug(word: str) -> bool:
 
 
 def default_fan_out(slots: dict, model: str | None = None) -> str:
-    """Return the D48 FAN_OUT line value from a RUNG or MODEL slot, else Orchestrator defaults."""
+    """Return the default FAN_OUT line value: zero when ALLOWLIST is blank or `none` (D113), else the D48 rung default
+    from a RUNG or MODEL slot or --model, else Senior."""
+    if re.match(r"(?:none\b|$)", _text(slots.get("ALLOWLIST")), re.IGNORECASE):
+        return "width 0, total 0, depth 0"
     rung = "orchestrator"
     for value in (model, slots.get("MODEL")):  # spec 037: a free-model slug never fans out
         if isinstance(value, str) and _is_free_slug(value.strip().lower()):
@@ -139,8 +143,8 @@ def default_fan_out(slots: dict, model: str | None = None) -> str:
     for key, value in (("RUNG", slots.get("RUNG")), ("MODEL", slots.get("MODEL")), ("--model", model)):
         if isinstance(value, str) and value.strip():
             word = value.strip().lower()
-            if word in FAN_OUT_BY_RUNG:
-                rung = word
+            if normalize_rung(word):
+                rung = normalize_rung(word)
                 break
             hit = next((r for m, r in MODEL_RUNG.items() if m in word), None)
             if hit:
@@ -389,8 +393,9 @@ def derive_chain(slots: dict, model: str | None, settings: dict) -> dict:
     executive = _text(slots.get("EXECUTIVE"))
     sources["EXECUTIVE"] = "slot"
     if not executive:
-        if _text(chain_cfg.get("executive")):
-            executive, sources["EXECUTIVE"] = _text(chain_cfg["executive"]), "setting"
+        cfg_top = _text(chain_cfg.get("executive")) or _text(chain_cfg.get("principal"))  # D110: `principal` is the new word
+        if cfg_top:
+            executive, sources["EXECUTIVE"] = cfg_top, "setting"
         else:
             sources["EXECUTIVE"] = "default"
             top = _alias_on_rung(vendor, "executive")
@@ -456,6 +461,7 @@ def main() -> int:
     header_path = None
     template_path = None
     model = None
+    prompt_mode = "extensive"
 
     args = sys.argv[1:]
     i = 0
@@ -471,6 +477,12 @@ def main() -> int:
             i += 2
         elif args[i] == "--template" and i + 1 < len(args):
             template_path = Path(args[i + 1])
+            i += 2
+        elif args[i] == "--prompt-mode" and i + 1 < len(args):
+            prompt_mode = args[i + 1]
+            if prompt_mode not in ("extensive", "compact", "reference"):
+                print("--prompt-mode must be extensive, compact or reference", file=sys.stderr)
+                return 2
             i += 2
         elif args[i] == "--model" and i + 1 < len(args):
             model = args[i + 1]
@@ -514,9 +526,12 @@ def main() -> int:
     # Determine default paths relative to script directory
     script_dir = Path(__file__).resolve().parent.parent
     if header_path is None:
-        header_path = script_dir / "header.md"
+        header_path = script_dir / ("header-compact.md" if prompt_mode == "compact" else "header.md")
     if template_path is None:
         template_path = script_dir / "slots.md"
+
+    if prompt_mode == "reference" and not contract_ref:
+        contract_ref = str(header_path.resolve())
 
     # Load template
     try:
@@ -650,6 +665,7 @@ def main() -> int:
 
     if contract_ref:
         output += f"CONTRACT: {contract_ref}\n"
+        output += "Read the full CONTRACT file before work; all its constraints apply. If unreadable, stop and report.\n"
         output += f"{opt_out_line}\n"
     else:
         # Append full header

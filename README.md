@@ -2,7 +2,7 @@
 
 # agents-inc
 
-<p align="center"><strong>Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, a script checks every result, and a reviewer must accept it. You stay in charge and approve what matters. The project is experimental, and the governed path is off until you turn it on.</strong></p>
+<p align="center"><strong>Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, and you stay in charge of what gets accepted. The project is experimental, and the governed path is off until you turn it on.</strong></p>
 
 <p align="center"><strong><a href="https://github.com/domattioli/agents-inc/blob/main/docs/START-HERE.md">New here? Start with the guide: install, set up providers and run your first job.</a></strong></p>
 
@@ -43,7 +43,7 @@ Delegated model work can look done while it is wrong. A flat pool of agents has 
 
 Workers take routine work, and the Lead manages them. An author never grades its own work: the Lead checks what its Workers report before anything moves up. Savings are not yet measured, so none are claimed ([docs/PLAN-MVP.md](https://github.com/domattioli/agents-inc/blob/main/docs/PLAN-MVP.md)).
 
-<p align="center"><a href="https://github.com/domattioli/agents-inc/blob/main/docs/assets/demo.mp4"><img src="https://raw.githubusercontent.com/domattioli/agents-inc/main/docs/assets/demo.gif" width="800" alt="An animated company tree: you and an Executive talk a request through, an Orchestrator hands work to Workers and Grunts, and a reviewer sends one result back until it passes."></a><br><em>Illustration of how agents-inc delegates and checks work.</em></p>
+<p align="center"><a href="https://github.com/domattioli/agents-inc/blob/main/docs/assets/demo.mp4"><img src="https://raw.githubusercontent.com/domattioli/agents-inc/main/docs/assets/demo.gif" width="800" alt="An animated company tree: you and an Executive talk a request through, an Orchestrator hands work to Workers and Grunts, and a reviewer sends one result back until it passes."></a><br><em>Illustration of how agents-inc delegates and checks work.</em></p> <!-- terms: historical -->
 
 <div align="right"><a href="#agents_inc"><sub>^ Back to top</sub></a></div>
 
@@ -51,17 +51,71 @@ Workers take routine work, and the Lead manages them. An author never grades its
 
 Requirements: Python 3.11 or later, Bash 3.2 or later, `jq`, `curl`, and the Claude Code CLI signed in to an Anthropic subscription. The Codex CLI is optional; when present, it serves the Codex rungs and cross-vendor review.
 
+### License limits
+
+agents-inc is licensed under the PolyForm Small Business License 1.0.0, plus terms that forbid AI training. Use for the benefit of a company is a permitted purpose only when the company has fewer than 100 total individuals working as employees and independent contractors, and less than 1,000,000 USD (2019) total revenue in the prior tax year. The revenue limit rises with the U.S. Bureau of Labor Statistics consumer price index for all urban consumers (U.S. city average, all items, not seasonally adjusted, 1982–1984=100). Read the full terms in [LICENSE](https://github.com/domattioli/agents-inc/blob/main/LICENSE) before you install.
+
+### Install
+
+Use pipx or a virtual environment. Do not install into the system Python.
+
 ```bash
-pip install agents-inc
+pipx install agents-inc
 agents-inc install     # skills ship in the package; no checkout needed
 agents-inc doctor      # first line prints READY when the install works
 ```
 
+```bash
+python3 -m venv ~/.venvs/agents-inc
+~/.venvs/agents-inc/bin/pip install agents-inc
+~/.venvs/agents-inc/bin/agents-inc install
+~/.venvs/agents-inc/bin/agents-inc doctor
+```
+
 Restart Claude Code (and Codex, if used) after the install. `agents-inc install --without-codex` skips Codex on purpose. To install from a git checkout instead, pass `--source <checkout>`. Optional Gemini, Mistral and OpenRouter keys, the setup decision tree and key storage rules are in [docs/START-HERE.md](https://github.com/domattioli/agents-inc/blob/main/docs/START-HERE.md).
+
+### Platforms
+
+Gate isolation depends on the operating system. The dispatch route does not run a review step on any platform.
+
+| System | Gate isolation | Result when every gate passes |
+|---|---|---|
+| macOS | Each gate runs under its own `sandbox-exec` profile. | `green` |
+| Linux | None. Gates run with your user's file access. | `unverified` (`gates-unsandboxed`, exit 4) until you store consent |
+| Windows | None. There is no `sandbox-exec`. | `unverified` (`gates-unsandboxed`, exit 4) until you store consent |
+
+A dispatch that starts inside the Claude Code Bash sandbox, with the provider API reachable, cannot start `sandbox-exec`. Its gates then run without one, and the result is the same as on Linux.
+
+**What isolates each route.** The route matters as much as the operating system.
+
+| Route | macOS | Linux | Windows |
+|---|---|---|---|
+| Direct Claude delegate (`agents-inc dispatch`) | No wrapper. Only the tool permissions in the Claude call limit it. | Same as macOS. Not tested. | Same as macOS. Not tested. |
+| Broker Claude Worker | Runs under `sandbox-exec` with a profile that limits writes. | Refused (`no-sandbox-backend`). | Refused (`no-sandbox-backend`). |
+| Codex delegate | The Codex CLI's sandbox (`read-only` or `workspace-write`, set by agents-inc). | The Codex CLI's sandbox. Not tested here. | The Codex CLI's sandbox. Not tested here. |
+| Guest agent type in Claude Code (`agents-inc:luna` and others) | The host runs the tools, under Claude Code's permission rules and Bash sandbox. agents-inc adds no wrapper. | Same. Not tested. | Same. Not tested. |
+
+On Windows, `agents-inc dispatch --cancel` cannot signal a delegate. It prints `nothing to cancel`. The test suite is not yet ported to Windows ([#138](https://github.com/domattioli/agents-inc/issues/138)).
+
+Only a route with a review step records a reviewing model. Dispatch records `review=none` and `accepted=not-recorded`. The governed path has a reviewer, and it is off by default.
+
+### Gates without a sandbox
+
+`unverified reason=gates-unsandboxed` means every gate passed, but the gates ran without a sandbox and you have not stored consent. The run cannot end `green` until you store consent.
+
+To store consent, add this to `~/.config/agents-inc/settings.json`. Merge it into the existing content: keep every other key, and add the `gates` object if it is missing.
+
+```json
+{"gates": {"unsandboxed": "allow"}}
+```
+
+Dispatch reads the file before each launch. If the file changes between the launch and the end of gates that ran without a sandbox, the result becomes `unverified reason=consent-changed`. A red result stays red.
+
+Consent is a label. It makes the outcome line honest. It is not a barrier against code that runs as you. The gate environment filter does not restrict file access.
 
 ### Hooks this installs
 
-`agents-inc install` adds these hooks to `~/.claude/settings.json`, plus `"agents-inc dispatch *"` (the only pattern) under `sandbox.excludedCommands` so a sandboxed Bash can start a dispatch (each delegate and each gate still gets its own `sandbox-exec`). It prints the entries first and asks before writing; `--yes` skips the question, and with no terminal and no `--yes` it writes nothing and prints the command to run. `--no-sandbox-exclude` leaves the exclusion out. `install` and `repair` replace an older `"agents-inc *"` entry and the dropped `run`, `repair` and `install` entries with that one. `agents-inc run`, `repair` and `install` are run by the operator in a terminal; from a sandboxed session they refuse (exit 69) and print the command line to run. `agents-inc unwire` removes only these entries.
+`agents-inc install` adds these hooks to `~/.claude/settings.json`, plus `"agents-inc dispatch *"` (the only pattern) under `sandbox.excludedCommands` so a sandboxed Bash can start a dispatch (a broker Claude Worker runs under `sandbox-exec`; a direct Claude delegate runs without a wrapper and is limited by its tool permissions; a Codex delegate uses the Codex sandbox; on macOS each gate runs under `sandbox-exec`, and on Linux and Windows gates run without one). It prints the entries first and asks before writing; `--yes` skips the question, and with no terminal and no `--yes` it writes nothing and prints the command to run. `--no-sandbox-exclude` leaves the exclusion out. `install` and `repair` replace an older `"agents-inc *"` entry and the dropped `run`, `repair` and `install` entries with that one. `agents-inc run`, `repair` and `install` are run by the operator in a terminal; from a sandboxed session they refuse (exit 69) and print the command line to run. `agents-inc unwire` removes only these entries.
 
 Install also asks, once per free provider, whether guest agents may start in any workspace (`all`), ask each time (`ask`) or never run (`none`). A run with no terminal asks nothing. Set it with `--allow-provider <p> --allow-scope all|ask|none`, and change it later with `agents-inc native default <p> all|ask|none` (D94). Each per-user default path has one environment override; the list is in [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#path-overrides).
 
@@ -101,6 +155,47 @@ Enable them with `agents-inc install --legacy-routes` or
 `agents-inc repair --legacy-routes`. Repair preserves that choice unless
 you pass `--no-legacy-routes`.
 
+### Status line (optional)
+
+agents-inc ships a Claude Code status line that shows token use, cost and
+plan limits per model for Anthropic, OpenAI and free or Gemini models, with
+machine gauges on the left. `agents-inc install` offers it once on a terminal
+(default no). To add it later, run:
+
+```bash
+agents-inc statusline install
+```
+
+This copies the files to `~/.local/share/agents-inc/statusline/` and sets
+`statusLine` in `~/.claude/settings.json`. It keeps every other key, writes a
+timestamped backup first, and records the previous value.
+`agents-inc statusline remove` restores that value. The status line needs
+`bash`, `jq` and `python3`.
+The copy does not follow upgrades: after you upgrade agents-inc, run
+`agents-inc statusline install` again to refresh it. `agents-inc uninstall`
+also runs `agents-inc statusline remove`.
+
+Choose the layout and up to three tables:
+
+```bash
+agents-inc statusline list                        # built-in tables and layouts
+agents-inc statusline set anthropic openai free   # tables, left to right
+agents-inc statusline set --layout classic        # or session (the default)
+agents-inc statusline set --title anthropic=WORK  # table header; anthropic= restores CLAUDE
+agents-inc statusline show
+```
+
+The table headers default to CLAUDE, OPENAI and GEMINI (OTHER for `free`). A
+header is at most 10 printable ASCII characters.
+
+The choices live in `~/.config/agents-inc/statusline.json`
+(`AGENTS_INC_STATUSLINE_SECTIONS` overrides the path). A table can also show
+the output of your own command. Add it to that file by hand, for example
+`{"title": "WEATHER", "command": ["curl", "-s", "wttr.in?format=3"], "width": 30, "ttl_s": 600}`.
+The command runs without a shell, with a 2-second timeout. Its first six lines
+fill the table. [SPEC.md](scripts/statusline.d/SPEC.md#layout-and-sections)
+has the details.
+
 <div align="right"><a href="#agents_inc"><sub>^ Back to top</sub></a></div>
 
 ## 4. Quick start
@@ -115,10 +210,12 @@ The higher rung manages and the lower rung reports to it, so opus is the Lead an
 
 | Rung | Claude | Codex | Role |
 |---|---|---|---|
-| Executive | fable | astra | Final say, irreversible acts, conflicting results |
-| Orchestrator | opus | sol | Decompose, dispatch, plan |
-| Workhorse | sonnet | terra | Normal coding, research, synthesis |
-| Grunt | haiku | luna | Classify, extract, summarize, or make task-authorized edits; free Gemini, Mistral and OpenRouter models enter only here |
+| Principal | fable | astra | Final say, irreversible acts, conflicting results |
+| Senior | opus | sol | Decompose, dispatch, plan |
+| Associate | sonnet | terra | Normal coding, research, synthesis |
+| Junior | haiku | luna | Classify, extract, summarize, or make task-authorized edits; free Gemini, Mistral and OpenRouter models enter only here |
+
+A rung is an ordered band of models, and a level is not a role. Earlier releases called the rungs `Executive`, `Orchestrator`, `Workhorse` and `Grunt`; those words still work in settings, request files and ledgers (D110).
 
 For governed dispatch, the CoS uses one command to render and lint the brief, snapshot the tree, launch the delegate and run the checks:
 
@@ -157,7 +254,8 @@ The full description, including the delegation limits, the 14-element prompt con
 - The governed path is off by default, so a fresh install does not run the enforced cross-vendor review.
 - Cross-vendor review catches disagreement between models. It does not catch a blind spot that both vendors share.
 - Deterministic checks cover what a script can express, such as a file, a quote or an exit code. They do not replace human judgment on scope or design.
-- `agents-inc dispatch` must run outside the Claude Code or Codex sandbox, because the sandbox blocks the provider API. Inside it, dispatch exits 69 before any delegate starts and prints the fix: add `"agents-inc dispatch *"` to `sandbox.excludedCommands`. `agents-inc install` and `repair` add that entry; `agents-inc doctor` warns `WB_SANDBOX_EXCLUDE_MISSING` when it is gone.
+- `agents-inc dispatch` must run outside a sandbox, because the sandbox blocks the provider API. Inside a Codex sandbox it always refuses. Inside the Claude Code Bash sandbox it refuses a Codex delegate, and a Claude delegate too unless the provider API is reachable. A refusal exits 69 before any delegate starts and prints the fix: add `"agents-inc dispatch *"` to `sandbox.excludedCommands`. `agents-inc install` and `repair` add that entry; `agents-inc doctor` warns `WB_SANDBOX_EXCLUDE_MISSING` when it is gone.
+- The `brief` pipeline runs Claude, Codex and local Ollama only. It does not run the Gemini, Mistral or OpenRouter routes, so it skips them and picks a route it can run.
 - Free-model capacity varies: a probe on 2026-09-29 found 429 or capacity errors on several free models ([docs/BENCH.md](https://github.com/domattioli/agents-inc/blob/main/docs/BENCH.md)). Artifacts stay local; remote publication (Bindle Backend B) is not built.
 
 Updates: new sessions and `agents-inc doctor` tell you when a newer release is on PyPI (one check a day; `AGENTS_INC_NO_UPDATE_CHECK=1` turns it off).

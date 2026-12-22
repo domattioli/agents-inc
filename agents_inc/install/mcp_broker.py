@@ -53,7 +53,7 @@ TOOLS = [
          "request_id": {"type": "string"}, "timeout": {"type": "number"}}}},
     {"name": "resume", "description": "Follow up a finished Worker (green or red) in "
      "the same session. Returns the new request id <id>-r<n>, the result and the report. Cap: 1 resume for a "
-     "Grunt Worker, 2 otherwise.",
+     "Junior Worker, 2 otherwise.",
      "inputSchema": {"type": "object", "required": ["request_id", "message"], "properties": {
          "request_id": {"type": "string"}, "message": {"type": "string"}, "timeout": {"type": "number"}}}},
     {"name": "answer", "description": "Answer question question_n that a running Worker asked through ask_lead.",

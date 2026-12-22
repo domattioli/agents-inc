@@ -156,7 +156,7 @@ class TestArgValidation(unittest.TestCase):
     def test_invalid_tier_exits_2(self):
         r = self._run("--tier", "workhorse")
         self.assertEqual(r.returncode, 2)
-        self.assertIn("--tier must be grunt", r.stderr)
+        self.assertIn("--tier must be junior (alias grunt)", r.stderr)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1)
 
     def test_valid_values_not_rejected(self):

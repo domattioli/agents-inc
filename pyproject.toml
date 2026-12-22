@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agents-inc"
 dynamic = ["version"]
-description = "Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, a script checks every result, and a reviewer must accept it."
+description = "Run your AI subscriptions like a small company you direct: a Lead splits each request among Workers, and you stay in charge of what gets accepted."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "PolyForm-Small-Business-1.0.0 AND LicenseRef-Mattioli-NoAI-Training-1.0"
@@ -49,12 +49,13 @@ version = { attr = "agents_inc.__version__" }
 [tool.setuptools]
 packages = [
   "agents_inc", "agents_inc.install", "agents_inc.adapters", "agents_inc.hosts",
-  "workerbees", "agents_inc._skills", "agents_inc._docs",
+  "workerbees", "agents_inc._skills", "agents_inc._docs", "agents_inc._statusline",
 ]
 
 [tool.setuptools.package-dir]
 "agents_inc._skills" = "skills"
 "agents_inc._docs" = "docs/governance"
+"agents_inc._statusline" = "scripts"
 
 # "*" applies to every listed package, so JSON files in any agents_inc subpackage
 # ship too. The agents_inc line is kept explicit. The data packages carry only the
@@ -64,6 +65,8 @@ packages = [
 agents_inc = ["*.json"]
 "agents_inc._skills" = ["workerbee/**/*", "codex-bridge/**/*"]
 "agents_inc._docs" = ["SCHEMA-3NF.md"]
+# The status line only: `agents-inc statusline install` copies these (scripts/ holds other tools that do not ship).
+"agents_inc._statusline" = ["statusline.sh", "statusline.d/*.py", "statusline.d/*.json", "statusline.d/SPEC.md"]
 
 [tool.setuptools.exclude-package-data]
 "agents_inc._skills" = ["*/tests/**", "*/mcp/tests/**", "*/scripts/demo/**"]

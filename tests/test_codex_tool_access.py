@@ -358,14 +358,14 @@ class RunRecordTest(unittest.TestCase):
 
 HOST_TOOLS_FAKE = """#!/usr/bin/env python3
 import json, os, sys
-home = os.environ["CODEX_HOME"]
+home = os.environ.get("CODEX_HOME")
 mode = os.environ.get("FAKE_MODE", "")
 sys.stdin.read()
 with open(os.environ["FAKE_LOG"], "a") as f:
     f.write(json.dumps({"argv": sys.argv[1:], "codex_home": home, "home": os.environ.get("HOME"),
-                        "path": os.environ.get("PATH"), "auth_link": os.path.islink(home + "/auth.json"),
-                        "has_cache": os.path.exists(home + "/models_cache.json"),
-                        "config": open(home + "/config.toml").read()}) + "\\n")
+                        "path": os.environ.get("PATH"), "auth_link": bool(home) and os.path.islink(home + "/auth.json"),
+                        "has_cache": bool(home) and os.path.exists(home + "/models_cache.json"),
+                        "config": open(home + "/config.toml").read() if home else None}) + "\\n")
 if mode == "replace_auth":
     os.unlink(home + "/auth.json")
     open(home + "/auth.json", "w").write("{}")
@@ -500,13 +500,13 @@ class HostToolsRunTest(unittest.TestCase):
         self.assertEqual(self.run_luna(host_tools=False)[0], 7)
 
     @unittest.skipIf(os.name == "nt", "Codex permission profiles require POSIX paths")
-    def test_a_run_without_host_tools_keeps_the_callers_codex_home(self):
-        # FR-023: pre-028 luna routes are untouched: no isolated home, no catalog, no instructions override.
+    def test_a_run_without_host_tools_does_not_follow_the_callers_codex_home(self):
+        # FR-023 and D105: no isolated home, no catalog, no instructions override; the caller's CODEX_HOME is not passed on.
         self.add_auth()
         rc, _, err = self.run_luna(host_tools=False)
         call = self.calls()[0]
         self.assertEqual(rc, 0)
-        self.assertEqual(call["codex_home"], str(self.operator_home))
+        self.assertIsNone(call["codex_home"])
         self.assertFalse(any(a.startswith(("model_catalog_json=", "model_instructions_file=")) for a in call["argv"]))
         self.assertNotIn('"codex_home": "isolated"', err)
 

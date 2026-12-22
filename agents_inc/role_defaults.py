@@ -10,6 +10,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+# D110: the rungs are Principal, Senior, Associate, Junior. The stored tokens below keep the old words (settings files and
+# ledgers already hold them); RUNG_WORDS maps every word a user may type to the stored token, RUNG_NAME maps a token to its name.
+RUNG_NAME = {"executive": "Principal", "orchestrator": "Senior", "workhorse": "Associate", "grunt": "Junior"}
+RUNG_WORDS = {**{t: t for t in RUNG_NAME}, **{n.lower(): t for t, n in RUNG_NAME.items()}}
+
 # R1: role meaning per rung. The same meaning holds on the Claude and the Codex column.
 RUNG_ROLES = {
     "executive": "judgment only",
@@ -17,10 +22,12 @@ RUNG_ROLES = {
     "workhorse": "anything that writes: code, docs, git and PR mechanics",
     "grunt": "scouts, summaries, triage and task-authorized edits",
 }
-# R1: the default rung for any task that writes. A code edit never defaults to the grunt rung.
+# R1: the default rung for any task that writes. A code edit never defaults to the Junior (grunt) rung.
 WRITE_RUNG = "workhorse"
 # R3: the model a Claude Code session gives a small edit through the native Agent tool.
 NATIVE_EDIT_MODEL = "sonnet"
+# D108: the model a Claude Code session gives read-only scouts and triage (a Junior task; code edits keep NATIVE_EDIT_MODEL).
+READ_DELEGATE_MODEL = "haiku"
 # R3: the tool-call count at or below which a task is small.
 SMALL_TASK_CALLS = 3
 # D96: the most changed lines one free-model coding diff may hold (fixed scope; an operator setting changes it).
@@ -35,6 +42,7 @@ DEFAULTS = {
     "executive_judgment_only": True,
     "native_small_edit": True,
     "native_edit_model": NATIVE_EDIT_MODEL,
+    "read_delegate_model": READ_DELEGATE_MODEL,
     "small_task_calls": SMALL_TASK_CALLS,
     "free_diff_lines": FREE_DIFF_LINES,
 }
@@ -44,6 +52,7 @@ CHOICES = {
     "executive_judgment_only": (True, False),
     "native_small_edit": (True, False),
     "native_edit_model": tuple(CLAUDE_RUNG),
+    "read_delegate_model": ("haiku", "sonnet"),
     "small_task_calls": range(1, 11),
     "free_diff_lines": range(1, 1001),
 }
@@ -54,12 +63,14 @@ class Roles(dict):
         super().__init__(values); self.sources, self.warnings = sources, warnings
 
 def _valid(key: str, value: object) -> bool:
+    if key == "write_rung" and type(value) is str: value = RUNG_WORDS.get(value, value)  # D110: new words are aliases
     if isinstance(CHOICES[key], range): return type(value) is int and value in CHOICES[key]
     return any(value is c if isinstance(c, bool) else (type(value) is str and value == c) for c in CHOICES[key])
 
 def _allowed(key: str) -> str:
     choices = CHOICES[key]
     if isinstance(choices, range): return f"an integer {choices.start} to {choices.stop - 1}"
+    if key == "write_rung": return " | ".join(json.dumps(RUNG_NAME[c].lower()) for c in choices) + " (the old words workhorse and orchestrator also work)"
     return " | ".join(json.dumps(c) for c in choices)
 
 def resolve(data: object = None, where: str = "settings") -> Roles:
@@ -76,8 +87,8 @@ def resolve(data: object = None, where: str = "settings") -> Roles:
         if not _valid(key, value):
             warnings.append(f"{where} {SETTINGS_KEY}.{key}: {json.dumps(value)} is not {_allowed(key)}; "
                             f"default {json.dumps(DEFAULTS[key])} used"); continue
-        values[key], sources[key] = value, "settings"
-    # A grunt edit model contradicts a read-only grunt rung: keep the default model.
+        values[key], sources[key] = (RUNG_WORDS.get(value, value) if key == "write_rung" else value), "settings"
+    # A Junior edit model contradicts a read-only Junior rung: keep the default model.
     if values["native_edit_model"] == "haiku" and values["grunt_read_only"]:
         warnings.append(f"{where} {SETTINGS_KEY}.native_edit_model: \"haiku\" needs grunt_read_only false; "
                         f"default {json.dumps(NATIVE_EDIT_MODEL)} used")
@@ -108,7 +119,7 @@ def parse_value(key: str, raw: str) -> object:
         try: value = int(text)
         except ValueError: pass
     if not _valid(key, value): raise ValueError(f"role setting {key} must be {_allowed(key)}: {raw!r}")
-    return value
+    return RUNG_WORDS.get(value, value) if key == "write_rung" else value
 
 def _roles(r: dict | None) -> dict:
     return DEFAULTS if r is None else r
@@ -124,19 +135,19 @@ def rung_roles(r: dict | None = None) -> dict:
 
 def executive_line(r: dict | None = None) -> str:
     if _roles(r)["executive_judgment_only"]:
-        return ("CoS (talks to the operator; runs on the executive rung, fable or astra): judgment only (dialogue, decisions, briefs, "
-                "verification, acceptance); delegate all writing and anything a briefed orchestrator or workhorse can do.")
-    return ("CoS (talks to the operator; runs on the executive rung, fable or astra): judgment first (dialogue, decisions, briefs, verification, "
+        return ("CoS (talks to the operator; runs on the Principal rung, fable or astra): judgment only (dialogue, decisions, briefs, "
+                "verification, acceptance); delegate all writing and anything a briefed Senior or Associate can do.")
+    return ("CoS (talks to the operator; runs on the Principal rung, fable or astra): judgment first (dialogue, decisions, briefs, verification, "
             "acceptance); it may write itself when a brief costs more than the edit, and delegates the rest.")
 
 def roles_line(r: dict | None = None) -> str:
     r = _roles(r)
-    grunt = ("grunt (haiku, luna) is read-only: scouts, summaries, triage." if r["grunt_read_only"] else
-             "grunt (haiku, luna) may write when authorized by the task and scoped permissions.")
+    grunt = ("Junior (haiku, luna) is read-only: scouts, summaries, triage." if r["grunt_read_only"] else
+             "Junior (haiku, luna) may write when authorized by the task and scoped permissions.")
     if r["write_rung"] == "orchestrator":
-        return ("Rungs: orchestrator (opus, sol) writes code, docs, git and PRs and does design or scope judgment, "
-                f"review, gates; workhorse (sonnet, terra) writes only when a brief names it; {grunt}")
-    return ("Rungs: workhorse (sonnet, terra) writes code, docs, git and PRs; orchestrator (opus, sol) does design or "
+        return ("Rungs: Senior (opus, sol) writes code, docs, git and PRs and does design or scope judgment, "
+                f"review, gates; Associate (sonnet, terra) writes only when a brief names it; {grunt}")
+    return ("Rungs: Associate (sonnet, terra) writes code, docs, git and PRs; Senior (opus, sol) does design or "
             f"scope judgment, review, gates; {grunt}")
 
 def native_edit(r: dict | None = None) -> str:
@@ -144,14 +155,21 @@ def native_edit(r: dict | None = None) -> str:
     r = _roles(r)
     if not r["native_small_edit"]: return ""
     model = r["native_edit_model"]
-    return (f"an edit of {r['small_task_calls']} or fewer tool calls on a native {CLAUDE_RUNG[model]} subagent "
+    return (f"an edit of {r['small_task_calls']} or fewer tool calls on a native {RUNG_NAME[CLAUDE_RUNG[model]]} subagent "
             f"(model {model}) with a short brief")
+
+def read_delegate(r: dict | None = None) -> str:
+    """The Junior route for read-only work and test runs; code edits never take it by default (D78, D108)."""
+    r = _roles(r)
+    return (f"Send read-only scouts over {r['small_task_calls']} tool calls and triage to a {r['read_delegate_model']} "
+            "subagent; test runs with a failure digest to luna.")
 
 def gate_line(r: dict | None = None) -> str:
     r = _roles(r); n = r["small_task_calls"]
     if not r["native_small_edit"]:
-        return f"Keep routine reads of {n} or fewer tool calls local. For delegated edits, use authorized dispatch."
-    return (f"Keep routine reads of {n} or fewer tool calls local. In Claude Code, prefer "
+        return (f"Keep routine reads of {n} or fewer tool calls local. {read_delegate(r)} "
+                "For delegated edits, use authorized dispatch.")
+    return (f"Keep routine reads of {n} or fewer tool calls local. {read_delegate(r)} In Claude Code, prefer "
             f"{native_edit(r)} when the gate permits it. Verify the result yourself.")
 
 def free_diff_line(r: dict | None = None) -> str:
@@ -160,13 +178,14 @@ def free_diff_line(r: dict | None = None) -> str:
 
 def show_lines(r: Roles) -> list[str]:
     """One line per item: key=value (default|settings)."""
-    return [f"role {k}={json.dumps(r[k])} ({r.sources[k]})" for k in DEFAULTS]
+    return [f"role {k}={json.dumps(RUNG_NAME[r[k]].lower() if k == 'write_rung' else r[k])} ({r.sources[k]})" for k in DEFAULTS]
 
 ROUTE_LINE = (
     "Use Claude Code Agent when it offers the requested model and the agent gate permits it."
 )
 CODEX_ROUTE_LINE = (
     "Use Codex native subagents when the session permits delegation and offers the requested model. "
+    "Send test runs and scouts to luna. "
     "Use agents-inc dispatch only for authorized Claude integration tests."
 )
 GEMINI_ROUTE_LINE = (

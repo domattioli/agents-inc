@@ -64,8 +64,8 @@ class FixtureLint(unittest.TestCase):
     BAD = {
         "bad_ceo.md": ["The Owner"],
         "bad_chief_of_staff_cos.md": ["Interlocutor", "- Driver"],
-        "bad_lead.md": ["aliases Supervisor, Orchestrator"],
-        "bad_worker.md": ["alias Workhorse", "aliases Workhorse and Grunt"],
+        "bad_lead.md": ["Supervisor", "Orchestrator"],  # D110: Orchestrator is a retired rung word wherever it appears
+        "bad_worker.md": ["Workhorse", "Grunt"],  # D110: the old rung words are lint aliases
         "bad_supervisor.md": ["Supervisor"],
         "bad_supervisor_sentence_start.md": ["Supervisor"],
         "bad_one_rung_up.md": ["one rung up"],
@@ -74,7 +74,8 @@ class FixtureLint(unittest.TestCase):
         "bad_rung.md": ["Tier:", "mid-tier"],
         "bad_plural.md": ["Supervisors", "Interlocutors", "The Owners", "Tiers:"],
         "bad_tier_owner_forms.md": ["| Tier |", "- Owner: t", "Ultra tier", "FLASH TIER", "One Rung Up"],
-        "bad_aliases.md": ["Aliases: Workhorse, Grunt", "aka Orchestrator"],
+        "bad_aliases.md": ["Workhorse", "Grunt", "Orchestrator"],
+        "bad_old_rung_words.md": ["Executive", "Executives", "Orchestrators", "Workhorses", "Grunts"],
     }
 
     def test_each_bad_fixture_fails_with_file_line_word_replacement(self):
@@ -220,8 +221,8 @@ class CanonShape(unittest.TestCase):
         m = re.search(rf"^\| \*\*{re.escape(term)}\*\*[^\n]*$", text, re.M)
         return m.group(0) if m else ""
 
-    def test_orchestrator_row_has_no_dispatch_or_family(self):
-        row = self.row(read("CONTEXT.md"), "Orchestrator")
+    def test_senior_row_has_no_dispatch_or_family(self):
+        row = self.row(read("CONTEXT.md"), "Senior")
         self.assertTrue(row)
         self.assertNotRegex(row.lower(), r"dispatches|family")
 

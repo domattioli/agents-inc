@@ -220,3 +220,30 @@ class WiringTest(_Home):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuestAutoWarningTest(_Home):
+    SCRATCH = "refuses its Bash calls"
+
+    def call(self, subagent, mode, session):
+        data = payload("review code", session=session)
+        data["tool_input"]["subagent_type"] = subagent
+        if mode: data["permission_mode"] = mode
+        result, _ = self.run_hook("agent-nudge", data)
+        self.assertNotEqual(self.decision(result), "deny")
+        return self.context(result)
+
+    def test_warns_for_guest_types_in_auto_mode_only(self):
+        for i, kind in enumerate(("agents-inc:terra", "agents-inc:luna", "agents-inc:sol", "agents-inc:astra")):
+            self.assertIn(self.SCRATCH, self.call(kind, "auto", f"w{i}"))
+        # The once-per-session nudge already fired for w0; the warning still comes on a later call.
+        self.assertIn(self.SCRATCH, self.call("agents-inc:terra", "auto", "w0"))
+        self.assertNotIn(self.SCRATCH, self.call("agents-inc:terra", "default", "d1"))
+        self.assertNotIn(self.SCRATCH, self.call("agents-inc:terra", None, "d2"))
+        self.assertNotIn(self.SCRATCH, self.call("general-purpose", "auto", "d3"))
+        self.assertNotIn(self.SCRATCH, self.call("claude", "auto", "d4"))
+
+    def test_text_names_bash_refusal_and_never_claims_a_scratchpad(self):
+        self.assertIn("Write and Edit calls work inside the session's working directories", hook.GUEST_AUTO_WARNING)
+        self.assertIn("allow rule does not change that", hook.GUEST_AUTO_WARNING)
+        self.assertNotIn("scratchpad", hook.GUEST_AUTO_WARNING)

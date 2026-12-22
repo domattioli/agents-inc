@@ -51,13 +51,14 @@ for phase_id in "$@"; do
         continue
     fi
 
-    skill_path="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/$skill_dir/SKILL.md"
+    resolver="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/resolve_skill.py"
+    skill_path=$(python3 "$resolver" "$phase_id" 2>/dev/null) || skill_path=""
 
     if [[ -f "$skill_path" ]]; then
-        echo "[OK] $phase_id → $skill_dir/SKILL.md"
+        echo "[OK] $phase_id → $skill_path"
         PASSED=$((PASSED+1))
     else
-        echo "[MISS] $phase_id → $skill_dir/SKILL.md (not found)"
+        echo "[MISS] $phase_id → $skill_dir/SKILL.md (not found; check SPECKIT_SKILL_ROOTS and python3)"
         FAILED=$((FAILED+1))
     fi
 done

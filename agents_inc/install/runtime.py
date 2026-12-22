@@ -4,11 +4,13 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
 from pathlib import Path
 
+from .paths import codex_home
 from .live_events import _stream_run
 from .read_denylist import DENY_PATHS_ENV, SECRET_READ_GLOBS, encode_deny_paths, override_deny_paths
 
@@ -52,13 +54,19 @@ def load_model_map(roster: Path | None = None, env: dict | None = None) -> dict[
         from .paths import InstallPaths
         roster = InstallPaths.for_home(Path(env.get("HOME") or Path.home())).roster
     sources = []
-    if Path(roster).is_file(): sources.append((f"roster {roster}", lambda: _read_map(str(roster))))
+    try:
+        if stat.S_ISREG(Path(roster).stat().st_mode):
+            sources.append((f"roster {roster}", lambda: _read_map(str(roster))))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        print("WARN: ignoring unreadable roster; using defaults", file=sys.stderr)
     if env.get("AGENTS_INC_MODEL_MAP"): sources.append(("AGENTS_INC_MODEL_MAP", lambda: _read_map(env["AGENTS_INC_MODEL_MAP"])))
     for label, read in sources:
         try:
             merged.update(read())
-        except (OSError, ValueError) as exc:
-            print(f"WARN: ignoring malformed model map from {label}: {exc}; using defaults", file=sys.stderr)
+        except (OSError, ValueError):
+            print(f"WARN: ignoring malformed model map or unreadable source from {label}; using defaults", file=sys.stderr)
     return merged
 
 
@@ -91,7 +99,7 @@ def resolve_executable(name: str, search_path: str | None = None) -> Path:
     return path
 
 
-# D49: Codex tool access by rung. Grunt (luna) and unknown aliases stay tool-free (fail closed).
+# D49: Codex tool access by rung. Junior (luna) and unknown aliases stay tool-free (fail closed).
 TOOL_RUNGS = {"astra": "Executive", "sol": "Orchestrator", "terra": "Workhorse"}
 # D49.1: luna gets the shell tool only on an explicit --tools; it stays off by default and never leads.
 TOOL_OPT_IN = ("luna",)
@@ -188,7 +196,7 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     # copies its PNG into cwd. Codex skills (imagegen and others) are instruction files the model reads with
     # shell commands. Read only; the rest of ~/.codex (auth.json, config, sessions) stays unreadable.
     for name in CODEX_READABLE:
-        grants[_toml_key(Path(os.path.realpath(home)) / ".codex" / name)] = "read"
+        grants[_toml_key(codex_home(os.path.realpath(home)) / name)] = "read"
     for name in HARD_DENY:
         grants[f'"{os.path.realpath(home)}/{name}"'] = "none"
     for path in extra_read:  # e.g. the dispatch snapshot outside cwd; files only
@@ -200,9 +208,9 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     # Exact denies last so no later read/write grant (cwd, extra_read, extra_write) can reopen them (sol 0.9.0 #1, #2).
     if read_parity:
         custom_home = os.environ.get("CODEX_HOME")
-        auth_homes = [Path(os.path.realpath(home)) / ".codex"] + ([Path(os.path.realpath(custom_home))] if custom_home else [])
-        for codex_home in auth_homes:
-            grants[_toml_key(codex_home / "auth.json")] = "none"
+        auth_homes = [codex_home(os.path.realpath(home))] + ([Path(os.path.realpath(custom_home))] if custom_home else [])
+        for auth_home in auth_homes:
+            grants[_toml_key(auth_home / "auth.json")] = "none"
         for path in override_deny_paths():  # D99 overrides, plus paths a scrubbed broker env carries
             grants[_toml_key(path)] = "none"
     return grants
@@ -330,7 +338,7 @@ def lead_codex_home(slug: str) -> Path:
     """Isolated CODEX_HOME for a broker Lead: only auth.json and sessions (symlinks) and a one-line config.toml,
     so the operator's MCP servers and config never load. Never copies or reads auth.json. Caller removes it
     with shutil.rmtree (does not follow symlinks)."""
-    real = Path.home() / ".codex"
+    real = real_codex_home()
     auth = real / "auth.json"
     if not auth.is_file():
         raise FileNotFoundError(f"WB_CODEX_AUTH_MISSING: {auth} not found; log in to Codex first")
@@ -451,7 +459,7 @@ CATALOG_WARM_COMMAND = 'codex debug models > /dev/null'
 def real_codex_home() -> Path:
     """The operator's Codex home, the directory lead_codex_home links auth.json from. CODEX_HOME is not followed, so the
     catalog source and the credential source are always the same directory."""
-    return Path.home() / ".codex"
+    return codex_home(Path.home())
 
 
 def cache_entry(cache: dict, slug: str) -> dict | None:
@@ -529,7 +537,7 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
     temp dir for tool commands, set as TMPDIR and as the zsh here-document prefix (TMPPREFIX)."""
     slug = (model_map if model_map is not None else load_model_map()).get(model, model if model in supported_efforts else None)
     if not slug:
-        raise ValueError(f"unknown Codex model alias: {model}")
+        raise ValueError(f"unknown Codex model alias: {model}; free slugs: FREE_MODELS in agents_inc/install/free_launch.py")
     if effort not in supported_efforts.get(slug, []):
         raise ValueError(f"unsupported effort {effort!r} for {slug}")
     if not executable.is_absolute():
@@ -646,14 +654,43 @@ def _run_streaming(argv, prompt, env, extra, on_line, on_start=None) -> subproce
     return _run_with_deadline(argv, prompt, env, None, extra, on_line, on_start)
 
 
+# Opt-in subscription billing boundary (run_codex subscription_only=True). The keys go into the isolated home's
+# config.toml and onto every command line (login check, exec, resume), so a resumed thread cannot change provider.
+SUBSCRIPTION_CONFIG = ('forced_login_method="chatgpt"', 'model_provider="openai"')
+SUBSCRIPTION_ARGS = [a for item in SUBSCRIPTION_CONFIG for a in ("-c", item)]
+CHATGPT_LOGIN_LINE = "Logged in using ChatGPT"
+LOGIN_CHECK_TIMEOUT_S = 30
+
+
+def chatgpt_login_refusal(executable: Path, env: dict, cwd: Path, timeout_s: float | None = None) -> int | None:
+    """None only when `codex login status` under env clearly reports a ChatGPT login; else the exit code to return.
+    Codex's output is never echoed: an API-key login prints part of the key."""
+    limit = min(timeout_s, LOGIN_CHECK_TIMEOUT_S) if timeout_s else LOGIN_CHECK_TIMEOUT_S
+    result = _run_with_deadline([str(executable), *SUBSCRIPTION_ARGS, "login", "status"], "", env, limit,
+                                {"cwd": str(cwd)})
+    if result.returncode == 124:
+        sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: `codex login status` timed out; no prompt sent\n")
+        return 124
+    lines = [line.strip() for line in f"{result.stdout}\n{result.stderr or ''}".splitlines() if line.strip()]
+    # Codex warns on stderr for a CODEX_HOME under the temp directory; warnings are the only other lines accepted.
+    said = [line for line in lines if not line.startswith("WARNING:")]
+    if result.returncode != 0 or said != [CHATGPT_LOGIN_LINE]:
+        sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: Codex did not confirm a ChatGPT login; no prompt sent\n")
+        return 3
+    return None
+
+
 def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, supported_efforts: dict[str, list[str]],
               no_tools: bool = False, write: bool = False, tools: bool = False, write_dir: Path | None = None,
               env: dict | None = None, lead_dir: Path | None = None, home_repo: str | None = None,
               extra_deny: tuple = (), isolate_home: bool = False, thread_out: dict | None = None,
               resume_thread: str | None = None, worker: tuple | None = None, extra_read: tuple = (),
               network: bool = False, timeout_s: float | None = None, on_line=None, host_tools: bool = False,
-              on_start=None, no_extensions: bool = False, read_parity: bool = False) -> int:
-    """timeout_s: kill the child's process group after that many seconds and return 124 (None: no deadline).
+              on_start=None, no_extensions: bool = False, read_parity: bool = False,
+              subscription_only: bool = False) -> int:
+    """subscription_only: run in an isolated home forced to the ChatGPT login and the openai provider, with a scrubbed
+    env, and send no prompt unless `codex login status` confirms that login (exit 3 otherwise).
+    timeout_s: kill the child's process group after that many seconds and return 124 (None: no deadline).
     on_line (spec 027): called with each JSONL stdout line while the child runs; json mode only.
     thread_out (D54): run with `--json -o`, store the thread id in thread_out["thread_id"], and write the last
     message, not the JSONL, to stdout. resume_thread: continue that thread with the prompt as the next turn."""
@@ -667,8 +704,11 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     model_map = load_model_map()
     slug = model_map.get(model, model if model in supported_efforts else None)
     if not slug:
-        raise ValueError(f"unknown Codex model alias: {model}")
+        raise ValueError(f"unknown Codex model alias: {model}; free slugs: FREE_MODELS in agents_inc/install/free_launch.py")
 
+    if subscription_only and (lead_dir is not None or write_dir is not None or worker is not None
+                              or host_tools or network):
+        raise ValueError("subscription_only excludes --lead, --run-dir, --host-tools, --network and the broker Worker")
     if lead_dir is not None:
         if no_tools:
             raise ValueError("--lead excludes --no-tools")
@@ -703,7 +743,8 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             sys.stderr.flush()
             return 3
     # A host-tools run loads no operator MCP server or config either (spec 028 FR-013): the Lead's isolated home.
-    lead_home = lead_codex_home(slug) if (lead_dir is not None or isolate_home or host_tools) else None
+    lead_home = (lead_codex_home(slug)
+                 if (lead_dir is not None or isolate_home or host_tools or subscription_only) else None)
     cleanup_failed = False
     out_dir = tool_tmp = None
     try:
@@ -724,13 +765,39 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
                          **({"codex_home": "isolated"} if lead_home is not None else {})}) + "\n")
         deny = tuple(extra_deny)
         if lead_home is not None:
-            if lead_dir is not None:
+            if subscription_only:  # minimal env: no API credential or provider override reaches Codex
+                env = lead_env(executable, lead_home, env)
+                with (lead_home / "config.toml").open("a", encoding="utf-8") as config:
+                    config.write("".join(f"{item}\n" for item in SUBSCRIPTION_CONFIG))
+            elif lead_dir is not None:
                 env = lead_env(executable, lead_home, env)
                 deny += (Path(lead_dir).resolve(),)  # the run directory is broker-owned: unreadable to the Lead
             else:  # a broker-launched Worker keeps its scrubbed env; only CODEX_HOME is added
                 env = {**(os.environ if env is None else env), "CODEX_HOME": str(lead_home)}
             if not host_tools:  # a tool-free run has no tool to deny; the deny profile would replace `-s read-only`
                 deny += (lead_home,)
+        elif "CODEX_HOME" in (os.environ if env is None else env):  # D105: no isolated home, so no inherited profile
+            env = {k: v for k, v in (os.environ if env is None else env).items() if k != "CODEX_HOME"}
+        if subscription_only:
+            # Project config can redefine providers or ChatGPT endpoints. Until effective
+            # config provenance is independently proven, refuse it rather than infer safety
+            # from CLI precedence. Never open the config (it may contain credentials).
+            workspace = Path(cwd).resolve()
+            for directory in (workspace, *workspace.parents):
+                project_config = directory / ".codex" / "config.toml"
+                try:
+                    project_config.lstat()
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_CONFIG: cannot inspect workspace Codex config; no prompt sent\n")
+                    return 3
+                sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_CONFIG: workspace/ancestor Codex config present; no prompt sent\n")
+                return 3
+        if subscription_only:  # before the prompt is read or any exec starts
+            refusal = chatgpt_login_refusal(executable, env, cwd, timeout_s)
+            if refusal is not None:
+                return refusal  # the finally block removes the isolated home
         prompt = prompt_stream.read()  # text, never the stream: StringIO has no fileno
         extra = {}
         if resume_thread is not None:
@@ -747,6 +814,8 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
                                     lead_dir, deny, lead_home, home_repo, json_out, worker, extra_read=extra_read,
                                     network=network, tool_tmp=tool_tmp, host_tools=host_tools, host_catalog=host_catalog,
                                     no_extensions=no_extensions, read_parity=read_parity)
+        if subscription_only:
+            argv[-1:-1] = SUBSCRIPTION_ARGS  # before the "-" or PROMPT positional, on start and resume alike
         line_cb = on_line if json_mode else None  # Lead runs (no --json) get lifecycle events only
         if timeout_s:
             result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start)

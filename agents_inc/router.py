@@ -106,8 +106,11 @@ def pick_model_chain(task: str, tier: str, available: set[str], workspace_author
                      exclude_provider: str | None = None,
                      prefer_provider: str | None = None, local_authorized: bool = False,
                      local_only: bool = False, *, benchlm_snapshot: str | Path | None = None,
-                     benchlm_job: str | None = None) -> tuple[Route, ...]:
-    """Return bounded candidates in retry order. OpenRouter auto:free is always last."""
+                     benchlm_job: str | None = None,
+                     providers: frozenset[str] | None = None) -> tuple[Route, ...]:
+    """Return bounded candidates in retry order. OpenRouter auto:free is always last.
+
+    `providers`, when given, limits the chain to those providers (a caller that can only run some)."""
     if tier not in _TABLE["tiers"]:
         return ()
     from . import free_health
@@ -134,6 +137,8 @@ def pick_model_chain(task: str, tier: str, available: set[str], workspace_author
     for provider in order:
         if provider not in available or provider == exclude_provider:
             continue
+        if providers is not None and provider not in providers:
+            continue
         if provider == "ollama":
             # ollama gated on local_authorized instead of workspace_authorized; explicit selection required
             if not (prefer_provider == "ollama" or local_only) or not local_authorized or task not in _TABLE["optional_allowed_tasks"]:
@@ -150,9 +155,10 @@ def pick_model_chain(task: str, tier: str, available: set[str], workspace_author
 def pick_model(task: str, tier: str, available: set[str], workspace_authorized: bool,
                exclude_provider: str | None = None, prefer_provider: str | None = None,
                local_authorized: bool = False, local_only: bool = False, *,
-               benchlm_snapshot: str | Path | None = None, benchlm_job: str | None = None) -> Route | None:
+               benchlm_snapshot: str | Path | None = None, benchlm_job: str | None = None,
+               providers: frozenset[str] | None = None) -> Route | None:
     chain = pick_model_chain(task, tier, available, workspace_authorized,
                              exclude_provider, prefer_provider, local_authorized=local_authorized,
                              local_only=local_only, benchlm_snapshot=benchlm_snapshot,
-                             benchlm_job=benchlm_job)
+                             benchlm_job=benchlm_job, providers=providers)
     return chain[0] if chain else None

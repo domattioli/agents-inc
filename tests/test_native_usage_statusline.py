@@ -10,6 +10,9 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts/statusline.d"))
+import collect_usage  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -104,6 +107,47 @@ class PaceColourTest(unittest.TestCase):
         self.assertEqual(self._run('modelpace 3600 600 "0.5 0 0 0 0 null null null null"')[0], "NA")  # no pace rate
         self.assertEqual(self._run('modelpace 3600 600 "0 0 0 0 0 1.0 28 80 10"')[0], "NA")           # zero equiv cost
 
+
+
+class GuestSessionColumnTest(unittest.TestCase):
+    """SESS for gpt-* guests: hook rows stored under backend claude are OpenAI and scoped to the session."""
+
+    def _collect(self, rows):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+            ts = (now - datetime.timedelta(minutes=5)).isoformat()
+            db = home / "usage.db"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("create table usage(uid,ts,day,backend,model,input_tokens,output_tokens,cache_read,cache_write,reasoning)")
+                for uid, backend, model, i, o, cr in rows:
+                    conn.execute("insert into usage values(?,?,?,?,?,?,?,?,0,0)", (uid, ts, now.date().isoformat(), backend, model, i, o, cr))
+                conn.commit()
+            transcript = home / "s.jsonl"
+            usage = {"input_tokens": 100, "output_tokens": 50, "cache_read_input_tokens": 1000}
+            transcript.write_text(json.dumps({"type": "assistant", "message": {"id": "msg_hook_mine", "model": "gpt-6-luna", "usage": usage}}) + "\n", encoding="utf-8")
+            prices = home / "prices.json"
+            prices.write_text(json.dumps({"models": {"claude-haiku-4-5": {"input": 1.0, "output": 5.0, "cache_read": 0.1, "cache_write": 1.25}}}), encoding="utf-8")
+            config = home / "config.json"
+            config.write_text(json.dumps({"openai_price_estimates": {"gpt-6-luna": "claude-haiku-4-5"}}), encoding="utf-8")
+            out = home / "out.json"
+            subprocess.run([sys.executable, str(ROOT / "scripts/statusline.d/collect_usage.py"), "--usage-db", str(db), "--out", str(out),
+                            "--session-id", "sid", "--transcript", str(transcript), "--prices", str(prices), "--config", str(config),
+                            "--session-start", str(int(now.timestamp()) - 3600), "--force"],
+                           env={**os.environ, "HOME": tmp}, check=True, capture_output=True)
+            return json.loads(out.read_text(encoding="utf-8"))["models"]
+
+    def test_guest_row_is_openai_with_session_tokens_cost_and_scope(self):
+        row = self._collect([("msg_hook_mine", "claude", "gpt-6-luna", 100, 50, 1000),
+                             ("msg_hook_other", "claude", "gpt-6-luna", 900, 900, 9000)])["gpt-6-luna"]
+        self.assertEqual(row["provider"], "openai")
+        self.assertEqual(row["session"]["tokens"], 1150)  # the other session's hook row is left out
+        self.assertAlmostEqual(row["session"]["cost"], (100 * 1.0 + 50 * 5.0 + 1000 * 0.1) / 1e6)
+
+    def test_free_model_id_stays_off_openai(self):
+        self.assertEqual(collect_usage.model_provider("codestral-latest", ["codestral-latest", "gpt-6-luna"], ["gpt-6-luna"]), "claude")
+        self.assertEqual(collect_usage.model_provider("gpt-6-luna", ["gpt-6-luna"], ["gpt-6-luna"]), "openai")
+        self.assertEqual(collect_usage.model_provider("claude-opus-5-5", ["claude-opus-5-5"], []), "claude")
 
 if __name__ == "__main__":
     unittest.main()

@@ -105,7 +105,7 @@ function storedView(on: On, shape: string, value: unknown) {
 const ROOT = '.scratch/agents-inc-runs'
 const runFiles = (name: string, model: string, outcome: string | null, task: string): Record<string, string> => ({
   [`${ROOT}/${name}/run.json`]: JSON.stringify({ run_id: name, model, kind: 'claude', outcome, reason: null }),
-  [`${ROOT}/${name}/slots.json`]: JSON.stringify({ MODEL: model, ROLE: 'Workhorse (sonnet)', TASK: task }),
+  [`${ROOT}/${name}/slots.json`]: JSON.stringify({ MODEL: model, ROLE: 'Associate (sonnet)', TASK: task }),
 })
 const failedRun = (hhmmss: string, hash: string) => {
   const name = `20991112T${hhmmss}Z-sonnet-${hash}`
@@ -519,7 +519,7 @@ test('lost: a lost run is listed each poll but not read again until a file chang
   expect(world.reads!.some(p => p.endsWith(`${LIVE}/run.json`))).toBe(true)
 })
 
-test('station from the task verb first: a real Workhorse ROLE with "review PR 212" and "draft README"', async ($, on) => {
+test('station from the task verb first: a real Associate ROLE with "review PR 212" and "draft README"', async ($, on) => {
   const rev = '20991112T120100Z-sonnet-rev001'
   const drf = '20991112T120200Z-sonnet-drf001'
   const files = {
@@ -835,7 +835,7 @@ test('pass 3: the feed lists delegates newest first', async ($, on) => {
     expect(rows[1].text.endsWith(' running')).toBe(true)
     expect(rows[2].props.dimColor).toBe(true)
     // the role column: dim on a running row and on a failed row too (Plan has no known rung: blank), word of the rung otherwise
-    const roles = (await ui.findAll({ type: 'Text', text: /^workhorse\s*$/ } as any)) as any[]
+    const roles = (await ui.findAll({ type: 'Text', text: /^associate\s*$/ } as any)) as any[]
     expect(roles.length).toBe(1)
     expect(roles[0].props.dimColor).toBe(true)
     await ui.unmount()
@@ -890,7 +890,7 @@ test('role column is dim on running, failed and finished rows; blank for an unkn
   const clock = await start($, on, world)
   await clock.advance(1000)
   const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
-  for (const word of ['grunt', 'orchestrator', 'workhorse']) {
+  for (const word of ['junior', 'senior', 'associate']) {
     const hit = ((await ui.findAll({ type: 'Text', text: new RegExp('^' + word + '\\s*$') } as any)) as any[])
     expect(hit.length).toBe(1)
     expect(hit[0].props.dimColor).toBe(true)
@@ -898,7 +898,7 @@ test('role column is dim on running, failed and finished rows; blank for an unkn
   const rows = ((await ui.findAll({ type: 'Text', text: /^[●✗·◐] / } as any)) as any[]).filter(r => r.text.length === 80)
   expect(rows.length).toBe(4)
   const explore = rows.find(r => r.text.includes('Explore'))
-  expect(explore.text.slice(17, 30)).toBe(' '.repeat(13)) // unknown rung: empty column, same width
+  expect(explore.text.slice(17, 27)).toBe(' '.repeat(10)) // unknown rung: empty column, same width
   await ui.unmount()
 })
 
@@ -930,7 +930,7 @@ test('prune: a station draws no delegate lines and no "+K more" in the grid and 
     for (const bodyColumns of [80, 50]) {
       const ui = await $.ui.mount({ ...MOUNT, surface, props: { ...MOUNT.props, bodyColumns } })
       expect(await ui.find({ type: 'Text', text: /^Mission map$/ })).toBeTruthy()
-      expect(await ui.find({ type: 'Text', text: /^\S.* · (\?|executive|orchestrator|workhorse|grunt) · (running|review|done|failed|lost|paused)$/ })).toBeFalsy()
+      expect(await ui.find({ type: 'Text', text: /^\S.* · (\?|principal|senior|associate|junior) · (running|review|done|failed|lost|paused)$/ })).toBeFalsy()
       expect(await ui.find({ type: 'Text', text: /^\+\d+ more$/ })).toBeFalsy()
       expect(await ui.find({ type: 'Text', text: /Build/ })).toBeTruthy() // the station title stays
       expect(await ui.find({ type: 'Text', text: /✗/ })).toBeTruthy() // so does the count

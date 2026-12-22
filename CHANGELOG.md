@@ -6,6 +6,71 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
+- The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
+
+### Added
+
+- `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
+- `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
+- A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
+- `scripts/agy_run.py` runs `agy` headless and records the token counts it returns, so those calls show in the status line. A call with no usage records nothing.
+- An Antigravity adapter sends text-only briefs to Google subscription models through `agy`, with a workspace data grant, size and time limits and no paid fallback.
+- `agents-inc freehand guide|run` starts Codex delegates from Freehand through Bash. The run uses an isolated home forced to the ChatGPT login and sends no prompt unless `codex login status` confirms it.
+- Freehand gets a status panel adapter, a run watch that lists dispatch `run.json` records, and an ask-user-question bridge.
+- `render_dispatch.py --prompt-mode extensive|compact|reference` and a private prompt audit compare prompt sizes. The default stays `extensive`.
+- `agents-inc ledger append --evidence <url-or-path>` (repeatable) stores pointers to a delegate's output on the return row. A pointer is never fetched or checked and never counts as a verdict (#250).
+- `agents-inc run --prompt-file <path>` reads the prompt from a file instead of stdin. A missing or non-regular file exits 2 before any model call (#234).
+- `agents-inc run --model <free slug>` sends your prompt unchanged as one message to a free Gemini, Mistral or OpenRouter model and prints only the reply. It writes a usage record (`usage.json` in a run directory, and `--usage-out <file>`), counts toward the daily cap and exits 75 at the cap. `--classification` checks a `native deny` record and a confidential grant. `agents-inc caps` shows each cap and today's count, and a `daily_caps` setting in `settings.json` overrides the cap for every free route (#244).
+
+### Breaking
+
+- Gates no longer get the full environment. They get a fixed list of names and never a name with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A gate that needs a parent variable fails until you set it with `argv: ["env", "NAME=value", ...]` (D103, #274).
+- A machine without `sandbox-exec` (Linux, Windows) ends `unverified` with reason `gates-unsandboxed` (exit 4) until you store consent: `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Consent labels the outcome line; it does not restrict code that runs as you (D103, #274).
+
+### Changed
+
+- The four rungs are now named Principal (fable, astra), Senior (opus, sol), Associate (sonnet, terra) and Junior (haiku, luna), in the docs, help text and the delegate pane. The old words (Executive, Orchestrator, Workhorse, Grunt) still work everywhere a rung word is read: settings, ledger rows, request files, `--tier junior` (`--tier grunt`), `models chain principal=` (`executive=`) and `--rung`. Stored values and setting keys keep their old spelling, so no install needs a migration. Naming only; no routing or limit changes (D110, #297).
+- The dispatch gate line now sends read-only scouts longer than three tool calls, triage and test runs to the cheap tier (haiku, and luna for test runs). Code edits still go to sonnet. New setting `roles.read_delegate_model` (`"haiku"` or `"sonnet"`) picks the scout model (D108).
+- The Codex route line names luna for test runs and scouts.
+- The speckit pipeline runs `implement` on sonnet and escalates to opus. `checklist`, `tasks-to-issues` and `split` stay on haiku. This ends a clash between the pipeline text and the role defaults (D108).
+- QUICKREF and `docs/governance/ROUTING-RANKING.md` list the tasks the cheap tier owns.
+- The pasted dispatch header and two slot labels are 31% shorter: 3,150 characters against 4,599, with every lint marker and the training opt-out line kept. `tests/test_prompt_budget.py` holds the limit of 3,219 (D106).
+- A Codex guest agent (luna, terra, sol, astra) gets a prompt about 67% smaller: 27,168 characters against 83,241 on a synthetic fixture of 153 tools. It gets every instruction file at up to 12,000 characters each, full entries for the core tools and the tools the brief names, names only for the rest, and a short sandbox note. The first call to a name-only tool is held until its full entry is sent. Deferred tools are out of reach (D106).
+- `hooks/native/prompt-budget.test.ts` fails when a guest prompt part grows past its limit and names the part and its size (D106).
+- README states the license limits, pipx and virtual-environment steps and what each operating system isolates (#281).
+- Status line table headers default to `CLAUDE`, `OPENAI` and `GEMINI`, and you can rename them.
+- Model names are colored by tier, and Gemini rows show the model version. Claude models served through `agy` count under `GEMINI`, not `CLAUDE`.
+- One word per concept (D107): `Planner`, `Executor`, `Reviewer` and `Scout` name tasks, "harness" names the agent CLI, and `Freehand` names only the Freehand harness.
+
+### Fixed
+
+- A dispatch that names no helper models no longer gets a helper budget. With `ALLOWLIST` blank or `none` and no `FAN_OUT`, the prompt said "do all work yourself" and also allowed 4 or 6 Workers; the default is now zero. An explicit `FAN_OUT` still wins (D113, #305).
+- The status line `CTX` gauge no longer scales the percentage a second time on Claude Code 2.1.336 and later, so it no longer reads far too high.
+- The price file charges `claude-sonnet-5-5` cache reads at $0.10 per million tokens instead of $0.20.
+- Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
+- The speckit pipeline preflight finds skills through `SPECKIT_SKILL_ROOTS`.
+- An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
+- The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
+- A brief draft with both a bad citation and an uncited sentence ends `returned`, not `needs-review`. The receipt still lists the uncited sentences (#255).
+- Cancel stops a resumed turn that still runs; before, it printed `nothing to cancel` (#276).
+- The bridge records usage before it writes the reply (#277).
+- A settings change during unsandboxed gates ends `unverified` with reason `consent-changed` (#274).
+- The outcome line and `run.json` say `review=none` and `accepted=not-recorded` on the dispatch route, and name `sandbox=` for the gates (#279).
+- Checker scripts in a checkout load only with `AGENTS_INC_CHECKOUT_SCRIPTS=1` on a direct CLI call. The MCP server and `scripts/agents-inc` start the installed package with `-P` and a replaced `PYTHONPATH` (D104, #275).
+- Cancel tells a denied signal (`cancel-denied`) and an unknown process state (`cancel-unknown`) from success, and marks a run cancelled only after the group is gone (#276).
+- The bridge answers HTTP 502 `empty-reply` or `reply-unreadable` when Codex exits 0 with a blank or unreadable reply (#277). The bridge reads the reply as UTF-8 on every system.
+- `CODEX_HOME` is not followed: one resolver, `agents-inc doctor` warns `CODEX_HOME_IGNORED`, the secret denies stay (D105, #278).
+- The doctor reports a Claude login it cannot read as `could-not-test` (#281). The pipeline receipt names the reviewing model and `accepted=not-recorded` (#279).
+- The status line SESS column for GPT models shows this session's guest-agent tokens and cost; it was always 0.
+- The status line's Claude, Codex and Gemini usage and quota figures are corrected. A Gemini 5-hour bar shows `LOCK` with a countdown when the 7-day quota is used up.
+
+- Auto-mode refusals of guest agent writes: auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls outside the session scratchpad, so they are refused every time. The native loop now stops at the first refusal (it waited for three) and says it is not an outage. In auto mode a guest agent's prompt carries a note to do read and review work and return changes as a diff, and the Agent hook warns before such a spawn. One recorded stop reroutes Codex write dispatch to the Claude rung (terra to sonnet, sol and astra to opus, luna to haiku) for the rest of that session only; there is no time window and a new session starts clean. The stop hand-back still carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap).
+
+- The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
+
 ## [0.10.0] — 2026-12-09
 
 This release lets a lower rung call a higher rung, and makes slot `EFFORT` set the real effort. Install now sets the guest agent type switches, and DelegateAgent saves each reply to a file and reports a usage limit first. It also fixes native delegates that stopped on the first classifier no-verdict error.

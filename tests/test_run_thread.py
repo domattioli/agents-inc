@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,19 +41,20 @@ class RunThreadTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         fake = self.dir / "codex"
-        fake.write_text(FAKE, encoding="utf-8")
+        fake.write_text(FAKE.replace("#!/usr/bin/env python3", f"#!{sys.executable}", 1), encoding="utf-8")
         fake.chmod(0o755)
         self.receipt = InstallReceipt(release_hash="a" * 64, python_path=Path("/usr/bin/python3").absolute(), codex_path=fake)
         self.log = self.dir / "argv.jsonl"
-        env = mock.patch.dict(os.environ, {"FAKE_ARGV_LOG": str(self.log)})
+        env = mock.patch.dict(os.environ, {"FAKE_ARGV_LOG": str(self.log), "HOME": str(self.dir), "TMPDIR": str(self.dir)})
         env.start()
         self.addCleanup(env.stop)
+        os.environ.pop("AGENTS_INC_MODEL_MAP", None)
 
     def run_thread(self, thread_file, message="hello"):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = run_codex_thread(thread_file, "astra", "medium", self.dir, io.StringIO(message), self.receipt,
-                                  {"gpt-6.2-astra": ["medium"]}, no_tools=True)
+                                  {"gpt-6.3-astra": ["medium"]}, no_tools=True)
         return rc, out.getvalue(), err.getvalue()
 
     def calls(self):
@@ -294,6 +296,11 @@ class BurnWatchTest(unittest.TestCase):
 
 
 class RunThreadCliTest(unittest.TestCase):
+    def setUp(self):  # these cases test argument routing, not the in-sandbox refusal of `run`
+        patch = mock.patch.dict(os.environ, {"SANDBOX_RUNTIME": "", "CODEX_SANDBOX": ""})
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_run_timeout_reaches_run_codex_thread(self):
         from agents_inc.install import cli
         with tempfile.TemporaryDirectory() as raw, mock.patch.object(cli, "InstallReceipt") as receipt, \
@@ -304,6 +311,34 @@ class RunThreadCliTest(unittest.TestCase):
                                "--thread", f"{raw}/t"])
         self.assertEqual(rc, 0)
         self.assertEqual(run.call_args.kwargs["timeout_s"], 60.0)
+
+    def _run_prompt_file(self, prompt_file, stdin_text="piped"):
+        from agents_inc.install import cli
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as raw, contextlib.redirect_stderr(err), \
+                mock.patch.object(cli, "InstallReceipt") as receipt, mock.patch.object(cli, "_efforts", return_value={}), \
+                mock.patch.object(cli, "run_codex", return_value=0) as run, mock.patch("sys.stdin", io.StringIO(stdin_text)):
+            receipt.load.return_value = object()
+            path = prompt_file(raw)
+            with mock.patch("pathlib.Path.exists", return_value=True):
+                rc = cli.main(["run", "--model", "astra", "--cwd", raw, "--prompt-file", path])
+        return rc, err.getvalue(), run
+
+    def test_prompt_file_replaces_stdin(self):
+        def make(raw):
+            p = Path(raw) / "p.txt"
+            p.write_text("from file\n", encoding="utf-8")
+            return str(p)
+        rc, _, run = self._run_prompt_file(make)
+        self.assertEqual(rc, 0)
+        self.assertEqual(run.call_args.args[3].read(), "from file\n")  # piped text is never read
+
+    def test_prompt_file_missing_or_not_regular_exits_2_before_model_call(self):
+        for make in (lambda raw: str(Path(raw) / "nope.txt"), lambda raw: raw):
+            rc, err, run = self._run_prompt_file(make)
+            self.assertEqual(rc, 2)
+            self.assertIn("--prompt-file", err)
+            run.assert_not_called()
 
     def test_thread_with_lead_is_rejected(self):
         from agents_inc.install import cli

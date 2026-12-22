@@ -527,7 +527,21 @@ def compound_deny(payload: object) -> str:
 
 def agent_nudge(paths: InstallPaths, payload: dict) -> str:
     """Once per session, so a run of subagent spawns is not flooded with the same reminder."""
-    return _context(_nudge_text(paths, payload))
+    return _context(_nudge_text(paths, payload), _guest_auto_warning(payload))
+
+GUEST_AUTO_WARNING = ("This agent runs on a Codex or free model. In auto mode the host refuses its Bash calls (no classifier "
+                      "verdict), and a retry or an allow rule does not change that. Its Write and Edit calls work inside the "
+                      "session's working directories. Use it for read and review work and file writes there, and a Claude "
+                      "agent for work that needs Bash.")
+
+def _guest_auto_warning(payload: dict) -> str:
+    """Warn only, never deny: the host refuses a guest agent's Bash calls in auto mode."""
+    try:
+        if payload.get("tool_name") not in AGENT_TOOLS or payload.get("permission_mode") != "auto": return ""
+        subagent = _tool_input(payload).get("subagent_type")
+        return GUEST_AUTO_WARNING if isinstance(subagent, str) and subagent in native_names.guest_types() else ""
+    except Exception:
+        return ""
 
 def _is_native(tool_input: object) -> bool:
     subagent = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
@@ -636,8 +650,8 @@ def gate_notice(paths: InstallPaths) -> str:
     lines = [f"agents-inc added hooks to {paths.home / '.claude/settings.json'}: SessionStart session-start; PreToolUse agent-nudge "
              "(Agent|Task, dispatch-shaped Bash, DelegateAgent); PostToolUse agent-done; "
              + ("UserPromptSubmit at_route; " if legacy_routes(paths) else "")
-             + 'sandbox.excludedCommands "agents-inc dispatch *" (runs outside the Bash sandbox; each delegate still gets '
-             "its own sandbox-exec, #94). agents-inc run, repair and install are run by the operator in a terminal.",
+             + 'sandbox.excludedCommands "agents-inc dispatch *" (runs outside the Bash sandbox; a Claude Worker started by the broker runs under '
+             "sandbox-exec, a direct Claude delegate does not, and Codex uses its own sandbox, #94). agents-inc run, repair and install are run by the operator in a terminal.",
              f"agent gate: {mode} ({source}). enforce allows foreground "
              f"{', '.join(sorted(GATE_ALLOW))} and registered agents-inc types."]
     if mode == "advisory":
@@ -717,7 +731,7 @@ def run(paths: InstallPaths, event: str, host: str | None, stdin=sys.stdin) -> i
                 if not out:
                     is_agent = payload.get("tool_name") in AGENT_TOOLS
                     guidance = _nudge_text(paths, payload) if is_agent else _quickref_text(paths, payload)
-                    out = _context(guidance, duplicate_check(paths, payload))
+                    out = _context(guidance, _guest_auto_warning(payload) if is_agent else "", duplicate_check(paths, payload))
         elif event == "agent-done": agent_done(paths, _payload(stdin))
         elif event == "native-observed" and host == "codex":
             from .. import host_ledger

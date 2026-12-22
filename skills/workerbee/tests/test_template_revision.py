@@ -46,14 +46,35 @@ class RenderTest(unittest.TestCase):
 
     def test_fan_out_defaults_by_rung(self):
         cases = [({}, "width 3, total 6, depth 2"), ({"MODEL": "sonnet"}, "width 2, total 4, depth 1"),
-                 ({"RUNG": "Grunt"}, "width 0, total 0, depth 0"), ({"MODEL": "fable"}, "width 3, total 6, depth 2")]
+                 ({"RUNG": "Grunt"}, "width 0, total 0, depth 0"), ({"RUNG": "Junior"}, "width 0, total 0, depth 0"), ({"MODEL": "fable"}, "width 3, total 6, depth 2")]
         for extra, want in cases:
             slots = self.example()
             slots.pop("FAN_OUT")
-            slots.update(extra)
+            slots.update(extra, ALLOWLIST="haiku")
             proc = self.render(slots)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn(f"FAN_OUT: {want}\n", proc.stdout, extra)
+
+    def test_fan_out_default_is_zero_without_allowed_models(self):
+        """D113 (#305): `none` in ALLOWLIST and a Worker budget must not meet in one prompt."""
+        for allow in (None, "  ", ["none"], "None -- do all work yourself"):
+            for model in ("fable", "opus", "sonnet"):
+                slots = self.example()
+                slots.pop("FAN_OUT")
+                slots.pop("ALLOWLIST")
+                if allow is not None:
+                    slots["ALLOWLIST"] = allow
+                with self.subTest(allow=allow, model=model):
+                    proc = self.render(slots, "--model", model)
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertIn("FAN_OUT: width 0, total 0, depth 0\n", proc.stdout)
+
+    def test_explicit_fan_out_wins_over_a_none_allowlist(self):
+        slots = self.example()
+        slots["FAN_OUT"] = "width 1, total 1, depth 1"
+        proc = self.render(slots, "--model", "sonnet")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("FAN_OUT: width 1, total 1, depth 1\n", proc.stdout)
 
     def test_example_renders_compliant(self):
         proc = self.render(self.example())

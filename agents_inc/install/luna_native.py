@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 from .hook import write_setting
-from .paths import InstallPaths
+from .paths import InstallPaths, codex_home
 from .receipt import InstallReceipt
 from .runtime import cache_entry, load_model_map
 
@@ -38,13 +38,13 @@ def codex_state(paths: InstallPaths) -> str:
     except (OSError, ValueError):
         return "missing"
     if codex is None or not codex.is_file() or not os.access(codex, os.X_OK): return "missing"
-    return "ready" if (paths.home / ".codex" / "auth.json").is_file() else "logged-out"
+    return "ready" if (codex_home(paths.home) / "auth.json").is_file() else "logged-out"
 
 
 def catalog_state(paths: InstallPaths, slug: str) -> str:
     """ok when Codex's model cache holds an entry for slug (the source of the host-tools catalog), else missing."""
     try:
-        cache = json.loads((paths.home / ".codex" / "models_cache.json").read_text(encoding="utf-8"))
+        cache = json.loads((codex_home(paths.home) / "models_cache.json").read_text(encoding="utf-8"))
         return "ok" if cache_entry(cache, slug) is not None else "missing"
     except (OSError, ValueError, AttributeError):
         return "missing"

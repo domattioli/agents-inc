@@ -8,15 +8,16 @@ import os
 import re
 import sqlite3
 import sys
+import tempfile
 import time
 
 DEFAULT_CONFIG = {
     # Padding roster only: the displayed rows are the top 4 exact model ids per provider by ALL-time tokens.
-    "claude_models": ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"],
-    "openai_models": ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
+    "claude_models": ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"],
+    "openai_models": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
     "subscriptions": {"claude": 100, "openai": 100},
     "prices_json": [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "skills", "codex-bridge", "reference", "prices.json")],
-    "openai_price_estimates": {"gpt-6.2-astra": "claude-fable-5-1", "gpt-6-astra": "claude-fable-5-1", "gpt-5.6-sol": "claude-opus-5", "gpt-5.6-terra": "claude-sonnet-5", "gpt-5.6-luna": "claude-haiku-4-5", "gpt-6.2-sol": "claude-opus-5", "gpt-6.1-sol": "claude-opus-5", "gpt-6.1-terra": "claude-sonnet-5", "gpt-6-luna": "claude-haiku-4-5"},
+    "openai_price_estimates": {"gpt-6.3-astra": "claude-fable-5-1", "gpt-6.2-astra": "claude-fable-5-1", "gpt-6-astra": "claude-fable-5-1", "gpt-5.6-sol": "claude-opus-5", "gpt-5.6-terra": "claude-sonnet-5", "gpt-5.6-luna": "claude-haiku-4-5", "gpt-6.2-sol": "claude-opus-5", "gpt-6.1-sol": "claude-opus-5", "gpt-6.1-terra": "claude-sonnet-5", "gpt-6-luna": "claude-haiku-4-5"},
     "free_price_estimate": "claude-haiku-4-5",
     "cum_default_estimate": "claude-sonnet-5",
     "usage_db": "~/.codex-bridge/usage.db",
@@ -27,6 +28,13 @@ DEFAULT_CONFIG = {
     "cache_ttl_s": 60,
     "gap_log": "~/.claude/statusline-domi.log"
 }
+
+# Claude served through Antigravity (the adapter records backend "gemini") belongs to the Gemini table: the route that
+# served the call decides, not the model id. Every native Claude query carries this clause.
+NATIVE_ONLY = "NOT (coalesce(backend,'') = 'gemini' AND coalesce(model,'') LIKE 'claude-%')"
+# Antigravity ids carry the effort ("claude-opus-5-5-low"): one model, one price.
+CLAUDE_EFFORT = re.compile(r"^(claude-[a-z]+-\d+(?:-\d+)?)-(?:low|medium|high|xhigh|max|thinking)$")
+AGY_PANEL_ID = re.compile(r"^(?:claude-|gemini-(?:\d+(?:\.\d+)?-)?(?:neon|carbon|helium|hydrogen|argon)(?:-|$))")
 
 def null_pace():
     return {"usd_per_day": None, "days": None, "hist_days": None, "all_cost": None, "source": None}
@@ -119,11 +127,12 @@ def empty_result(session_id="", now=None):
         "claude_d7": {"tokens": 0, "cost": None},
         "claude_today": {"tokens": 0, "cost": None},
         "openai_today": {"tokens": 0, "cost": None},
-        "claude_h5": {"tokens": 0, "cost": None},
+        "claude_h5": {"tokens": None, "cost": None},
         "openai_h5": {"tokens": 0, "cost": None},
         "openai_gaps": None,
         "gap_logged": None,
         "free_top4_d7": [],
+        "gemini_rows": [],
         "cum_use": {"tokens": 0, "cost": None},
         "claude_all": {"tokens": 0, "cost": None},
         "openai_all": {"tokens": 0, "cost": None},
@@ -171,6 +180,7 @@ def load_prices(price_paths):
 def strip_model_version(model_id):
     if not model_id:
         return model_id
+    model_id = CLAUDE_EFFORT.sub(r"\1", model_id)
     parts = model_id.split("-")
     if len(parts) > 1 and len(parts[-1]) == 8 and parts[-1].isdigit():
         return "-".join(parts[:-1])
@@ -190,6 +200,16 @@ def clean_current_id(model_id):
     if not model_id:
         return None
     return strip_model_version(str(model_id).split("[", 1)[0].strip()) or None
+
+def model_provider(model_id, claude_models, openai_models):
+    """claude-* ids are Claude. gpt-* guest ids are logged under backend claude, so they sit in
+    both lists and are OpenAI. Ids only in claude_models (free models) stay Claude, as before."""
+    if model_id.startswith("claude-"):
+        return "claude"
+    if model_id.startswith("gpt-"):
+        return "openai"
+    return "claude" if model_id in claude_models and model_id not in openai_models else "openai"
+
 
 def model_label(model_id):
     """claude-opus-5-5 -> 'Opus 5.5', gpt-5.6-sol -> 'GPT-5.6 Sol'; unknown ids pass through."""
@@ -457,7 +477,7 @@ def main():
                 if (now - mtime) < cache_ttl:
                     with open(out_path, "r", encoding="utf-8") as cf:
                         cdata = json.load(cf)
-                        if cdata.get("session_id") == args.session_id:
+                        if cdata.get("session_id") == args.session_id and (not args.current_claude_model or clean_current_id(args.current_claude_model) in cdata.get("models", {})):
                             sys.exit(0)
             except Exception:
                 pass
@@ -525,45 +545,69 @@ def main():
                     transcript_files.extend(glob.glob(sub_glob, recursive=True))
 
         seen_msg_ids = set()
+        # Last usage line per message id wins (a message spans several lines; an early line may be a
+        # streaming partial). Ids are deduped across the main transcript and subagent files.
+        _calls = {}
         for tf in transcript_files:
             try:
-                with open(tf, "r", encoding="utf-8") as f:
-                    for line in f:
+                with open(tf, "r", encoding="utf-8", errors="replace") as f:
+                    for n_line, line in enumerate(f):
                         if not line.strip():
                             continue
                         try:
                             row = json.loads(line)
                             if row.get("type") == "assistant":
-                                msg = row.get("message", {})
-                                msg_id = msg.get("id")
-                                if msg_id and msg_id in seen_msg_ids:
+                                msg = row.get("message") or {}
+                                usage = msg.get("usage")
+                                if not isinstance(usage, dict):
                                     continue
+                                msg_id = msg.get("id")
                                 if msg_id:
                                     seen_msg_ids.add(msg_id)
-
-                                model = msg.get("model")
-                                usage = msg.get("usage", {})
-                                # Exact version id (date suffix dropped); versions are never merged.
-                                base_model = normalize_model(model) if model else None
-                                if base_model and base_model.startswith("claude-"):
-                                    i = usage.get("input_tokens", 0) or 0
-                                    o = usage.get("output_tokens", 0) or 0
-                                    cr = usage.get("cache_read_input_tokens", 0) or 0
-                                    cw = usage.get("cache_creation_input_tokens", 0) or 0
-                                    tot = i + o + cr + cw
-                                    session_tokens_map[base_model] += tot
-                                    session_noncache_map[base_model] += i + o + cw
-                                    sess_cache["read"] += cr
-                                    sess_cache["total"] += i + cr + cw
-
-                                    c = calculate_cost(base_model, usage, prices)
-                                    if c is not None:
-                                        session_costs_map[base_model] += c
-                                        session_costs_has_val[base_model] = True
+                                _calls[msg_id or (tf, n_line)] = (msg.get("model"), usage)
                         except Exception:
                             continue
             except Exception:
                 continue
+        # Non-Claude calls in this session's transcripts (Codex-run subagents hand back gpt-* usage
+        # under msg_hook_* ids). usage.db gets them only after the throttled ingest, so the session
+        # count takes them from here and skips the matching usage.db rows.
+        transcript_other = collections.defaultdict(lambda: {"tokens": 0, "noncache": 0, "cost": 0.0, "has": False})
+        transcript_other_ids = set()
+
+        def _n(v):
+            try:
+                return int(v or 0)
+            except (TypeError, ValueError):
+                return 0
+        for _key, (model, usage) in _calls.items():
+            base_model = normalize_model(model) if isinstance(model, str) and model else None
+            if not base_model:
+                continue
+            i = _n(usage.get("input_tokens"))
+            o = _n(usage.get("output_tokens"))
+            cr = _n(usage.get("cache_read_input_tokens"))
+            cw = _n(usage.get("cache_creation_input_tokens"))
+            tot = i + o + cr + cw
+            if base_model.startswith("claude-"):
+                session_tokens_map[base_model] += tot
+                session_noncache_map[base_model] += i + o + cw
+                sess_cache["read"] += cr
+                sess_cache["total"] += i + cr + cw
+                c = calculate_cost(base_model, usage, prices)
+                if c is not None:
+                    session_costs_map[base_model] += c
+                    session_costs_has_val[base_model] = True
+            elif base_model.startswith(("gpt-", "o1", "o3", "o4")):
+                if isinstance(_key, str):
+                    transcript_other_ids.add(_key)
+                d = transcript_other[base_model]
+                d["tokens"] += tot
+                d["noncache"] += i + o + cw
+                c = calculate_cost(base_model, {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}, prices, estimates)
+                if c is not None:
+                    d["cost"] += c
+                    d["has"] = True
 
         # usage.db parsing
         db_path = expand_path(args.usage_db) if args.usage_db else expand_path(cfg.get("usage_db", ""))
@@ -573,9 +617,11 @@ def main():
         claude_pin = clean_current_id(args.current_claude_model)
         if claude_pin and not claude_pin.startswith("claude-"):
             claude_pin = None
-        openai_pin = read_codex_model(cfg.get("codex_config_toml", ""))
+        active_pin = clean_current_id(args.current_claude_model)
+        openai_pin = active_pin if active_pin and active_pin.startswith(("gpt-", "o1", "o3", "o4")) else read_codex_model(cfg.get("codex_config_toml", ""))
         cand_claude = set(session_tokens_map.keys())
         cand_openai = set()
+        cand_openai |= set(transcript_other)
         if claude_pin:
             cand_claude.add(claude_pin)
         if openai_pin:
@@ -643,6 +689,7 @@ def main():
         first_ts = {"claude": None, "openai": None, "free": None}
 
         first_by_id = {}   # exact id -> earliest epoch over usage.db rows (any backend) and Codex threads
+        agy_first = {}     # the same for agy-served Claude, kept apart
         thr_all = {}       # exact id -> {"tokens", "cost", "has"}: lifetime thread totals priced by category (rollout) or uncached input (no rollout)
 
         def note_id_first(mid, epoch):
@@ -663,6 +710,7 @@ def main():
         }
         free_top4_d7 = []
         free_windows = {k: {"tokens": 0, "equiv_cost": None} for k in ("session", "today", "d7", "d28")}
+        gemini_windows = {}  # backend gemini only, every model (the Gemini panel Σ/$ rows)
         cache_pct = {"claude": None, "openai": None}
 
         # Codex limits parsing (must happen BEFORE calculating h5 window starts)
@@ -677,46 +725,35 @@ def main():
             if matched_files:
                 matched_files.sort(key=lambda x: os.path.getmtime(x) if os.path.exists(x) else 0, reverse=True)
                 newest_files = matched_files[:500]
-                found_limit = False
+                best_at = None
                 for nf in newest_files:
-                    if found_limit:
-                        break
                     try:
-                        with open(nf, "r", encoding="utf-8") as f:
+                        # A file last written before the best observation cannot hold a newer one.
+                        if best_at is not None and os.path.getmtime(nf) < best_at:
+                            break
+                        with open(nf, "r", encoding="utf-8", errors="replace") as f:
                             lines = f.readlines()
-                            for line in reversed(lines):
-                                if "rate_limits" in line:
-                                    try:
-                                        jline = json.loads(line)
-                                        payload = jline.get("payload", {})
-                                        rls = payload.get("rate_limits")
-                                        if isinstance(rls, list):
-                                            for rl in rls:
-                                                if rl.get("limit_id") == "codex" and rl.get("primary") is not None:
-                                                    primary = rl.get("primary", {})
-                                                    secondary = rl.get("secondary", {})
-                                                    codex_res["h5"]["used_pct"] = primary.get("used_percent")
-                                                    codex_res["h5"]["resets_at"] = parse_iso_to_epoch(primary.get("resets_at"))
-                                                    codex_res["d7"]["used_pct"] = secondary.get("used_percent")
-                                                    codex_res["d7"]["resets_at"] = parse_iso_to_epoch(secondary.get("resets_at"))
-                                                    codex_res["observed_at"] = parse_iso_to_epoch(jline.get("timestamp"))
-                                                    found_limit = True
-                                                    break
-                                        elif isinstance(rls, dict):
-                                            if rls.get("limit_id") == "codex" and rls.get("primary") is not None:
-                                                primary = rls.get("primary", {})
-                                                secondary = rls.get("secondary", {})
-                                                codex_res["h5"]["used_pct"] = primary.get("used_percent")
-                                                codex_res["h5"]["resets_at"] = parse_iso_to_epoch(primary.get("resets_at"))
-                                                codex_res["d7"]["used_pct"] = secondary.get("used_percent")
-                                                codex_res["d7"]["resets_at"] = parse_iso_to_epoch(secondary.get("resets_at"))
-                                                codex_res["observed_at"] = parse_iso_to_epoch(jline.get("timestamp"))
-                                                found_limit = True
-                                                break
-                                    except Exception:
-                                        continue
-                    except Exception:
+                    except OSError:
                         continue
+                    for line in reversed(lines):
+                        if "rate_limits" not in line:
+                            continue
+                        try:
+                            jline = json.loads(line)
+                            rls = jline.get("payload", {}).get("rate_limits")
+                            seen_at = parse_iso_to_epoch(jline.get("timestamp"))
+                            for rl in (rls if isinstance(rls, list) else [rls]):
+                                if not (isinstance(rl, dict) and rl.get("limit_id") == "codex" and rl.get("primary")):
+                                    continue
+                                if best_at is not None and (seen_at or 0) <= best_at:
+                                    continue
+                                for w, v in (("h5", rl.get("primary") or {}), ("d7", rl.get("secondary") or {})):
+                                    codex_res[w] = {"used_pct": v.get("used_percent"),
+                                                    "resets_at": parse_iso_to_epoch(v.get("resets_at"))}
+                                codex_res["observed_at"] = seen_at
+                                best_at = seen_at or 0
+                        except Exception:
+                            continue
         except Exception:
             pass
 
@@ -724,9 +761,13 @@ def main():
         claude_h5_data = {"tokens": 0, "cost": 0.0, "has_cost": False}
         openai_h5_data = {"tokens": 0, "cost": 0.0, "has_cost": False}
         openai_h5_other = {"tokens": 0, "cost": 0.0, "has_cost": False}  # usage.db 5H rows of no configured model
-        h5_models_data = {m: {"tokens": 0, "cost": 0.0, "has_cost": False} for m in cfg["claude_models"] + cfg["openai_models"]}
+        h5_models_data = {m: {"tokens": 0, "cost": 0.0, "has_cost": False} for m in cfg["claude_models"]}
+        h5_openai = {m: {"tokens": 0, "cost": 0.0, "has_cost": False} for m in cfg["openai_models"]}  # never shared with Claude
         claude_h5_resets_at = int(args.claude_h5_resets_at) if args.claude_h5_resets_at else 0
-        claude_h5_window_start = claude_h5_resets_at - 5 * 3600 if claude_h5_resets_at > 0 else 0
+        if claude_h5_resets_at <= now:
+            claude_h5_resets_at = 0
+        # No live reset: count the rolling last 5 hours.
+        claude_h5_window_start = (claude_h5_resets_at or now) - 5 * 3600
         codex_h5_resets_at = codex_res["h5"]["resets_at"] if codex_res["h5"]["resets_at"] else 0
         codex_h5_window_start = codex_h5_resets_at - 5 * 3600 if codex_h5_resets_at > 0 else 0
         codex_h5_ended = 0 < codex_h5_resets_at <= now
@@ -734,6 +775,8 @@ def main():
             # The newest known 5H window has closed: nothing is in it, and its reset time is no longer a fact.
             codex_h5_window_start = 0
             codex_res["h5"]["resets_at"] = None
+        if 0 < (codex_res["d7"]["resets_at"] or 0) <= now:
+            codex_res["d7"] = {"used_pct": None, "resets_at": None}  # ended window: the old percent is not true
 
         if db_path and os.path.exists(db_path):
             try:
@@ -761,8 +804,7 @@ def main():
                 query_7d_details = """
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                    WHERE day >= date('now','localtime','-6 days')
-                """
+                    WHERE day >= date('now','localtime','-6 days') AND """ + NATIVE_ONLY
                 cur.execute(query_7d_details)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     tot = (i or 0) + (o or 0) + (cr or 0) + (cw or 0)
@@ -794,8 +836,7 @@ def main():
                 cur.execute("""
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                    WHERE day >= date('now','localtime')
-                """)
+                    WHERE day >= date('now','localtime') AND """ + NATIVE_ONLY)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     base_m = normalize_model(m) if m else None
                     if b == "claude" or (base_m and base_m in cfg["claude_models"]):
@@ -817,8 +858,7 @@ def main():
                 cur.execute("""
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                    WHERE day >= date('now','localtime')
-                """)
+                    WHERE day >= date('now','localtime') AND """ + NATIVE_ONLY)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     base_m = normalize_model(m) if m else None
                     if base_m and base_m in d1_models_data:
@@ -835,8 +875,7 @@ def main():
                 cur.execute("""
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                    WHERE day >= date('now','localtime','-27 days')
-                """)
+                    WHERE day >= date('now','localtime','-27 days') AND """ + NATIVE_ONLY)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     base_m = normalize_model(m) if m else None
                     # Provider-wide d28: same classification and cost model as the all-time block.
@@ -870,7 +909,7 @@ def main():
                 cur.execute("""
                     SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
-                """)
+                    WHERE """ + NATIVE_ONLY)
                 for b, m, i, o, cr, cw in cur.fetchall():
                     base_m = normalize_model(m) if m else None
                     if base_m and base_m in all_models_data:
@@ -884,9 +923,15 @@ def main():
                             all_models_data[base_m]["has_cost"] = True
 
                 # First usage per exact id, over every row of the id whatever backend it was stored under.
-                cur.execute("SELECT model, MIN(ts) FROM usage WHERE model IS NOT NULL AND model != '' GROUP BY model")
+                cur.execute("SELECT model, MIN(ts) FROM usage WHERE model IS NOT NULL AND model != '' AND " + NATIVE_ONLY + " GROUP BY model")
                 for _m, _ts in cur.fetchall():
                     note_id_first(normalize_model(_m), parse_iso_to_epoch(_ts))
+                # agy-served Claude keeps its own first-seen, so it never moves a native pace baseline.
+                cur.execute("SELECT model, MIN(ts) FROM usage WHERE NOT (" + NATIVE_ONLY + ") GROUP BY model")
+                for _m, _ts in cur.fetchall():
+                    _mid, _at = normalize_model(_m), parse_iso_to_epoch(_ts)
+                    if _at and (_mid not in agy_first or _at < agy_first[_mid]):
+                        agy_first[_mid] = int(_at)
 
                 # All-time cumulative use, priced at Anthropic API equivalents.
                 cur.execute("""
@@ -899,9 +944,11 @@ def main():
                     u = {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}
                     tot = (i or 0) + (o or 0) + (cr or 0) + (cw or 0)
                     c = equiv_cost(b, base_m, u) or 0.0
-                    is_openai = (b in ("codex", "openai") or (base_m and base_m in cfg["openai_models"]))
-                    is_claude = (b == "claude" or (base_m and base_m in cfg["claude_models"]))
                     is_free = b in free_backends
+                    # A free-backend row is free even when its id was also logged under backend claude
+                    # (that put it in claude_models and made free ALL smaller than free 28D).
+                    is_openai = not is_free and (b in ("codex", "openai") or (base_m and base_m in cfg["openai_models"]))
+                    is_claude = not is_free and (b == "claude" or (base_m and base_m in cfg["claude_models"]))
                     bucket = cum_openai_db if is_openai else cum_other
                     bucket["tokens"] += tot
                     bucket["cost"] += c
@@ -944,8 +991,8 @@ def main():
                           WHERE backend IN ('gemini', 'mistral', 'openrouter', 'ollama'))
                     GROUP BY backend, model
                     HAVING all_toks > 0
-                    ORDER BY all_toks DESC
-                    LIMIT 4
+                    ORDER BY CASE WHEN backend = 'gemini' AND (model LIKE 'gemini-4-%' OR model LIKE 'gemini-helium-%' OR model LIKE 'claude-%')
+                                  THEN 0 ELSE 1 END, all_toks DESC
                 """
                 cur.execute(query_free)
                 free_rows = cur.fetchall()
@@ -1024,7 +1071,29 @@ def main():
                         wcost += equiv_cost(b, normalize_model(m) if m else None, u) or 0.0
                     free_windows[wname] = {"tokens": int(wtok), "equiv_cost": wcost if wtok > 0 else None}
 
-                # Prompt-cache hit ratio today per provider (DB). Session-scope Claude value (transcript) overrides when present.
+                _gh5 = datetime.datetime.fromtimestamp(time.time() - 5 * 3600, datetime.timezone.utc).isoformat()
+                for wname, wsql, wparams in (
+                    ("session", "ts >= ?" if session_start_iso else "uid = ?",
+                     (session_start_iso if session_start_iso else args.session_id,)),
+                    ("h5", "ts >= ?", (_gh5,)),
+                    ("d1", "day >= date('now','localtime')", ()),
+                    ("d7", "day >= date('now','localtime','-6 days')", ()),
+                    ("d28", "day >= date('now','localtime','-27 days')", ()),
+                    ("all", "1=1", ()),
+                ):
+                    cur.execute(
+                        "SELECT model, SUM(input_tokens), SUM(output_tokens),"
+                        " SUM(coalesce(cache_read,0)), SUM(coalesce(cache_write,0)) FROM usage"
+                        " WHERE backend = 'gemini' AND " + wsql + " GROUP BY model", wparams)
+                    wtok = 0
+                    wcost = 0.0
+                    for m, i, o, cr, cw in cur.fetchall():
+                        u = {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}
+                        wtok += (i or 0) + (o or 0) + (cr or 0) + (cw or 0)
+                        wcost += equiv_cost("gemini", normalize_model(m) if m else None, u) or 0.0
+                    gemini_windows[wname] = {"tokens": int(wtok), "cost": wcost if wtok > 0 else None}
+
+                # Input-only prompt-cache hit ratio, local calendar day, for both providers.
                 cache_pct = {"claude": None, "openai": None}
                 for prov, bsql in (("claude", "backend = 'claude'"), ("openai", "backend IN ('codex', 'openai')")):
                     cur.execute("SELECT coalesce(SUM(cache_read),0), coalesce(SUM(input_tokens + coalesce(cache_read,0) + coalesce(cache_write,0)),0) FROM usage WHERE " + bsql + " AND day >= date('now','localtime')")
@@ -1039,8 +1108,8 @@ def main():
                         cur.execute("""
                             SELECT backend, model, input_tokens, output_tokens, cache_read, cache_write
                             FROM usage
-                            WHERE ts >= ? AND (backend='claude' OR model IN ({}))
-                        """.format(','.join(['?' for _ in cfg["claude_models"]])), [claude_h5_start_iso] + cfg["claude_models"])
+                            WHERE ts >= ? AND (backend='claude' OR model IN ({})) AND coalesce(backend,'') NOT IN ('codex','openai') AND {}
+                        """.format(','.join(['?' for _ in cfg["claude_models"]]), NATIVE_ONLY), [claude_h5_start_iso] + cfg["claude_models"])
                         for b, m, i, o, cr, cw in cur.fetchall():
                             base_m = normalize_model(m) if m else None
                             if base_m and base_m in cfg["claude_models"]:
@@ -1069,7 +1138,7 @@ def main():
                             tot = (i or 0) + (o or 0) + (cr or 0) + (cw or 0)
                             c = calculate_cost(base_m, {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}, prices, estimates)
                             # Pair tokens and cost from the same rows: per configured model, else the "other" bucket.
-                            tgt = h5_models_data[base_m] if base_m in h5_models_data else openai_h5_other
+                            tgt = h5_openai[base_m] if base_m in h5_openai else openai_h5_other
                             tgt["tokens"] += tot
                             if c is not None:
                                 tgt["cost"] += c
@@ -1095,20 +1164,27 @@ def main():
 
                 session_start_iso = datetime.datetime.fromtimestamp(args.session_start, datetime.timezone.utc).isoformat()
                 query_session = """
-                    SELECT model, input_tokens, output_tokens, cache_read, cache_write
+                    SELECT uid, model, input_tokens, output_tokens, cache_read, cache_write
                     FROM usage
                     WHERE ts >= ? AND (backend='openai' OR model IN ({}))
                 """.format(','.join(['?' for _ in cfg["openai_models"]]))  # nosec B608 — only the count of '?' placeholders is interpolated; all values are bound parameters
                 params = [session_start_iso] + cfg["openai_models"]
                 cur.execute(query_session, params)
 
-                for m, i, o, cr, cw in cur.fetchall():
+                for uid, m, i, o, cr, cw in cur.fetchall():
                     m = normalize_model(m)
+                    # Hook rows (msg_hook_*) exist for every Claude session. This session's
+                    # transcript and subagent files hold its exact ids, so a hook row they
+                    # lack belongs to another session (or has not been written there yet).
+                    if transcript_files and str(uid).startswith("msg_hook_") and uid not in seen_msg_ids:
+                        continue
+                    if uid in transcript_other_ids:
+                        continue  # counted from the transcript below
                     if m in openai_session_tokens_map:
                         tot = (i or 0) + (o or 0) + (cr or 0) + (cw or 0)
                         openai_session_tokens_map[m] += tot
                         openai_session_noncache_map[m] += (i or 0) + (o or 0) + (cw or 0)
-                        c = calculate_cost(m, {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}, prices)
+                        c = calculate_cost(m, {"input_tokens": i, "output_tokens": o, "cache_read": cr, "cache_write": cw}, prices, estimates)  # same price chain as d1
                         if c is not None:
                             openai_session_costs_map[m] += c
                             openai_session_costs_has_val[m] = True
@@ -1116,6 +1192,15 @@ def main():
                 conn.close()
             except Exception:
                 pass
+
+        for _m, _d in transcript_other.items():
+            if _m not in openai_session_tokens_map:
+                continue
+            openai_session_tokens_map[_m] += _d["tokens"]
+            openai_session_noncache_map[_m] += _d["noncache"]
+            if _d["has"]:
+                openai_session_costs_map[_m] += _d["cost"]
+                openai_session_costs_has_val[_m] = True
 
         # ChatGPT-plan calls are absent from usage.db here. Fall back to Codex's
         # per-thread state. Boundary assignment is estimated for spanning threads.
@@ -1153,7 +1238,7 @@ def main():
                 openai_total_d7_tokens += _take("d7", d7_models_data)
                 openai_total_d7_requests += sum(r["threads"] for r in _res.get("d7", {}).values())
                 if "h5" in _starts:
-                    _take("h5", h5_models_data)
+                    _take("h5", h5_openai)
                 _take("d1", d1_models_data)
                 openai_d28_tok += _take("d28", d28_models_data)
                 if _take.cost_delta:
@@ -1186,8 +1271,11 @@ def main():
                         t["has"] = True
                 cur.execute("SELECT model, SUM(tokens_used) FROM threads WHERE tokens_used > 0 GROUP BY model")
                 state_all = {"tokens": 0, "cost": 0.0}
-                for raw_model, tokens in cur.fetchall():
-                    model = normalize_model(raw_model)
+                _by_model = {}
+                for raw_model, tokens in cur.fetchall():  # aliases of one model are summed before pricing
+                    _k = normalize_model(raw_model)
+                    _by_model[_k] = _by_model.get(_k, 0) + int(tokens or 0)
+                for model, tokens in _by_model.items():
                     state_all["tokens"] += int(tokens or 0)
                     _t = thr_all.get(model)
                     if _t and _t["has"]:
@@ -1245,7 +1333,9 @@ def main():
         if codex_h5_ended:
             openai_h5_data = {"tokens": 0, "cost": 0.0, "has_cost": True}
         for _m in cfg["openai_models"]:
-            _h = h5_models_data[_m]
+            if codex_h5_ended:
+                h5_openai[_m] = {"tokens": 0, "cost": 0.0, "has_cost": False}
+            _h = h5_openai[_m]
             openai_h5_data["tokens"] += _h["tokens"]
             if _h["has_cost"]:
                 openai_h5_data["cost"] += _h["cost"]
@@ -1274,7 +1364,7 @@ def main():
 
         pace_all = {}
         for m in all_conf_models:
-            prov = "claude" if m in cfg.get("claude_models", []) else "openai"
+            prov = model_provider(m, cfg.get("claude_models", []), cfg.get("openai_models", []))
             label = model_label(m)
 
             if prov == "claude":
@@ -1316,7 +1406,7 @@ def main():
                 "session": {"tokens": known_int(sess_tok, claude_sess_known if prov == "claude" else openai_sess_known),
                             "tokens_noncache": sess_nc if (claude_sess_known if prov == "claude" else openai_sess_known) else None,
                             "cost": sess_c},
-                "h5": {"tokens": known_int(h5_models_data.get(m, {}).get("tokens", 0), claude_win_known if prov == "claude" else win_known),
+                "h5": {"tokens": known_int((h5_models_data if prov == "claude" else h5_openai).get(m, {}).get("tokens", 0), (claude_win_known and bool(claude_h5_window_start)) if prov == "claude" else win_known),
                        "cost": None},
                 "d1": {"tokens": known_int(d1_tok, claude_win_known if prov == "claude" else win_known), "cost": d1_c},
                 "d7": {"tokens": known_int(d7_tok, claude_win_known if prov == "claude" else win_known), "cost": d7_c},
@@ -1326,7 +1416,7 @@ def main():
 
         for m in all_conf_models:
             _h5 = models_full[m]["h5"]
-            _hd = h5_models_data.get(m, {"tokens": 0, "cost": 0.0, "has_cost": False})
+            _hd = (h5_models_data if models_full[m]["provider"] == "claude" else h5_openai).get(m, {"tokens": 0, "cost": 0.0, "has_cost": False})
             if _h5["tokens"] is not None:
                 _h5["cost"] = _hd["cost"] if _hd["has_cost"] else (0.0 if _h5["tokens"] == 0 else None)
             models_full[m]["first_seen"] = first_by_id.get(m)
@@ -1390,7 +1480,7 @@ def main():
             _op_all_cost = _op_d28_cost
         provider_windows = {
             "claude": {
-                "h5": {"tokens": int(claude_h5_data["tokens"]), "cost": claude_h5_data["cost"] if claude_h5_data["has_cost"] else None},
+                "h5": {"tokens": int(claude_h5_data["tokens"]) if claude_h5_window_start and claude_win_known else None, "cost": claude_h5_data["cost"] if claude_h5_data["has_cost"] else None},
                 "d1": {"tokens": int(provider_today["claude"]["tokens"]), "cost": provider_today["claude"]["cost"] if provider_today["claude"]["has_cost"] else None},
                 "d7": {"tokens": _cl_d7_tok, "cost": claude_d7_cost if claude_d7_has_cost else None},
                 "d28": {"tokens": _cl_d28_tok, "cost": _cl_d28_cost},
@@ -1417,11 +1507,22 @@ def main():
         if _fw["all"]["tokens"] < (_fw["d28"]["tokens"] or 0):
             _fw["all"] = dict(_fw["d28"])
 
-        _ft = {r["_fid"]: (first_by_id.get(r["_fid"]), r["d28"]["equiv_cost"], r["all"]["equiv_cost"]) for r in free_top4_d7 if r.get("_fid")}
+        def _agy_claude(r):
+            return r["backend"] == "gemini" and r["model"].startswith("claude-")
+        def _first(r):
+            return (agy_first if _agy_claude(r) else first_by_id).get(r.get("_fid"))
+        _ft, _ft_agy = {}, {}
         for r in free_top4_d7:
-            _fid = r.pop("_fid", None)
-            r["first_seen"] = first_by_id.get(_fid) if _fid else None
-            r["pace"] = compute_pace(_fid, _ft, now) if _fid else null_pace()
+            if r.get("_fid"):
+                table = _ft_agy if _agy_claude(r) else _ft
+                _, d28c, allc = table.get(r["_fid"], (None, None, None))  # effort variants of one id add up
+                add = lambda a, b: b if a is None else a if b is None else a + b
+                table[r["_fid"]] = (_first(r), add(d28c, r["d28"]["equiv_cost"]), add(allc, r["all"]["equiv_cost"]))
+        for r in free_top4_d7:
+            _fid = r.get("_fid")
+            r["first_seen"] = _first(r) if _fid else None
+            r["pace"] = compute_pace(_fid, _ft_agy if _agy_claude(r) else _ft, now) if _fid else null_pace()
+            r.pop("_fid", None)
 
         output = {
             "schema": 1,
@@ -1449,14 +1550,15 @@ def main():
                 "cost": provider_today["openai"]["cost"] if provider_today["openai"]["has_cost"] else None
             },
             "claude_h5": {
-                "tokens": int(claude_h5_data["tokens"]),
+                "tokens": int(claude_h5_data["tokens"]) if claude_h5_window_start and claude_win_known else None,
                 "cost": claude_h5_data["cost"] if claude_h5_data["has_cost"] else None
             },
             "openai_h5": {
                 "tokens": int(openai_h5_data["tokens"]),
                 "cost": openai_h5_data["cost"] if openai_h5_data["has_cost"] else None
             },
-            "free_top4_d7": free_top4_d7,
+            "free_top4_d7": free_top4_d7[:4],
+            "gemini_rows": [r for r in free_top4_d7 if r["backend"] == "gemini" and AGY_PANEL_ID.match(r["model"])],
             "cum_use": {
                 "tokens": int(cum_other["tokens"] + cum_openai_db["tokens"]),
                 "cost": (cum_other["cost"] + cum_openai_db["cost"]) if (cum_other["tokens"] + cum_openai_db["tokens"]) > 0 else None
@@ -1475,9 +1577,10 @@ def main():
             },
             "history_days": {k: (max(0.0, (now - v) / 86400.0) if v else None) for k, v in first_ts.items()},
             "free_windows": free_windows,
+            "gemini_windows": gemini_windows,
             "provider_windows": provider_windows,
             "cache_pct": {
-                "claude": (round(100.0 * sess_cache["read"] / sess_cache["total"], 1) if sess_cache["total"] > 0 else cache_pct["claude"]),
+                "claude": cache_pct["claude"],
                 "openai": cache_pct["openai"],
             },
             "session_list_cost": session_list_cost,
@@ -1495,8 +1598,14 @@ def main():
         if out_path:
             try:
                 os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-                with open(out_path, "w", encoding="utf-8") as f:
-                    json.dump(output, f, indent=2, sort_keys=False)
+                fd, tmp_path = tempfile.mkstemp(prefix=".statusline-", dir=os.path.dirname(os.path.abspath(out_path)))
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        json.dump(output, f, indent=2, sort_keys=False)
+                    os.replace(tmp_path, out_path)
+                finally:
+                    if os.path.exists(tmp_path):
+                        os.unlink(tmp_path)
             except Exception:
                 pass
 
@@ -1512,13 +1621,6 @@ def main():
             for i, arg in enumerate(args_list):
                 if arg == "--session-id" and i + 1 < len(args_list):
                     fallback["session_id"] = args_list[i+1]
-            out_path = expand_path("~/.claude/statusline-domi-cache.json")
-            for i, arg in enumerate(args_list):
-                if arg == "--out" and i + 1 < len(args_list):
-                    out_path = expand_path(args_list[i+1])
-            os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-            with open(out_path, "w", encoding="utf-8") as f:
-                json.dump(fallback, f, indent=2, sort_keys=False)
             # Print to stdout
             print(json.dumps(fallback))
         except Exception:

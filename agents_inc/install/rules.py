@@ -90,8 +90,8 @@ RULES: dict[str, dict] = {
     "lint-fan-out": _r("lint", "a FAN_OUT line gives three integers", "FAN_OUT: width 0, total 0, depth 0"),
     "lint-fan-out-ceiling": _r("lint", "FAN_OUT stays at or under the rung ceiling", "lower width, total and depth to the rung ceiling"),
     "lint-reporting-chain-inverted": _r("lint", "a seat reports to a seat of equal or higher rank", "name the supervisor one level up the chain"),
-    "lint-files-in-scope": _r("lint", "a Grunt prompt has a line-start FILES IN SCOPE label", "FILES IN SCOPE: path/a.py"),
-    "lint-stop-rule": _r("lint", "a Grunt prompt has a line-start STOP RULE with a number", "STOP RULE: stop after 20 tool calls"),
+    "lint-files-in-scope": _r("lint", "a Junior prompt has a line-start FILES IN SCOPE label", "FILES IN SCOPE: path/a.py"),
+    "lint-stop-rule": _r("lint", "a Junior prompt has a line-start STOP RULE with a number", "STOP RULE: stop after 20 tool calls"),
     "lint-contract-unparsable": _r("lint", "a CONTRACT line names a path", "CONTRACT: <path> (sha256 <64 hex>)"),
     "lint-contract-sha256-malformed": _r("lint", "a CONTRACT sha256 is exactly 64 hex characters", "CONTRACT: <path> (sha256 <64 hex>)"),
     "lint-contract-not-regular-file": _r("lint", "a CONTRACT path is a regular file", "point CONTRACT at a file, not a directory"),
@@ -180,7 +180,7 @@ def rules_listing() -> str:
 
 
 SLOTS_EXAMPLE = {
-    "ROLE": "Workhorse (sonnet), dispatched by the supervisor in /path/to/repo.",
+    "ROLE": "Associate (sonnet), dispatched by the supervisor in /path/to/repo.",
     "TASK": "Add the helper in agents_inc/x.py and its test in tests/test_x.py.",
     "CONSTRAINTS": "repo-scoped writes; no commit or push; at most 40 tool calls.",
     "OUT_OF_SCOPE": "editing any file outside FILES_IN_SCOPE; running the full suite.",

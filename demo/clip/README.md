@@ -6,15 +6,15 @@
 
 **Beats:**
 1. The company appears top-down. Each rung name shows a plain-words alias for a moment ("the CEO", "your chief of staff", "project manager", "second opinion", "does the work", "quick errands").
-2. You and the Executive talk the request through.
-3. The Orchestrator and the Executive confer: a "clarify" question and answer, then "analyze" (a plan is sent up and approved). Work then fans out to Workers and Grunts and comes back with script check marks. The reviewer, a sibling of the Orchestrator, sends one result back red; it returns green.
-4. A second project grows under the same Executive.
+2. You and the Executive talk the request through. <!-- terms: historical -->
+3. The Orchestrator and the Executive confer: a "clarify" question and answer, then "analyze" (a plan is sent up and approved). Work then fans out to Workers and Grunts and comes back with script check marks. The reviewer, a sibling of the Orchestrator, sends one result back red; it returns green. <!-- terms: historical -->
+4. A second project grows under the same Executive. <!-- terms: historical -->
 5. Close: `agents-inc`, "Experimental", `github.com/domattioli/agents-inc`.
 
 **Rules the picture follows** (`docs/governance/DELEGATION-MODEL.md`, `CONTEXT.md`, `docs/DECISIONS.md` D78):
-- Review sits at the Orchestrator rung.
-- Workers delegate only to Grunts; Grunts never delegate.
-- Free models do only Grunt work, so the "free models" ring appears on Grunts only.
+- Review sits at the Orchestrator rung. <!-- terms: historical -->
+- Workers delegate only to Grunts; Grunts never delegate. <!-- terms: historical -->
+- Free models do only Grunt work, so the "free models" ring appears on Grunts only. <!-- terms: historical -->
 - The aliases are a transient marketing gloss. The permanent labels are rung names.
 
 ## The run this clip is modelled on

@@ -3,6 +3,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+def codex_home(home) -> Path:
+    """The one Codex profile: <home>/.codex. CODEX_HOME is not supported (D105)."""
+    return Path(home) / ".codex"
+
+
 @dataclass(frozen=True)
 class InstallPaths:
     home: Path

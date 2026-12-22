@@ -9,7 +9,8 @@ from unittest import mock
 import os as _os, tempfile as _tempfile
 _os.environ["AGENTS_INC_REPLY_DIR"] = _tempfile.mkdtemp(prefix="agents-inc-replies-")  # #261: never the real home
 
-from agents_inc.install import doctor
+from agents_inc.install import doctor, no_verdict
+from agents_inc.install.paths import InstallPaths
 from tests import test_install_runtime
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,7 +28,7 @@ class DelegateFailuresTest(unittest.TestCase):
     def test_native_source_guards_and_prompt(self):
         text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
         for expected in ('export function noVerdict(', 'auto mode classifier gave no verdict',
-                         'the host auto-mode classifier gave no verdict', 'this run stops after three no-verdict turns',
+                         'Auto mode cannot review a Codex or free-model agent', 'not an outage',
                          'STEP_TIMEOUT_S = 300', 'Start steps for a guest agent: apply caveman ultra wording',
                          'skip any session-resume or session-start script',
                          'A target file that does not exist yet is not a blocker', 'handback({ say: text, tools: [] }, hand)'):
@@ -85,6 +86,63 @@ class DelegateFailuresTest(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 16)
             self.assertIn('overall DelegateAgent deadline 1s reached, process group killed', result['result']['content'][0]['text'])
             self.assertTrue(result['result']['isError'])
+
+
+class CircuitBreakerTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.paths = InstallPaths.for_home(Path(self._tmp.name))
+
+    def stop(self, ts, session='s1', rung='terra', tool='Bash'):
+        no_verdict.record(self.paths, rung, tool, session, now=ts)
+
+    def test_bash_refusal_without_the_flag_keeps_the_rung(self):
+        self.stop(1000)
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', False, 's1')['action'], 'allow')
+
+    def test_bash_refusal_with_the_flag_reroutes_that_session_only(self):
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 's1')['action'], 'allow')
+        self.stop(1000)
+        g = no_verdict.gate(self.paths, 'terra', True, 's1')
+        self.assertEqual((g['action'], g['to']), ('reroute', 'sonnet'))
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 'other')['action'], 'allow')
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, None)['action'], 'allow')
+        self.assertEqual(no_verdict.gate(self.paths, 'sol', True, 's1')['action'], 'allow')
+
+    def test_non_bash_refusal_with_the_flag_keeps_the_rung(self):
+        for tool in ('Write', 'Edit', ''):
+            self.stop(1000, tool=tool)
+        self.assertEqual(no_verdict.refused_rungs(self.paths, 's1'), [])
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 's1')['action'], 'allow')
+        self.assertEqual(no_verdict.status_line(self.paths, 's1'), 'codex rungs: no auto-mode refusals recorded')
+
+    def test_no_time_expiry(self):
+        self.stop(0)
+        self.assertEqual(no_verdict.refused_rungs(self.paths, 's1'), ['terra'])
+        self.assertEqual(no_verdict.gate(self.paths, 'terra', True, 's1')['action'], 'reroute')
+
+    def test_reroute_mapping_and_unflagged_allowed(self):
+        for rung, claude in (('terra', 'sonnet'), ('sol', 'opus'), ('astra', 'opus'), ('luna', 'haiku')):
+            self.stop(0, rung=rung)
+            g = no_verdict.gate(self.paths, rung, True, 's1')
+            self.assertEqual((g['action'], g['to']), ('reroute', claude))
+            self.assertIn(f'Auto mode refused Bash from {rung} in this session; use {claude}', g['text'])
+            self.assertEqual(no_verdict.gate(self.paths, rung, False, 's1')['action'], 'allow')
+        self.assertEqual(no_verdict.gate(self.paths, 'gemini', True, 's1')['action'], 'allow')
+
+    def test_texts_never_say_degraded_or_outage(self):
+        self.stop(0)
+        for text in (no_verdict.status_line(self.paths, 's1'), no_verdict.status_line(self.paths, 'other'),
+                     no_verdict.gate(self.paths, 'terra', True, 's1')['text']):
+            self.assertNotIn('degraded', text.lower()); self.assertNotIn('outage', text.lower())
+            self.assertNotIn('scratchpad', text.lower())
+        self.assertEqual(no_verdict.status_line(self.paths, 's1'), 'auto mode refused Bash from terra in this session; use sonnet for work that needs Bash')
+
+    def test_loop_records_gates_and_salvages(self):
+        text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
+        for expected in ('export function salvage(', 'SALVAGE_CAP = 20 * 1024', "['no-verdict', '--model'", "['gate', '--model'", "'--session', S.sessionId", "['--bash']", "g?.action === 'reroute'"):
+            self.assertIn(expected, text)
 
 
 if __name__ == '__main__':
