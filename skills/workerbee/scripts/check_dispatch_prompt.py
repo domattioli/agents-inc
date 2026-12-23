@@ -77,8 +77,10 @@ REPORT_KEYWORDS: dict[str, list[str]] = {
     "gate-exit-codes": ["exit code", "exit=", "rc=", "exit 0", "exit 1"],
 }
 
-# D48: exactly one report line `WORKERS SPAWNED: <integer>`; a resume turn may add ` this turn (<n> total ...)`.
-WORKERS_LINE_RE = re.compile(r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned:\s*\d+(?:\s+this turn\b.*)?\W*$", re.IGNORECASE)
+# D48: exactly one report line `WORKERS SPAWNED: <integer>`; a resume turn may add ` this turn (<n> total ...)`. Bold or code
+# marks, an evidence tag and one note in parentheses do not change the count. dispatch.WORKERS_SPAWNED_RE reads the same lines.
+WORKERS_LINE_RE = re.compile(r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*\d+[*_`]*"
+                             r"(?:\s+this turn\b.*|(?:\s*\([^()]*\))?(?:\s*\[(?:verified|inferred|assumed)\])?)\W*$", re.IGNORECASE)
 
 # D48 ceilings per rung and model-to-rung table: dispatch_rungs.py.
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)

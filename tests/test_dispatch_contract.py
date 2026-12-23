@@ -259,6 +259,21 @@ class TestFanOutAndReport(unittest.TestCase):
         from agents_inc.install import dispatch
         self.assertEqual(dispatch.parse_workers_spawned("WORKERS SPAWNED: 0 this turn (1 total for the run)\n"), 0)
 
+    def test_workers_line_with_markup_a_tag_or_a_note_is_read(self):
+        """The lint and dispatch read the line alike. A line that only one of them reads turns a finished run red."""
+        from agents_inc.install import dispatch
+        for line, count in (("**WORKERS SPAWNED:** 0", 0), ("**WORKERS SPAWNED**: 0", 0), ("- **WORKERS SPAWNED: 2**", 2),
+                            ("`WORKERS SPAWNED: 0`", 0), ("WORKERS SPAWNED: **3**.", 3), ("WORKERS SPAWNED: 0 [verified]", 0),
+                            ("WORKERS SPAWNED: 2 (haiku, luna) [verified]", 2), ("WORKERS SPAWNED: 0 (none)", 0)):
+            with self.subTest(line=line):
+                self.assertEqual(cdp.check_report(self.REPORT + line + "\n"), [])
+                self.assertEqual(dispatch.parse_workers_spawned(self.REPORT + line + "\n"), count)
+        for line in ("**WORKERS SPAWNED:** unknown", "WORKERS SPAWNED: -1", "WORKERS SPAWNED: 1.5", "WORKERS SPAWNED: 0 or 1",
+                     "WORKERS SPAWNED: 2 of 4", "WORKERS SPAWNED: (2)", "WORKERS SPAWNED: n"):
+            with self.subTest(line=line):
+                self.assertIn("workers-spawned", cdp.check_report(self.REPORT + line + "\n"))
+                self.assertIsNone(dispatch.parse_workers_spawned(self.REPORT + line + "\n"))
+
     def test_verified_exit_needs_code(self):
         self.assertEqual(cdp.check_report(self.REPORT + "[verified] gate exit code N/A\nWORKERS SPAWNED: 0\n"), [])
         self.assertIn("verified-exit-without-code",

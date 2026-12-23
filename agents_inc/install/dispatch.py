@@ -1412,7 +1412,9 @@ def _snapshot_verify(spec: dict, run_dir: Path) -> tuple[int, str, str]:
     return src, slog, snap
 
 
-WORKERS_SPAWNED_RE = re.compile(r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned:\s*(\d+)(?:\s+this turn\b.*)?\W*$", re.IGNORECASE | re.MULTILINE)
+WORKERS_SPAWNED_RE = re.compile(  # reads the same lines as WORKERS_LINE_RE in check_dispatch_prompt.py
+    r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*(\d+)[*_`]*"
+    r"(?:\s+this turn\b.*|(?:\s*\([^()]*\))?(?:\s*\[(?:verified|inferred|assumed)\])?)\W*$", re.IGNORECASE | re.MULTILINE)
 
 
 def parse_workers_spawned(text: str) -> int | None:
