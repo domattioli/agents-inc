@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from agents_inc.datafiles import repo_file
+from .live_events import _stream_run
 
 WRAPPER_DIR = repo_file("skills/codex-bridge/scripts")  # tests patch this to point at stub wrappers
 DEFAULT_TASK_KIND = "summarize"
@@ -360,14 +361,10 @@ def run_free(spec: dict, prompt: str, run_dir: Path, cwd: Path, scripts: Path | 
     wrapper = Path(argv[1])
     digest = sha256_file(wrapper)
     env = wrapper_env(model, spec.get("task_kind"))
-    try:
-        proc = subprocess.run(argv, input=prompt, cwd=str(cwd), env=env, capture_output=True, text=True,
-                              errors="replace", timeout=timeout, encoding="utf-8")
-        rc, out, err = proc.returncode, proc.stdout or "", proc.stderr or ""
-    except subprocess.TimeoutExpired as exc:
-        text = lambda b: b.decode("utf-8", "replace") if isinstance(b, bytes) else (b or "")  # noqa: E731
-        rc, out = 124, text(exc.stdout)
-        err = text(exc.stderr) + f"\nturn timeout after {int(timeout)}s\n"
+    # Own process group: the wrapper's curl or python must stop with it on a timeout or Ctrl-C, not finish the call alone.
+    proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=str(cwd),
+                            env=env, text=True, errors="replace", encoding="utf-8", start_new_session=True)
+    rc, out, err = _stream_run(proc, prompt, timeout)
     (Path(run_dir) / "stdout.md").write_text(out, encoding="utf-8")
     (Path(run_dir) / "stderr.txt").write_text(err, encoding="utf-8")
     return {"rc": rc, "stdout": out, "stderr": err, "argv": argv, "wrapper": str(wrapper),
