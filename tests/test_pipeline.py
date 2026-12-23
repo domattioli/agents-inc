@@ -43,6 +43,15 @@ class PipelineTest(unittest.TestCase):
                   runner=fake_runner_factory({}, status="paused"))
         self.assertEqual(r.status, "paused")
 
+    def test_quota_pause_tells_the_user_the_limit_printed_on_stdout(self):
+        limit = "You've hit your session limit \u00b7 resets 8:10pm"
+        for stderr in ("", "warning: no stdin data received"):
+            with self.subTest(stderr=stderr):
+                r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"claude","codex"},
+                          runner=lambda cmd, stdin_text, timeout=300: WorkerResult("paused", limit, stderr, 1))
+                self.assertEqual(r.status, "paused")
+                self.assertIn(limit, r.receipt["paused_reason"])
+
     def test_only_optional_and_unauthorized_is_blocked(self):
         r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"gemini"},
                   runner=fake_runner_factory({}))

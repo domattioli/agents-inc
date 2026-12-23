@@ -4,7 +4,8 @@ from __future__ import annotations
 import os, re, subprocess
 from dataclasses import dataclass
 
-_QUOTA = re.compile(r"rate.?limit|quota|usage limit|429|too many requests", re.I)
+# "hit your session limit" and "5-hour limit reached" are Claude Code texts. \b keeps "line 14291" out of 429.
+_QUOTA = re.compile(r"rate.?limit|quota|usage limit|\b429\b|too many requests|hit your (?:\S+ )?limit|(?:hour|weekly) limit reached", re.I)
 
 @dataclass
 class WorkerResult:
@@ -34,6 +35,6 @@ def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | N
 
     if p.returncode == 0:
         return WorkerResult("returned", stdout, stderr, 0, truncated)
-    if _QUOTA.search(stderr or stdout or ""):
+    if _QUOTA.search(f"{stdout}\n{stderr}"):  # claude prints its limit on stdout, codex on stderr
         return WorkerResult("paused", stdout, stderr, p.returncode, truncated)
     return WorkerResult("failed", stdout, stderr, p.returncode, truncated)
