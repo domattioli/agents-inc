@@ -19,6 +19,8 @@ export type RunRec = {
   task: string
   outcome: string
   reason: string
+  // Why the run ended as it did, as run.json records it, on one line. Empty when nothing is recorded.
+  why: string
   resetAt?: number
   startedAt: number
   newest: number
@@ -251,6 +253,16 @@ function resetOf(run: Record<string, any>): number | undefined {
 }
 
 // Build one run from the files the tick read. `newest` is the newest file time of the run dir (undefined: unknown).
+// The reason word, then its detail: `reason_detail`, or for a check the command that did not pass and what it last said.
+function whyOf(run: Record<string, any>): string {
+  const reason = String(run.reason ?? '')
+  const gates: any[] = Array.isArray(run.gate_results) ? run.gate_results : []
+  const gate = reason.startsWith('gate') ? (gates.find(g => g?.state === 'failed') ?? gates.find(g => g?.state !== 'passed')) : undefined
+  const said = gate && (gate.last_line || gate.error || (gate.rc == null ? '' : `exit ${gate.rc}`))
+  const detail = run.reason_detail || (gate ? [Array.isArray(gate.argv) ? gate.argv.join(' ') : '', said].filter(Boolean).join(': ') : '')
+  return [reason, String(detail)].filter(Boolean).join(': ').replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim()
+}
+
 export function runFrom(name: string, f: { runJson?: string; slotsJson?: string; events?: string }, newest: number | undefined): RunRec {
   const run = parseObj(f.runJson)
   const slots = parseObj(f.slotsJson)
@@ -271,6 +283,7 @@ export function runFrom(name: string, f: { runJson?: string; slotsJson?: string;
     task: String(slots.TASK ?? '').split('\n')[0]!.slice(0, 80),
     outcome,
     reason: run.reason == null ? '' : String(run.reason),
+    why: whyOf(run),
     resetAt: resetOf(run),
     startedAt: started,
     newest: newest ?? started,
