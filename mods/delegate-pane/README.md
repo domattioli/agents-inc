@@ -23,7 +23,7 @@ Under the feed, the pane lists who delegates to whom. It replaces the retired `a
 
 One poll a second feeds the tree, the map, the status line, the feed and the run panes. It lists the run root once and reads files only for runs that are not final. A session start clears everything the pane remembers.
 
-The poll runs only while this pane or one of its run panes is open. Nothing else needs it: the status line named here is a line in the pane, and `scripts/statusline.sh` and the Board read the run files themselves. When the last of these panes closes, the poll stops within a second. When the pane opens, one poll runs at once.
+The poll runs only while this pane or one of its run panes is open. Nothing else needs it: the status line named here is a line in the pane, and neither `scripts/statusline.sh` nor the Board reads this pane's rows. When the last of these panes closes, the poll stops within a second. When the pane opens, one poll runs at once.
 
 ## Mission map
 
