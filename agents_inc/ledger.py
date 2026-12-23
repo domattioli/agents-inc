@@ -516,6 +516,7 @@ def load(workspace: Path) -> Ledger:
             rows = cursor.execute("""
                 SELECT n.node_id, n.route_id, n.tier, n.task, n.created_at,
                        r.model_id, r.provider_id,
+                       (SELECT fg.reason FROM frontier_gate fg WHERE fg.node_id = n.node_id) as gate_reason,
                        (SELECT f.run_id FROM request req
                         JOIN family f ON req.family_id = f.family_id
                         WHERE req.request_id = n.node_id) as run_id
@@ -580,7 +581,7 @@ def load(workspace: Path) -> Ledger:
                     status=status,
                     seconds=seconds,
                     subscription_calls=subscription_calls,
-                    gate_reason=None,
+                    gate_reason=row["gate_reason"],
                     timestamp=row["created_at"] or ""
                 )
                 nodes[node_id] = node
