@@ -171,7 +171,7 @@ class RenderMessages(Shape):
             for path in (bad, Path(tmp)):
                 with self.subTest(path=path.name):
                     res = subprocess.run([sys.executable, str(SCRIPTS / "render_dispatch.py"), "--slots", str(path)],
-                                         capture_output=True, text=True, encoding="utf-8")
+                                         capture_output=True, text=True, encoding="utf-8", check=False)
                     self.assertEqual(res.returncode, 2, res.stderr)
                     self.assertNotIn("Traceback", res.stderr)
                     self.assert_refusal(res.stderr, "slots-unreadable", path.name, ".scratch/<task>/slots.json")
