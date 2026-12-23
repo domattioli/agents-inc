@@ -40,7 +40,7 @@ class CodexHomeTest(unittest.TestCase):
             (home / ".codex" / "models_cache.json").write_text(json.dumps({"models": [{"slug": "gpt-6-luna"}]}), encoding="utf-8")
             (home / ".codex" / "auth.json").write_text("{}", encoding="utf-8")
             paths = InstallPaths.for_home(home)
-            codex = home / "codex"; codex.write_text("#!/bin/sh\n"); codex.chmod(0o755)
+            codex = home / "codex"; codex.write_text("#!/bin/sh\n", encoding="utf-8"); codex.chmod(0o755)
             paths.receipt.parent.mkdir(parents=True)
             InstallReceipt("a" * 64, Path(sys.executable), codex).save_atomic(paths.receipt)
             (home / "elsewhere").mkdir()  # CODEX_HOME points at an empty directory: following it would give missing / logged-out
@@ -64,7 +64,7 @@ class CodexHomeTest(unittest.TestCase):
             seen["env"] = kw.get("env")
             return mock.Mock(stdout="ok", stderr="", returncode=0)
         with tempfile.TemporaryDirectory() as raw:
-            exe = Path(raw) / "codex"; exe.write_text("#!/bin/sh\n"); exe.chmod(0o755)
+            exe = Path(raw) / "codex"; exe.write_text("#!/bin/sh\n", encoding="utf-8"); exe.chmod(0o755)
             receipt = mock.Mock(codex_path=exe)
             with mock.patch.dict(os.environ, {"CODEX_HOME": "/other"}), mock.patch.object(runtime.subprocess, "run", fake_run), \
                     mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):

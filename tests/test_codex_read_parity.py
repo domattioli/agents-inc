@@ -55,12 +55,12 @@ class ReadParityTest(unittest.TestCase):
             for name in (*SAMPLES, 'ok.txt'):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('sample')
+                path.write_text('sample', encoding="utf-8")
             args = permission_args(root, True, home=root / 'home', read_parity=True)
             for name in (*SAMPLES, 'ok.txt'):
                 with self.subTest(name=name):
                     result = subprocess.run([shutil.which('codex'), 'sandbox', *args, '--', '/bin/cat', str(root / name)],
-                                            cwd=root, capture_output=True, text=True, timeout=60)
+                                            cwd=root, capture_output=True, text=True, timeout=60, encoding="utf-8")
                     if name == 'ok.txt':
                         self.assertEqual((result.returncode, result.stdout), (0, 'sample'))
                     else:
@@ -152,7 +152,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             home, codex = Path(d) / 'h', Path(d) / 'ch'
             home.mkdir(); codex.mkdir()
             auth = codex / 'auth.json'
-            auth.write_text('synthetic\n')
+            auth.write_text('synthetic\n', encoding="utf-8")
             real_auth = os.path.realpath(auth)
             with mock.patch.dict(os.environ, {'CODEX_HOME': str(codex)}):
                 profile = permission_profile(Path(d) / 'w', True, home=home, read_parity=True,
@@ -182,7 +182,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             store = Path(d) / 'ks' / 'keys.env'
             seen = {}
             with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': json.dumps([str(store)])}):
-                with open(os.devnull, 'w') as devnull:
+                with open(os.devnull, 'w', encoding="utf-8") as devnull:
                     dispatch._in_worker_scope(Path(d) / 'run', 'r1', devnull,
                                               lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
             self.assertIn(store, seen['deny'])
@@ -211,7 +211,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             self.assertIn(str(weird), json.loads(env['AGENTS_INC_DENY_PATHS']))
             seen = {}
             with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': env['AGENTS_INC_DENY_PATHS']}):
-                with open(os.devnull, 'w') as devnull:
+                with open(os.devnull, 'w', encoding="utf-8") as devnull:
                     dispatch._in_worker_scope(Path(d) / 'run', 'r1', devnull,
                                               lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
             self.assertIn(weird, seen['deny'])
@@ -227,7 +227,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             target = Path(d) / 'real' / 'keys.env'
             target.parent.mkdir()
-            target.write_text('synthetic\n')
+            target.write_text('synthetic\n', encoding="utf-8")
             link = Path(d) / 'link.env'
             link.symlink_to(target)
             with mock.patch.dict(os.environ, {'AGENTS_INC_KEY_STORE': str(link)}):
