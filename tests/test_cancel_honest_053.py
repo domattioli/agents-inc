@@ -176,12 +176,12 @@ class CancelHonestTest(unittest.TestCase):
         with mock.patch.object(dispatch, "CANCEL_KILL_WAIT_S", 0.2), contextlib.redirect_stdout(out):
             dispatch._mark_cancelled(self.dir, "r", "m")
         self.assertIn(f"cancel-unknown group {proc.pid}", out.getvalue())
-        self.assertIsNone(json.loads((self.dir / "run.json").read_text())["outcome"])
+        self.assertIsNone(json.loads((self.dir / "run.json").read_text(encoding="utf-8"))["outcome"])
         os.killpg(proc.pid, signal.SIGKILL)
         proc.wait(timeout=5)
         with contextlib.redirect_stdout(io.StringIO()):
             dispatch._mark_cancelled(self.dir, "r", "m")
-        self.assertEqual(json.loads((self.dir / "run.json").read_text())["outcome"], "cancelled")
+        self.assertEqual(json.loads((self.dir / "run.json").read_text(encoding="utf-8"))["outcome"], "cancelled")
 
     def test_live_resume_with_older_outcome_is_cancellable_and_keeps_it(self):
         proc = self._leader()
@@ -190,7 +190,7 @@ class CancelHonestTest(unittest.TestCase):
         threading.Thread(target=lambda: proc.wait(timeout=10), daemon=True).start()
         code, line = _run(self.dir)
         self.assertEqual((code, line), (0, f"cancelled group {proc.pid}"))
-        spec = json.loads((self.dir / "run.json").read_text())
+        spec = json.loads((self.dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual((spec["outcome"], spec["active_turn"]), ("red", 1))
 
     def test_stale_active_turn_with_group_gone_is_nothing_to_cancel(self):
@@ -224,7 +224,7 @@ class CancelHonestTest(unittest.TestCase):
             self.assertEqual(_run(self.dir), (0, "nothing to cancel"))
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertTrue(dispatch._mark_cancelled(self.dir, "r", "m"))
-        self.assertEqual(json.loads((self.dir / "run.json").read_text())["outcome"], "cancelled")
+        self.assertEqual(json.loads((self.dir / "run.json").read_text(encoding="utf-8"))["outcome"], "cancelled")
 
     def test_d6_permission_error_with_changed_leader_is_unknown_not_denied(self):
         proc = self._leader()
@@ -246,7 +246,7 @@ class CancelHonestTest(unittest.TestCase):
         import threading
         threading.Thread(target=lambda: proc.wait(timeout=10), daemon=True).start()
         self.assertEqual(_run(self.dir)[0], 0)
-        self.assertEqual(json.loads((self.dir / "run.json").read_text())["outcome"], "cancelled")
+        self.assertEqual(json.loads((self.dir / "run.json").read_text(encoding="utf-8"))["outcome"], "cancelled")
 
     def test_d4_unproven_cancel_writes_return_row_reason_unknown(self):
         proc = self._leader()
@@ -257,7 +257,7 @@ class CancelHonestTest(unittest.TestCase):
                                   side_effect=lambda row, code=None: rows.append(dict(row)) or row.update(ledger_returned=True)):
             self.assertFalse(dispatch._mark_cancelled(self.dir, "r", "sonnet"))
         self.assertEqual([(r["outcome"], r["reason"]) for r in rows], [("cancelled", "cancel-unknown")])
-        self.assertIsNone(json.loads((self.dir / "run.json").read_text())["outcome"])
+        self.assertIsNone(json.loads((self.dir / "run.json").read_text(encoding="utf-8"))["outcome"])
 
 
 # A stand-in for a PID 1 that never reaps: it takes over the orphans of argv[1] (PR_SET_CHILD_SUBREAPER) and waits for none.
@@ -416,14 +416,14 @@ class RunCancelTest(VerdictBase):
 
     def test_d1_resume_cancel_with_a_live_group_keeps_the_old_outcome(self):
         run_dir = self._first_run()
-        before = json.loads((run_dir / "run.json").read_text())["outcome"]
+        before = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["outcome"]
         group = self._group()
 
         def fake(*a, **kw):
             live_events.CHILD_START(group.pid)  # the resume records its child like a first run
             os.kill(os.getpid(), signal.SIGTERM)  # a real signal; only the leader would be reaped by launch()
         rc, out, _ = self._resume_with(run_dir, fake)
-        spec = json.loads((run_dir / "run.json").read_text())
+        spec = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(rc, 130)
         self.assertIn(f"cancel-unknown group {group.pid}", out)
         self.assertNotIn(" cancelled", out)
@@ -441,7 +441,7 @@ class RunCancelTest(VerdictBase):
         rc, out, _ = self._resume_with(run_dir, fake)
         self.assertEqual(rc, 130)
         self.assertIn("cancelled", out)
-        self.assertEqual(json.loads((run_dir / "run.json").read_text())["outcome"], "cancelled")
+        self.assertEqual(json.loads((run_dir / "run.json").read_text(encoding="utf-8"))["outcome"], "cancelled")
 
     def test_d4_real_signal_with_a_surviving_group_member_leaves_outcome_unset(self):
         group = self._group()
@@ -452,7 +452,7 @@ class RunCancelTest(VerdictBase):
         with mock.patch.object(dispatch, "CANCEL_KILL_WAIT_S", 0.2), mock.patch.object(dispatch, "launch", side_effect=fake):
             rc, out, _ = self._main("--slots", str(self._slots(GATES=[{"argv": [sys.executable, "-c", "pass"]}])),
                                     "--model", "sonnet", "--cwd", str(self.repo), "--run-dir", str(self.runs))
-        spec = json.loads((self._run_dir() / "run.json").read_text())
+        spec = json.loads((self._run_dir() / "run.json").read_text(encoding="utf-8"))
         self.assertEqual(rc, 130)
         self.assertIn("cancel-unknown", out)
         self.assertIsNone(spec["outcome"])
@@ -464,11 +464,11 @@ class RunCancelTest(VerdictBase):
 
         def fake(*a, **kw):
             live_events.CHILD_START(os.getpid())
-            seen["during"] = json.loads((run_dir / "run.json").read_text()).get("active_turn")
+            seen["during"] = json.loads((run_dir / "run.json").read_text(encoding="utf-8")).get("active_turn")
             return {"rc": 0, "stdout": "x", "stderr": "", "argv": ["x"], "session_id": "sess-1"}
         self._resume_with(run_dir, fake)
         self.assertEqual(seen["during"], 1)
-        self.assertNotIn("active_turn", json.loads((run_dir / "run.json").read_text()))
+        self.assertNotIn("active_turn", json.loads((run_dir / "run.json").read_text(encoding="utf-8")))
 
     def test_unproven_first_run_cancel_event_says_cancel_unknown(self):
         group = self._group()
@@ -479,13 +479,13 @@ class RunCancelTest(VerdictBase):
         with mock.patch.object(dispatch, "CANCEL_KILL_WAIT_S", 0.2), mock.patch.object(dispatch, "launch", side_effect=fake):
             self._main("--slots", str(self._slots()), "--model", "sonnet", "--cwd", str(self.repo),
                        "--run-dir", str(self.runs))
-        rows = [json.loads(ln) for ln in (self._run_dir() / "events.jsonl").read_text().splitlines()]
+        rows = [json.loads(ln) for ln in (self._run_dir() / "events.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual(rows[-1]["event"]["outcome"], "cancel-unknown")
 
     def test_d2_resume_ignores_forged_run_json_fields(self):
         run_dir = self._first_run()
         path = run_dir / "run.json"
-        spec = json.loads(path.read_text())
+        spec = json.loads(path.read_text(encoding="utf-8"))
         spec.update(review="approved-by-human", accepted="yes", gate_sandbox="sandbox-exec", gate_consent="settings")
         path.write_text(json.dumps(spec), encoding="utf-8")
 
