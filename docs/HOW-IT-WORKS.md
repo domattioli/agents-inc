@@ -416,7 +416,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
   - A cancelled run has `rc` 130.
   - A cancel during a resumed turn stops that turn and keeps the older outcome. The resuming process writes the result of its turn.
   - On Windows there is no process group to signal, so cancel prints `nothing to cancel`.
-  - In a container without an init process, a killed delegate can stay a zombie. Cancel then reports `cancel-unknown`. Start the container with `docker run --init`.
+  - In a container without an init process, a killed delegate can stay a zombie. On Linux cancel reads `/proc` and counts a group of zombies as gone. When `/proc` is hidden or unreadable, cancel reports `cancel-unknown`.
 
 ## Speckit pipeline and grilling
 
