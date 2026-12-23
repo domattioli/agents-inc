@@ -308,6 +308,19 @@ export function noVerdict(messages: readonly Msg[]): string | null {
 // Circuit breaker (agents_inc/install/no_verdict.py): Write/Edit calls whose result was a no-verdict refusal keep their
 // path and content, so the hand-back can carry the work the host never let land. Capped at SALVAGE_CAP bytes in total.
 export const SALVAGE_CAP = 20 * 1024
+const utf8 = new TextEncoder() // a hooks module has no Node, so no `Buffer`
+const byteLength = (text: string) => utf8.encode(text).length
+// The longest start of `text` that fits in `room` UTF-8 bytes. It counts whole characters, so the cut never leaves half of one.
+function headBytes(text: string, room: number): string {
+  let end = 0
+  let used = 0
+  for (const char of text) {
+    used += byteLength(char)
+    if (used > room) break
+    end += char.length
+  }
+  return text.slice(0, end)
+}
 const NO_VERDICT_RE = /^\s*The server-side auto mode classifier gave no verdict/i
 export function salvage(messages: readonly Msg[]): string {
   const refused = new Set<unknown>()
@@ -323,12 +336,12 @@ export function salvage(messages: readonly Msg[]): string {
     const file = String(input.file_path ?? input.path ?? '')
     const body = String(input.content ?? input.new_string ?? '')
     const head = `--- ${file}\n`
-    const room = SALVAGE_CAP - used - Buffer.byteLength(head)
+    const room = SALVAGE_CAP - used - byteLength(head)
     if (room <= 0) { out.push('--- (further files dropped: 20 KB cap)'); break }
-    const bytes = Buffer.from(body)
-    if (bytes.length > room) { out.push(`${head}${bytes.subarray(0, room).toString()}\n[truncated at 20 KB cap]`); used = SALVAGE_CAP; continue }
+    const size = byteLength(body)
+    if (size > room) { out.push(`${head}${headBytes(body, room)}\n[truncated at 20 KB cap]`); used = SALVAGE_CAP; continue }
     out.push(head + body)
-    used += Buffer.byteLength(head) + bytes.length
+    used += byteLength(head) + size
   }
   return out.length > 1 ? out.join('\n') : ''
 }

@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { failureText, pickReply, refuses, render, skipsTools, stepTimeoutS, stopsEarly, taskText, trimSkillList } from './luna'
+import { STEP_TIMEOUT_S } from './native/loop'
 
 type On = Parameters<Parameters<typeof test>[1]>[1]
 type Dollar = Parameters<Parameters<typeof test>[1]>[0]
@@ -117,7 +118,7 @@ test('a Read call becomes tool chunks and stopReason tool_use', async ($, on) =>
   expect(result.stopReason).toBe('tool_use')
   expect(result.toolUses).toEqual([{ name: 'Read', input: { file_path: '/work/a.py' } }])
   expect(result.usage).toBeNull()
-  expect(calls[0].argv).toEqual(['agents-inc', 'run', '--model', 'luna', '--effort', 'low', '--no-tools', '--host-tools', '--timeout', '60', '--cwd', '/work', '--thread', '/work/.scratch/agents-inc-luna/s1/a1.thread'])
+  expect(calls[0].argv).toEqual(['agents-inc', 'run', '--model', 'luna', '--effort', 'low', '--no-tools', '--host-tools', '--timeout', String(STEP_TIMEOUT_S), '--cwd', '/work', '--thread', '/work/.scratch/agents-inc-luna/s1/a1.thread'])
   const stdin = calls[0].stdin ?? ''
   expect(stdin).toContain('You are Claude Code.')
   expect(stdin).toContain('- Read: Reads a file.')
@@ -701,11 +702,11 @@ test('render drops the commit-attribution reminder, which names a Claude model',
 // Hardening, 2026-11-11: step limit, runaway stop, hand-back refusal, correction after a retry.
 const READ = JSON.stringify({ say: '', tools: [{ name: 'Read', input: { file_path: '/work/a.py' } }] })
 
-test('the step limit comes from AGENTS_INC_LUNA_STEP_TIMEOUT_S, else 60 s', async ($, on) => {
-  expect(stepTimeoutS(undefined)).toBe(60)
-  expect(stepTimeoutS('')).toBe(60)
-  expect(stepTimeoutS('abc')).toBe(60)
-  expect(stepTimeoutS('1')).toBe(60) // below the 5 s floor
+test('the step limit comes from AGENTS_INC_LUNA_STEP_TIMEOUT_S, else 300 s', async ($, on) => {
+  expect(stepTimeoutS(undefined)).toBe(300)
+  expect(stepTimeoutS('')).toBe(300)
+  expect(stepTimeoutS('abc')).toBe(300)
+  expect(stepTimeoutS('1')).toBe(300) // below the 5 s floor
   expect(stepTimeoutS('90')).toBe(90)
   const calls: Call[] = []
   await setup($, on, { agentId: 'to1', replies: [READ], calls, env: { AGENTS_INC_LUNA_STEP_TIMEOUT_S: '90' } })
@@ -715,13 +716,13 @@ test('the step limit comes from AGENTS_INC_LUNA_STEP_TIMEOUT_S, else 60 s', asyn
 
 test('exit 124 retries once on a fresh thread, then names the timeout and the retry', async ($, on) => {
   const calls: Call[] = []
-  const late = { out: '', code: 124, err: ['turn timeout after 60 s'] }
+  const late = { out: '', code: 124, err: [`turn timeout after ${STEP_TIMEOUT_S} s`] }
   await setup($, on, { agentId: 'to2', replies: [late, late], calls })
   const { result } = await step($, 'to2')
   expect(calls.length).toBe(2)
   expect(calls[1].argv.at(-1)).toMatch(/to2-2\.thread$/)
   const msg = String((result.toolUses[0]?.input as { message?: string }).message)
-  expect(msg).toBe('luna failed: timeout: Codex sent no reply within 60 s (limit AGENTS_INC_LUNA_STEP_TIMEOUT_S) (after one retry on a fresh thread)')
+  expect(msg).toBe(`luna failed: timeout: Codex sent no reply within ${STEP_TIMEOUT_S} s (limit AGENTS_INC_LUNA_STEP_TIMEOUT_S) (after one retry on a fresh thread)`)
 })
 
 test('a timed-out first run whose retry answers gives the retry\'s reply', async ($, on) => {
@@ -738,11 +739,14 @@ test('a run that never answers shows still-working lines, then the hook timer en
   const chunks: { kind: string; [k: string]: unknown }[] = []
   const stream = $.turn.step({ turnId: 't1', index: 3, model: 'haiku', messageCount: 1, agentId: 'to4' })
   const done = (async () => { for (;;) { const n = await stream.next(); if (n.done) return n.value; chunks.push(n.value) } })()
-  for (let i = 0; i < 8; i++) await clock.advance(10_000)
+  // The hook's own timer fires 15 s after the limit, so the run is still alone just before that.
+  for (let s = 0; s < STEP_TIMEOUT_S + 10; s += 10) await clock.advance(10_000)
+  expect(calls.length).toBe(1)
+  await clock.advance(10_000)
   const result = await done
   expect(calls.length).toBe(2)
   const live = chunks.filter(c => c.kind === 'thinking').map(c => String(c.text))
-  expect(live.some(t => /still working on step 3 \(\d+ s of 60 s\)/.test(t))).toBe(true)
+  expect(live.some(t => t.includes(`still working on step 3 (10 s of ${STEP_TIMEOUT_S} s)`))).toBe(true)
   expect(result.toolUses).toEqual([{ name: 'Read', input: { file_path: '/work/a.py' } }])
 })
 
