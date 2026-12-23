@@ -257,16 +257,14 @@ that session before re-dispatching. For intentional fan-out, add the line
 The Claude hook adds QUICKREF once at the first governed dispatch. Native
 Agent calls receive a short reminder. The hook issues no permission grants.
 
-### Step 3a: Poll bridge jobs and `agents-inc dispatch`. Default on.
-
-Do not poll a native background helper: the host reports its completion.
+### Step 3a: Poll every dispatch except native background helpers. Default on.
 
 A dispatch you are not polling is a dispatch that can hang silently. A
 long-running delegate that has died is indistinguishable from one that is
 thinking, and the difference is invisible until you go looking.
 
-**Poll by default, on every bridge job and `agents-inc dispatch` that outlives
-one tool call.**
+**Poll by default, on every dispatch that outlives one tool call, except a
+native background helper: the host reports its completion.**
 
 ```
 skills/codex-bridge/scripts/poll.sh --pid-match <pat> --log <stderr> --out <stdout> \

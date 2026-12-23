@@ -37,7 +37,8 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$PAT" ] && [ -n "$LOG" ] || { echo "need --pid-match and --log" >&2; exit 2; }
 
-# GNU form first: on Linux `stat -f` does not fail, it prints file-system text.
+# GNU form first: on Linux `stat -f` means file system, so it can print text
+# that is not a number before it fails.
 mtime() { [ -f "$1" ] && { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; } || echo 0; }
 fsize() { [ -f "$1" ] && { stat -c %s "$1" 2>/dev/null || stat -f %z "$1" 2>/dev/null; } || echo 0; }
 
@@ -50,7 +51,7 @@ while [ "${pid:-0}" -gt 0 ]; do
 done
 alive() {
   local p
-  for p in $(exec pgrep -f "$PAT" 2>/dev/null); do
+  for p in $(exec pgrep -f -- "$PAT" 2>/dev/null); do
     case "$ANCESTORS" in *" $p "*) ;; *) return 0 ;; esac
   done
   return 1
