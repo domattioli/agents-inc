@@ -18,6 +18,7 @@ MODEL=""
 RESET=false
 RAW=false
 PROMPT=""
+export -n PROMPT  # Linux starts no program with a variable or argument over 128 KB, and a prompt can be larger
 TIMEOUT=300
 THREAD=""
 FRESH=false
@@ -87,18 +88,20 @@ if [[ -z "$PROMPT" ]]; then
 fi
 
 # Build JSON body with python3 (safe escaping)
-# Export PROMPT so it's available to python3
-export PROMPT
+# The prompt goes to python on file descriptor 3: never in the environment (size limit) and never in a file on disk.
 export RESET
 export MODEL
 export THREAD
 export FRESH
-JSON_BODY=$(python3 << 'PYTHON'
+JSON_BODY=$(python3 3< <(printf '%s' "$PROMPT") << 'PYTHON'
 import json
 import os
 
+with open(3, encoding="utf-8", errors="replace", newline="") as f:
+    prompt = f.read()
+
 body = {
-  "prompt": os.environ.get('PROMPT', ''),
+  "prompt": prompt,
   "reset": os.environ.get('RESET') == 'true'
 }
 if os.environ.get('MODEL'):
@@ -121,8 +124,8 @@ RESPONSE=$(curl -s -w '\n%{http_code}' \
   -H "Content-Type: application/json" \
   --max-time "$CURL_MAX_TIME" \
   -X POST \
-  -d "$JSON_BODY" \
-  "http://127.0.0.1:$PORT/prompt" 2>&1 || echo "")
+  --data-binary @- \
+  "http://127.0.0.1:$PORT/prompt" 2>&1 < <(printf '%s' "$JSON_BODY") || echo "")
 
 # Split response and status code (last line)
 HTTP_CODE=$(echo "$RESPONSE" | tail -1)
