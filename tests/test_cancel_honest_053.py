@@ -260,6 +260,122 @@ class CancelHonestTest(unittest.TestCase):
         self.assertIsNone(json.loads((self.dir / "run.json").read_text())["outcome"])
 
 
+# A stand-in for a PID 1 that never reaps: it takes over the orphans of argv[1] (PR_SET_CHILD_SUBREAPER) and waits for none.
+_NEVER_REAPS = """
+import ctypes, subprocess, sys
+assert ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) == 0
+leader = subprocess.Popen(["sh", "-c", sys.argv[1]], start_new_session=True, stdout=subprocess.DEVNULL)
+print(leader.pid, flush=True)  # the name keeps the object: its finalizer would reap the leader
+sys.stdin.read()
+"""
+# The main thread ends and a second thread runs on: the kernel shows the process in state Z although it is alive.
+_MAIN_THREAD_ENDED = """
+import ctypes, threading, time
+threading.Thread(target=time.sleep, args=(60,)).start()
+ctypes.CDLL(None).pthread_exit(None)
+"""
+
+
+@unittest.skipUnless(sys.platform == "linux" and os.path.exists("/proc/self/stat"), "zombies are read from the Linux /proc")
+class ZombieGroupTest(unittest.TestCase):
+    """killpg(pgid, 0) succeeds for a group of zombies. The cancel worked, so it must not be reported as unknown."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        for name in ("CANCEL_GRACE_S", "CANCEL_KILL_WAIT_S"):
+            p = mock.patch.object(dispatch, name, 0.3)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _group(self, script: str) -> int:
+        parent = subprocess.Popen([sys.executable, "-c", _NEVER_REAPS, script], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  text=True, encoding="utf-8")
+        pgid = int(parent.stdout.readline())
+
+        def end():
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(pgid, signal.SIGKILL)
+            parent.communicate(timeout=10)
+        self.addCleanup(end)
+        return pgid
+
+    def _wait(self, ready) -> None:
+        deadline = time.monotonic() + 10
+        while not ready():
+            self.assertLess(time.monotonic(), deadline, "the process group did not reach the wanted state")
+            time.sleep(0.02)
+
+    @staticmethod
+    def _states(pgid: int) -> str:
+        """The state letters of the group's members, sorted."""
+        out = subprocess.run(["ps", "-eo", "pgid=,stat="], capture_output=True, text=True, encoding="utf-8",
+                             check=True).stdout
+        return "".join(sorted(ln.split()[1][0] for ln in out.splitlines() if ln.split()[0] == str(pgid)))
+
+    def _record(self, pgid: int) -> None:
+        (self.dir / "run.json").write_text(json.dumps({"run_id": "r", "model": "m", "outcome": None, "delegate_pgid": pgid,
+                                                       "delegate_start": dispatch._process_start(pgid)}), encoding="utf-8")
+
+    def test_cancel_of_a_group_nobody_reaps_is_confirmed_and_closes_run_json(self):
+        pgid = self._group("sleep 60 & sleep 60 & wait")
+        self._wait(lambda: len(self._states(pgid)) == 3)
+        self._record(pgid)
+        self.assertEqual(_run(self.dir), (0, f"cancelled group {pgid}"))
+        self.assertEqual(self._states(pgid), "ZZZ")
+        spec = json.loads((self.dir / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual((spec["outcome"], spec["rc"]), ("cancelled", 130))
+
+    def test_a_live_member_beside_a_zombie_leader_keeps_the_group(self):
+        pgid = self._group("sleep 60 & exit 0")
+        self._wait(lambda: "Z" in self._states(pgid))
+        self.assertEqual(len(self._states(pgid)), 2)
+        self.assertFalse(dispatch._group_gone(pgid, 0.2))
+        self._record(pgid)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(dispatch._mark_cancelled(self.dir, "r", "m"))
+        self.assertIsNone(json.loads((self.dir / "run.json").read_text(encoding="utf-8"))["outcome"])
+
+    def test_a_process_whose_main_thread_ended_is_alive(self):
+        (self.dir / "p.py").write_text(_MAIN_THREAD_ENDED, encoding="utf-8")
+        pgid = self._group(f"exec {sys.executable} {self.dir / 'p.py'}")
+        self._wait(lambda: self._states(pgid) == "Z")
+        self.assertFalse(dispatch._group_gone(pgid, 0.2))
+
+    def test_a_child_forked_during_the_first_scan_keeps_the_group(self):
+        pgid = self._group("exit 0")
+        self._wait(lambda: self._states(pgid) == "Z")
+        with mock.patch.object(dispatch, "_zombie_group", side_effect=[frozenset({pgid}), frozenset()]):
+            self.assertFalse(dispatch._group_gone(pgid))
+        self.assertTrue(dispatch._group_gone(pgid))
+
+    def test_a_proc_that_cannot_answer_proves_nothing(self):
+        proc = self.dir / "proc"
+        (proc / "77").mkdir(parents=True)
+        (proc / str(os.getpid())).mkdir()
+        (proc / "self").symlink_to(str(os.getpid()))
+        (proc / "self/stat").write_text("1 (a) b) S 1 1 1 " + "0 " * 13 + "1 0\n", encoding="utf-8")
+        stat, mounts = proc / "77/stat", proc / "self/mounts"
+        stat.write_text("77 (sh) x) Z 1 77 77 " + "0 " * 13 + "1 0\n", encoding="utf-8")
+        mounts.write_text(f"proc {proc} proc rw,relatime 0 0\n", encoding="utf-8")
+        self.assertEqual(dispatch._zombie_group(77, proc), {77})
+        self.assertEqual(dispatch._zombie_group(78, proc), frozenset())  # no member found
+        for hidden in ("hidepid=invisible", "hidepid=1"):
+            mounts.write_text(f"proc {proc} proc rw,{hidden} 0 0\n", encoding="utf-8")
+            self.assertEqual(dispatch._zombie_group(77, proc), frozenset())
+        mounts.write_text(f"proc {proc} proc rw 0 0\n", encoding="utf-8")
+        (proc / "78").mkdir()
+        (proc / "78/stat").mkdir()  # reading it raises an OSError that is not "no such process", also for root
+        self.assertEqual(dispatch._zombie_group(77, proc), frozenset())
+        (proc / "78/stat").rmdir()
+        (proc / "77/mounts").write_text(mounts.read_text(encoding="utf-8"), encoding="utf-8")
+        (proc / "self").unlink()
+        (proc / "self").symlink_to("77")  # the /proc of another PID namespace
+        self.assertEqual(dispatch._zombie_group(77, proc), frozenset())
+        self.assertEqual(dispatch._zombie_group(77, self.dir / "none"), frozenset())  # macOS has no /proc
+
+
 @unittest.skipIf(os.name == "nt", "process groups are POSIX-only")
 class RunCancelTest(VerdictBase):
     def setUp(self):

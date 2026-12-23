@@ -2359,8 +2359,36 @@ def _record_child(spec: dict, run_dir: Path, pid: int, turn: int | None = None) 
 CANCEL_KILL_WAIT_S = 2.0  # `--cancel`: seconds to confirm the group is gone after SIGKILL
 
 
+def _zombie_group(pgid: int, proc: Path = Path("/proc")) -> frozenset:
+    """The pids of the group's members when /proc shows each of them as a zombie. Empty when one is alive, when none is
+    found, and when /proc cannot answer: not Linux, a /proc of another PID namespace, hidden or unreadable processes."""
+    try:
+        if os.readlink(proc / "self") != str(os.getpid()):
+            return frozenset()
+        options = [ln.split()[3].split(",") for ln in (proc / "self/mounts").read_text(encoding="utf-8", errors="replace").splitlines()
+                   if ln.split()[1:2] == [str(proc)]]
+        if not options or any(o.startswith("hidepid=") and o not in ("hidepid=0", "hidepid=off") for o in options[-1]):
+            return frozenset()
+        zombies = set()
+        for pid in (name for name in os.listdir(proc) if name.isdigit()):
+            try:
+                fields = (proc / pid / "stat").read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[1].split()
+            except (FileNotFoundError, ProcessLookupError):
+                continue  # it ended and was reaped since the listing
+            if int(fields[2]) != pgid:
+                continue
+            if fields[0] != "Z" or int(fields[17]) > 1:  # state Z with more threads: only the main thread has ended
+                return frozenset()
+            zombies.add(int(pid))
+        return frozenset(zombies)
+    except (OSError, ValueError, IndexError):
+        return frozenset()
+
+
 def _group_gone(pgid: int, wait_s: float = 0.0) -> bool:
-    """True when no process of the group exists, seen within wait_s. EPERM means the group exists."""
+    """True when no process of the group runs any more, seen within wait_s. EPERM means the group exists. killpg also
+    succeeds for a group of zombies, and a PID 1 that reaps late or never (a container without an init process) keeps
+    them: such a group is gone too. Two equal scans are asked for, because a member can fork and end during one scan."""
     deadline = time.monotonic() + wait_s
     while True:
         try:
@@ -2369,6 +2397,9 @@ def _group_gone(pgid: int, wait_s: float = 0.0) -> bool:
             return True
         except PermissionError:
             pass
+        zombies = _zombie_group(pgid)
+        if zombies and zombies == _zombie_group(pgid):
+            return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.05)
