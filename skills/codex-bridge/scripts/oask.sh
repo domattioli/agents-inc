@@ -247,11 +247,12 @@ PYTHON
 # Make request
 OASK_ATTEMPTED=true
 OASK_RESPONSE_FILE=$(mktemp "${TMPDIR:-/tmp}/oask_response.XXXXXX")
+# The key goes in on a pipe: every local user can read the arguments of a running program.
 HTTP_CODE=$(curl -sS -w "%{http_code}" -o "$OASK_RESPONSE_FILE" \
   -m "$OASK_TIMEOUT" \
   --connect-timeout "$OASK_CONNECT_TIMEOUT" \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $OPEN_ROUTER_API_KEY" \
+  -H @<(printf 'Authorization: Bearer %s\n' "$OPEN_ROUTER_API_KEY") \
   -H "X-Title: codex-bridge" \
   -X POST https://openrouter.ai/api/v1/chat/completions \
   -d "$BODY")
