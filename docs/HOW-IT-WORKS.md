@@ -506,7 +506,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 
 | provider tool | used | changed | notes |
 |---|---|---|---|
-| Claude Skills | yes | no | `skills/workerbee`, `skills/codex-bridge` |
+| Claude Skills | yes | no | `skills/workerbee` |
 | Claude subagents / Agent tool | no | — | single-vendor; cannot enforce cross-vendor review alone |
 | Claude Code hooks | yes | added | SessionStart, PreToolUse and PostToolUse on Agent spawns, UserPromptSubmit for `@alias` ([../agents_inc/install/host_wiring.py](../agents_inc/install/host_wiring.py)) |
 | MCP | D51 Lead transport only | built | [../agents_inc/install/mcp_broker.py](../agents_inc/install/mcp_broker.py) fronts the dispatch broker for a Codex Lead |

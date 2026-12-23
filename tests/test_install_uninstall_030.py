@@ -77,7 +77,7 @@ class UninstallSpec030Test(unittest.TestCase):
     def test_modified_link_conflict_lists_path(self):
         self.release()
         self.install()
-        link = self.paths.claude_skills / "codex-bridge"
+        link = self.paths.claude_skills / "workerbee"
         link.unlink(); link.symlink_to("/elsewhere")
         code, _, err = self.run_cli()
         self.assertEqual(code, 1)

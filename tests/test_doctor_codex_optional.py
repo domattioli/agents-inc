@@ -23,7 +23,7 @@ def _run(codex_path, prepare=None, mod=False):
         paths.current.parent.mkdir(parents=True, exist_ok=True); paths.current.symlink_to(rel)
         for root in (paths.claude_skills, paths.codex_skills):
             root.mkdir(parents=True, exist_ok=True)
-            for n in ("workerbee", "codex-bridge"): (root / n).symlink_to(rel)
+            for n in ("workerbee",): (root / n).symlink_to(rel)
         install_host_wiring(paths, InstallReceipt("a" * 64, Path("/usr/bin/python3").absolute(), None))
         with mock.patch.object(doctor.InstallReceipt, "load", return_value=_R(codex_path)), \
              mock.patch.object(doctor, "verify_bundle", return_value=True), \

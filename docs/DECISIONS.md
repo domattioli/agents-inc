@@ -524,6 +524,8 @@ Amended by D59 (2026-12-01 back-note: the Agent tool is no longer a Lead sub-del
 
 Amended by D78 (2026-12-01 back-note: D46.5 stays; the small-edit delegate is a native workhorse subagent).
 
+Amended by D115 (2026-12-23 back-note, proposed: D46.5, "every edit goes through a delegate", is no longer the default).
+
 Amended by D83 (2026-12-01 back-note: Lead and Worker aliases retired).
 
 ## D47 — `agents-inc dispatch` wraps the dispatch loop (2026-10-03, status: accepted)
@@ -908,6 +910,7 @@ Amended by D80 (2026-12-01 back-note: operator settings override the defaults).
 Amended by D89 (2026-12-01 back-note: rule 3, dispatch by size, is superseded for interactive native delegation; the host's native delegate is preferred where permitted).
 Amended by D95 (2026-12-01 back-note: the grunt read-only default in rule 1 is historical; a grunt writes when the task authorizes it).
 Amended by D108 (2026-12-20 back-note, proposed: rule 3 gains a read route; scouts over three calls, triage and test runs go to the grunt rung; code edits stay on the workhorse).
+Amended by D115 (2026-12-23 back-note, proposed: rule 2, judgment only, is no longer the default; the setting `executive_judgment_only: true` restores it).
 
 ## D79 — Native agent types are the one user-facing route (2026-11-11, status: accepted 2026-11-17 by the operator, with D89; amends D59; spec 038 FR-016, FR-020, SC-004)
 
@@ -925,7 +928,7 @@ The operator can change the D78 defaults without editing code. The settings live
 |---|---|---|---|
 | `write_rung` | `"workhorse"`, `"orchestrator"` | `"workhorse"` | the rung the block names for anything that writes |
 | `grunt_read_only` | `true`, `false` | `false` (was `true`; D95) | `true`: the block says grunts are read-only; `false`: grunts may write when the task authorizes it |
-| `executive_judgment_only` | `true`, `false` | `true` | `false`: the Executive may write when a brief costs more than the edit |
+| `executive_judgment_only` | `true`, `false` | `false` (was `true`; D115) | `true`: the Principal rung keeps judgment only and delegates all writing; `false`: it may write when a brief costs more than the edit |
 | `native_small_edit` | `true`, `false` | `true` | `false`: every edit goes through `agents-inc dispatch`; no native edit route |
 | `native_edit_model` | `"sonnet"`, `"opus"`, `"fable"`, `"haiku"` | `"sonnet"` | the model, and its rung name, for the native small edit |
 | `read_delegate_model` | `"haiku"`, `"sonnet"` | `"haiku"` | the model the gate line names for read-only scouts and triage (D108) |
@@ -940,6 +943,7 @@ Operator surface. `agents-inc doctor` prints one line per item with its effectiv
 Grunt writes. The operator ruled on 2026-11-11: "read by default but if the user wants they can write". Superseded by D95 (2026-11-17): the grunt default is write-when-authorized and `grunt_read_only: true` is the opt-in restriction. Original 2026-11-11 text: the grunt rung is read-only by default. The operator opted in to grunt writes in three ways: `grunt_read_only: false`, `--tools --write` for luna (D49.1 stays), or an authorized directory for a free guest agent (D76 stays).
 
 Amended by D108 (2026-12-20 back-note, proposed: the `roles` object gains the item `read_delegate_model`).
+Amended by D115 (2026-12-23 back-note, proposed: the default of `executive_judgment_only` is `false`).
 
 ## D81 — A slot may name the tool's own settings directory from a source checkout (2026-11-11, status: accepted 2026-11-11 (the operator approved it in the building session on 2026-11-11; an earlier "Fix the guard first" ruling reached that session only as a relay from another session and was not treated as approval), narrows D51 and the 025 slot screen)
 
@@ -1387,3 +1391,20 @@ With ALLOWLIST and FAN_OUT both blank, the renderer told an Associate `none -- d
 2. An explicit FAN_OUT slot still wins.
 3. Effect on the run check. A delegate that reports any Worker against a `none` ALLOWLIST now ends red `fan-out-over-total`. Before, up to 4 (Associate) or 6 passed that check.
 4. Unchanged. The D48 table, the lint ceilings, the verification rule and the roster floor.
+
+## D114 — One delegation skill: codex-bridge text moves into workerbee, ollama-guard is retired (2026-12-23, status: proposed 2026-12-23; accepted when the operator merges the PR; the operator chose this shape on 2026-12-23)
+
+1. `workerbee` is the only delegation skill. The text of `codex-bridge` that is still true is in `skills/workerbee/references/bridge-and-free-models.md`. Text that `workerbee`, `slots.md` or `docs/at-route/AT-ROUTE.md` already holds was not copied.
+2. The programs do not move. `skills/codex-bridge/` keeps `scripts/`, `mcp/`, `reference/` and `tests/`, because the hook path, the MCP server, the bundle and many tests name that folder. It has no `SKILL.md`, so no host loads it as a skill.
+3. Install and repair remove the two `codex-bridge` skill links that an older release made. A link that somebody changed, or a folder that agents-inc did not make, stays. Rollback to an older release puts the links back. Doctor warns `WB_SKILL_RETIRED` while a link is left.
+4. `ollama-guard` is retired and removed. The operator's session log, which is not complete, shows no use, and no other file here names it. The Ollama adapter is a separate part and does not change. The last commit on `development` that holds it is `bd5e849`.
+
+## D115 — The session may write; larger work still goes down (2026-12-23, status: proposed 2026-12-23; accepted when the operator merges the PR; the operator chose this rule on 2026-12-23; amends D46.5, D78.2 and D80)
+
+D78 told the top rung to delegate all writing. The operator's own rule lets the session write a small edit itself. A session that loaded both got two answers.
+
+1. Default. `executive_judgment_only` is now `false`. The Principal rung judges first and may write itself when a brief costs more than the edit. Everything larger still goes to a less expensive rung.
+2. Setting. `agents-inc repair --role executive_judgment_only=true` brings the old rule back.
+3. Scope. The rule is the same in every repository.
+4. Unchanged. An author never grades their own work (D46.10). Who commits and pushes (D46.10c) and the three-call gate for native edits (D78.3, D89) also stay.
+5. Cost. Edits on the top rung cost more per token. The operator accepted that.

@@ -6,8 +6,14 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Removed
+
+- The `codex-bridge` skill. `workerbee` now holds its text in `references/bridge-and-free-models.md`. The programs stay in `skills/codex-bridge/`, so no path changes. `agents-inc repair` removes the old skill links, and `agents-inc rollback` puts them back (D114). **Upgrading from a checkout: run `agents-inc repair --source <checkout>` twice.** The first run is still done by the old release, which keeps the links and the old block text. `agents-inc doctor` prints `WB_SKILL_RETIRED` until the second run.
+- The `ollama-guard` skill, unused (D114). The last commit that holds it is `bd5e849`.
+
 ### Changed
 
+- The session on the top rung (fable, astra) may write a small edit itself when a brief would cost more than the edit. Before, the shipped text told it to delegate all writing. `agents-inc repair --role executive_judgment_only=true` brings the old rule back (D115).
 - The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
 - The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
 
@@ -47,6 +53,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- A second `agents-inc repair` of the same release keeps the older release, so `agents-inc rollback` still works. Before, rollback said "nothing to roll back".
+- An interrupted rollback puts the previous release and its receipt back. Before, recovery deleted the receipt.
+- The `@`-alias guide lists the right models and says that Codex aliases need no bridge server.
 - A dispatch that names no helper models no longer gets a helper budget. With `ALLOWLIST` blank or `none` and no `FAN_OUT`, the prompt said "do all work yourself" and also allowed 4 or 6 Workers; the default is now zero. An explicit `FAN_OUT` still wins (D113, #305).
 - The status line `CTX` gauge no longer scales the percentage a second time on Claude Code 2.1.336 and later, so it no longer reads far too high.
 - The price file charges `claude-sonnet-5-5` cache reads at $0.10 per million tokens instead of $0.20.

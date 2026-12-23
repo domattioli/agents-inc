@@ -52,9 +52,9 @@ Defaults. Settable within policy; a setting never grants access or Task Authorit
 
 | Default | Principal | Senior | Associate | Junior | Source |
 |---|---|---|---|---|---|
-| Task routing (`RUNG_ROLES`) | judgment only | design or scope judgment, review, gates | anything that writes: code, docs, git and PR mechanics | scouts, summaries, triage and task-authorized edits | D78, D80, D108 |
+| Task routing (`RUNG_ROLES`) | judgment first; may write when a brief costs more than the edit | design or scope judgment, review, gates | anything that writes: code, docs, git and PR mechanics | scouts, summaries, triage and task-authorized edits | D78, D80, D108, D115 |
 | Rung that writes (`write_rung`) | no | allowed choice | default | no | D80 |
-| Judgment-only preference | `executive_judgment_only` true | no | no | `grunt_read_only` false | D80, D95 |
+| Judgment-only preference | `executive_judgment_only` false | no | no | `grunt_read_only` false | D80, D95, D115 |
 | Fan-out width / total / depth | 3/6/2 | 3/6/2 | 2/4/1 | 0/0/0 | D48 |
 
 Fan-out values are the lint ceiling, and the default when ALLOWLIST names models; ALLOWLIST blank or `none` defaults to 0/0/0 (D113); a prompt `FAN_OUT` line may go lower, not higher. Resume caps stay as shipped until second-resume gains are measured (D111). Other `roles` settings (`native_edit_model`, `read_delegate_model`, `small_task_calls`, `free_diff_lines`) stay in D80 and are not rung-keyed.

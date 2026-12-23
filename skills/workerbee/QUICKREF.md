@@ -33,7 +33,7 @@ native tools, governed roster, or default provider.
 
 | rung | Anthropic | Codex | use |
 |---|---|---|---|
-| principal | fable | astra | judgment only: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance; delegates all writing |
+| principal | fable | astra | judgment first: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance; may write when a brief costs more than the edit, larger work goes down |
 | senior | opus | sol | briefs that need design or scope judgment, review, gates |
 | associate | sonnet | terra | default for anything that writes: code, docs, git and PR mechanics |
 | junior | haiku | luna | scouts, summaries, triage and task-authorized edits. Default tasks: scouts over 3 calls and issue-evidence checks; test runs with a failure digest (luna); checklist and triage; commit-message and PR-body first drafts; delegate check reruns |

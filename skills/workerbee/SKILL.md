@@ -1,6 +1,6 @@
 ---
 name: workerbee
-version: 1.4.1
+version: 1.5.0
 benchmark: unverified_delegate_claims_accepted_per_session
 description: Use before delegating any task, spawning a subagent, or asking another model for a second opinion, and whenever astra, sol, terra, luna, Codex, Google, Gemini, Carbon, Neon, Hydrogen, Antigravity, Mistral, or OpenRouter is named. Choose the authorized host-native or governed route, scope the brief, and verify delegate results.
 ---
@@ -41,7 +41,7 @@ Pick the least expensive eligible rung that can do the task.
 
 | rung | Anthropic | OpenAI | use for |
 |---|---|---|---|
-| principal | fable | astra | judgment only: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance (D78) |
+| principal | fable | astra | judgment first: the rung the CoS runs on; the CoS holds operator dialogue, decisions, briefs, verification, final acceptance, and may write when a brief costs more than the edit (D78, D115) |
 | senior | opus | sol | briefs that need design or scope judgment, adversarial review, gates |
 | associate | sonnet | terra | default for anything that writes: code, docs, git and PR mechanics; supervising a pair |
 | junior | haiku | luna | scouts, summaries, triage and task-authorized edits |
@@ -100,7 +100,7 @@ Ported from DomI `subagent-dispatch-policy` v1.4.0 (#27).
 
 Coding by free bottom-rung models (not haiku or luna) is scope-gated, not banned: small, narrow, high-volume jobs only. A task needing scope/design judgment is associate+, dispatch it there.
 
-Under a mandate, dispatch Codex rows via `agent.sh submit --backend codex --model <slug> --mandate <run_id> --role <rung>` (pass the stored rung word: `executive`, `orchestrator`, `workhorse` or `grunt`); bare `codex exec` is stateless and must not be used for Principal/Senior re-engagement (spec-010, `skills/codex-bridge/SKILL.md` `agent.sh` mandate flags).
+Under a mandate, dispatch Codex rows via `agent.sh submit --backend codex --model <slug> --mandate <run_id> --role <rung>` (pass the stored rung word: `executive`, `orchestrator`, `workhorse` or `grunt`); bare `codex exec` is stateless and must not be used for Principal/Senior re-engagement (spec-010; flags and exit codes: `references/bridge-and-free-models.md`).
 
 **Scout = mode, not rung.** Recon before real dispatch (does X exist / what
 shape / worth it). Text-only recon -> free model (OpenRouter free, gemini
@@ -746,7 +746,8 @@ Load `references/cli-and-interop.md` when you need launcher command syntax or ho
 
 ## Cross-skill interaction
 
-Load `references/cli-and-interop.md` when another skill (codex-bridge, speckit-pipeline, caveman) is in play.
+Load `references/cli-and-interop.md` when another skill (speckit-pipeline, caveman) is in play.
+Load `references/bridge-and-free-models.md` before you run `agent.sh`, `ask.sh`, `gask.sh`, `mask.sh` or `oask.sh`, or pick a free model by hand. It also says where these programs are.
 
 ## Files
 

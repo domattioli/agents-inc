@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from . import catalog
+from . import catalog, discovery
 from .. import datafiles
 import time
 from .bundle import stage_bundle, verify_bundle
@@ -393,8 +393,11 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
                             "" if receipt.codex_path else "installed without codex"))
     skills_before = len(codes)
     for root in (paths.claude_skills, paths.codex_skills):
-        for name in ("workerbee", "codex-bridge"):
+        for name in discovery.NAMES:
             if not (root / name).is_symlink(): codes.append("WB_SKILL_MISSING")
+        for name in discovery.RETIRED_NAMES:  # an older release did the last install or repair
+            if (root / name).is_symlink() and not (release / "skills" / name / "SKILL.md").is_file():
+                warnings.append(f"WB_SKILL_RETIRED: {root / name} is no longer a skill; run agents-inc repair")
     items.append(DoctorItem("skills", True, "now", "fail" if len(codes) > skills_before else "pass"))
     # Skills load lazily; without the always-on block and hooks no session learns to delegate.
     if wiring_problems(paths): codes.append("WB_HOST_UNWIRED")

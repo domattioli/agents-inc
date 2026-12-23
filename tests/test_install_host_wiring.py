@@ -60,7 +60,7 @@ class RoleDefaultsTest(unittest.TestCase):
         self.assertEqual(role_defaults.SMALL_TASK_CALLS, 3)
         self.assertIn("task-authorized edits", role_defaults.RUNG_ROLES["grunt"])
         self.assertIn("writes", role_defaults.RUNG_ROLES["workhorse"])
-        self.assertEqual(role_defaults.RUNG_ROLES["executive"], "judgment only")
+        self.assertIn("may write", role_defaults.RUNG_ROLES["executive"])  # D115
 
     def test_gate_line_guides_routine_reads_and_native_edits(self):
         from agents_inc import role_defaults
