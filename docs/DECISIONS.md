@@ -287,6 +287,7 @@ Amended by D83 (2026-12-01 back-note: the Rung definition says what a rung decid
 - Codex: `low|medium|high|xhigh|max|ultra` per `workerbee` Step 1c. `ultra` is Codex-only, self-delegates, opt-in only, never default.
 - Agent-tool transport: no per-dispatch effort parameter available. Prompt states `effort control unavailable on this transport; intended level = medium (or <operator-named level>)` so the delegate self-calibrates depth. Never silently omitted.
 - Source: CLAUDE.md "Delegation prompt contract" element (9), operator ruling 2026-09-06.
+- Back-note 2026-12-23: the Agent tool takes an `effort` input since Claude Code 2.1.292, so a native call passes the stated level there. The fallback sentence is only for a transport or an older host without that input.
 
 ## D30 — Edit hygiene (2026-09-06)
 

@@ -42,6 +42,8 @@ The supervisor derives authority from the operator’s instruction or a trusted 
 
 Roles by rung per D78. Table shows shipped defaults; operator's `roles` settings win where they differ (D80); `agents-inc doctor` prints effective values. Pick the least expensive eligible rung that can do the task. Escalate on evidence of failure. State the effort level on every dispatch (default medium; `ultra` only if the operator names it).
 
+Native Claude Code Agent call: pass that level in the tool's `effort` input (Claude Code 2.1.292 or later; not for a fork). An older host has no such input: the agent runs at its definition's `effort`, else at the session's level, so tell the operator the call cannot set it.
+
 ## Verification
 
 - A delegate's PASS is not evidence. Re-run the check, diff the claimed number against the measured one, and confirm the edited file changed.

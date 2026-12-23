@@ -519,8 +519,9 @@ then reported "no files outside scope touched".
    level is not standing consent. Codex: `low|medium|high|max|ultra`
    (Step 1c; `ultra` Codex-only, self-delegates, opt-in, never default;
    luna floor = `max`, no `ultra`). Claude/Anthropic:
-   `low|medium|high|max` — no `ultra` this vendor. `Agent`-tool
-   transport has no per-dispatch effort param → prompt says so, never
+   `low|medium|high|max` — no `ultra` this vendor. Native `Agent` call:
+   pass level in tool's `effort` input (Claude Code 2.1.292 or later).
+   Transport with no effort control → prompt says so, never
    silently skips: `EFFORT: effort control unavailable on this transport;
    intended level = medium (or <operator-named level>)`. Delegate
    self-calibrates depth to that level + echoes it in report.
