@@ -141,8 +141,10 @@ def tools_for(model: str, no_tools: bool = False, tools: bool = False) -> bool:
 
 
 def _toml_key(path) -> str:
+    """Profile key of one exact path. Codex reads a key with * ? [ ] as a glob, so a "none" on a folder named `[id]`
+    would deny nothing; such a path is refused like one that TOML cannot hold."""
     text = os.path.realpath(str(path))
-    if any(ch in text for ch in ('"', "\\", "\n")):
+    if any(ch in text for ch in ('"', "\\", "\n", "*", "?", "[", "]")):
         raise ValueError(f"path not expressible in permission profile: {text!r}")
     return f'"{text}"'
 

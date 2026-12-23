@@ -168,6 +168,19 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             self.assertEqual(profile[f'"{os.path.realpath(store)}"'], 'none')
             self.assertEqual(profile[f'"{os.path.realpath(proj)}"'], 'none')
 
+    def test_denied_path_with_a_glob_character_is_refused(self):
+        # Codex reads a "none" key with * ? [ ] as a glob, which does not match the folder of that very name: the deny
+        # would silently cover nothing. No profile is safer than one with a hole.
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('[id]', 'a*', 'b?'):
+                folder = Path(d) / name
+                with self.subTest(name=name):
+                    with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                        permission_profile(Path(d), True, home=Path(d) / 'h', extra_deny=(folder / 'run',))
+                    with mock.patch.dict(os.environ, {'AGENTS_INC_KEY_STORE': str(folder / 'store')}), \
+                            self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                        permission_profile(Path(d), False, home=Path(d) / 'h', read_parity=True)
+
     def test_carried_deny_paths_denied_without_override_vars(self):
         # A scrubbed broker env has no override variable; the resolved paths ride in AGENTS_INC_DENY_PATHS.
         with tempfile.TemporaryDirectory() as d:
