@@ -20,6 +20,8 @@ from .receipt import InstallReceipt
 from .runtime import MODEL_ALIASES, build_codex_argv, is_temp_or_shim_path
 
 PROBE_TIMEOUT = 2.0
+OUT_OF_TIME = "ran out of time at session start"
+NOT_RUN = "not run at session start"
 
 @dataclass(frozen=True)
 class DoctorItem:
@@ -371,12 +373,20 @@ def luna_line(paths: InstallPaths) -> str | None:
 def check_install(paths: InstallPaths, live_model: str | None = None, runner=subprocess.run,
                   models: list[dict] | None = None, catalog_path: Path | None = None,
                   which=None, sandbox_probe=None, net_probe=None, live_versions: bool = False,
-                  version_fetch=None, version_path: str | None = None) -> DoctorReport:
+                  version_fetch=None, version_path: str | None = None, budget=None) -> DoctorReport:
+    """budget (session start only): every check that starts a process or uses the network shares this time budget. A check
+    that is left out or does not finish becomes a `not-tested` item, never a pass."""
     from .dispatch import WORKER_PATH, SANDBOX_FIX, _caller_sandbox_refusal, sandbox_available, worker_env  # lazy: dispatch is heavy and optional here
     sandbox_probe = sandbox_probe or sandbox_available
     net_probe = net_probe or dispatch_path_probe
     which = which or shutil.which  # resolved per call so a patched shutil.which applies
     codes = []; warnings = []
+    if budget is not None: runner = budget.run
+    def timed(name, probe, late=None, required=False):
+        if budget is None: return probe()
+        value, finished = budget.call(probe, late)
+        if not finished: items.append(DoctorItem(name, required, "not-tested", "could-not-test", OUT_OF_TIME))
+        return value
     try: receipt = InstallReceipt.load(paths.receipt)
     except (OSError, ValueError):
         # #35: say why. No receipt at all is "not installed", not an untrusted release.
@@ -406,12 +416,15 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
     claude_found = which("claude", path=WORKER_PATH + os.pathsep + os.environ.get("PATH", "")) is not None
     if not claude_found: codes.append("WB_CLAUDE_NOT_FOUND")
     items.append(DoctorItem("claude-cli", True, "now", "pass" if claude_found else "fail"))
-    if sys.platform == "darwin" and not sandbox_probe(): warnings.append("WB_SANDBOX_NESTED")  # inside another sandbox
-    items.append(_claude_login_item(paths.home, runner, which))
+    if sys.platform == "darwin" and not timed("sandbox-nested", sandbox_probe, True): warnings.append("WB_SANDBOX_NESTED")  # inside another sandbox
+    login = timed("claude-login", lambda: _claude_login_item(paths.home, runner, which))
+    if login is not None: items.append(login)
     if os.environ.get("CODEX_HOME"):
         warnings.append(f"CODEX_HOME_IGNORED: CODEX_HOME is not supported; using {codex_home(paths.home)}")
-    warnings.extend(_mod_missing(release, paths.home, runner, which))
-    warnings.extend(_mcp_user_scope(paths.home, runner, which))
+    warnings.extend(timed("mod-version", lambda: _mod_missing(release, paths.home, runner, which), []))
+    # `claude mcp list` starts every MCP server of the user and waits up to 30 s for each: never at session start (#267).
+    if budget is None: warnings.extend(_mcp_user_scope(paths.home, runner, which))
+    else: items.append(DoctorItem("mcp-duplicates", False, "not-tested", "could-not-test", NOT_RUN))
     warnings.extend(_luna_warnings(release, paths))
     warnings.extend(_hook_drift(paths))
     warnings.extend(_sandbox_exclusion(paths))
@@ -423,27 +436,31 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
                                  path=version_path, items=items,
                                  codex_installed=receipt.codex_path is not None and receipt.codex_path.is_file()
                                  and os.access(receipt.codex_path, os.X_OK)))
-    warnings.extend(_install_stale(paths, receipt.release_hash))
-    match = install_match_item(paths, receipt.release_hash)
-    items.append(match)
-    if match.result == "warn" and "INSTALL_STALE" not in warnings: warnings.append("INSTALL_STALE")
-    if source_uncommitted(paths): warnings.append("WB_SOURCE_UNCOMMITTED")  # FR-021a: never changes READY; D82 stays
+    stale, match, uncommitted = timed("install-match", lambda: (_install_stale(paths, receipt.release_hash), install_match_item(paths, receipt.release_hash),
+                                                                source_uncommitted(paths)), ([], None, None))
+    warnings.extend(stale)
+    if match is not None: items.append(match)
+    if match is not None and match.result == "warn" and "INSTALL_STALE" not in warnings: warnings.append("INSTALL_STALE")
+    if uncommitted: warnings.append("WB_SOURCE_UNCOMMITTED")  # FR-021a: never changes READY; D82 stays
     repair_failed = paths.state.joinpath("repair-failed.json").exists()
     if repair_failed: codes.append("WB_REPAIR_FAILED")  # before the live probe: no model ping after a failed repair
     items.append(DoctorItem("repair", True, "now", "fail" if repair_failed else "pass", "an earlier repair did not finish" if repair_failed else ""))
-    if _caller_sandbox_refusal("codex") is not None:
+    if timed("codex-sandbox", lambda: _caller_sandbox_refusal("codex")) is not None:
         warnings.append("WB_SANDBOX_CODEX_BLOCKED: Codex write routes cannot run from this sandboxed session; " + SANDBOX_FIX)
-    child = dispatch_child_probe(runner=runner)
-    if child is None: items.append(DoctorItem("dispatch-child", False, "not-tested", "could-not-test", "child probe failed"))
+    child = timed("dispatch-child", lambda: dispatch_child_probe(runner=runner), False)
+    if child is False: pass  # ran out of time: timed() left the item
+    elif child is None: items.append(DoctorItem("dispatch-child", False, "not-tested", "could-not-test", "child probe failed"))
     else:
         detail = "child reached " + " ".join(f"{host}={'yes' if child[host] else 'no'}" for host in ("api.anthropic.com", "api.github.com"))
         items.append(DoctorItem("dispatch-child", False, "now", "pass" if all(child.values()) else "warn", detail))
-    refusal = _caller_sandbox_refusal("claude")
+    # The refusal and the reachability answer one question; out of time on either leaves the required item untested.
+    refusal, reached = timed("dispatch-path", lambda: ((why := _caller_sandbox_refusal("claude")), None if why or not claude_found else bool(net_probe())),
+                             (None, None), required=True)
     # FR-019: reachability of the model provider; no model call, no quota. Needs the claude CLI first.
     if refusal: items.append(DoctorItem("dispatch-path", True, "now", "fail", refusal.fix or SANDBOX_FIX))
     elif not claude_found: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test", "claude CLI not found"))
-    elif net_probe(): items.append(DoctorItem("dispatch-path", True, "now", "pass", "api.anthropic.com:443 reachable (no model call)"))
-    else: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test",
+    elif reached: items.append(DoctorItem("dispatch-path", True, "now", "pass", "api.anthropic.com:443 reachable (no model call)"))
+    elif reached is not None: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test",
                                   "api.anthropic.com:443 not reachable from here; check with `agents-inc doctor` from a normal terminal"))
     live = None
     if live_model and not codes and receipt.codex_path is not None:

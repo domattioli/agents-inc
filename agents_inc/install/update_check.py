@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -48,11 +49,15 @@ def latest_version(state: Path, now: float | None = None, fetch=_fetch, timeout:
         latest = fetch(timeout)
     except Exception:  # offline, DNS, HTTP error, bad JSON: no notice
         latest = None
-    try:
+    tmp = None
+    try:  # two sessions may start together: each writes its own file, then replaces the record in one step
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps({"checked": now, "latest": latest}) + "\n", encoding="utf-8")
+        fd, tmp = tempfile.mkstemp(prefix=cache.name + ".", suffix=".tmp", dir=cache.parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(json.dumps({"checked": now, "latest": latest}) + "\n")
+        os.replace(tmp, cache)
     except OSError:
-        pass
+        if tmp: Path(tmp).unlink(missing_ok=True)
     return latest
 
 
