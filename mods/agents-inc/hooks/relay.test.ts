@@ -228,3 +228,28 @@ test('secrets: a planted key reaches no notice and no result unless redact let i
   expect(JSON.stringify(out)).not.toContain(SECRET)
   expect(JSON.stringify(session.appended())).not.toContain(SECRET)
 })
+
+// The host resolves a relative path from the session's directory, the dispatch child from its own: the run directory.
+const under = (dir: string, path: string) => (path.startsWith('/') ? path : `${dir}/${path}`)
+const STAT_FROM_SESSION = (_$: unknown, e: { path: string }) => ({
+  value: { kind: 'file', size: 0, mtimeMs: 0, isLink: false, realPath: under('/work', e.path) },
+})
+
+test('relative slots and cwd: dispatch reads the slots file that was checked and runs in the directory that was checked', async ($, on) => {
+  let read: Record<string, string> = {}
+  on('process.spawn', async function* (_$, e) {
+    if (e.argv.includes('dispatch')) {
+      const childDir = under('/work', String((e as { init?: { cwd?: string } }).init?.cwd ?? (e as { cwd?: string }).cwd))
+      const arg = (flag: string) => under(childDir, e.argv[e.argv.indexOf(flag) + 1])
+      read = { childDir, slots: arg('--slots'), cwd: arg('--cwd') }
+    }
+    return { value: { code: 0, signal: null } }
+  })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }))
+  on('fs.stat', STAT_FROM_SESSION)
+  mock.clock(on)
+  mock.session(on)
+  await start($, on)
+  await $.tool.call({ tool: TOOL, model: 'sonnet', slots: '.scratch/t/slots.json', cwd: 'repo', agentId: 'a1' })
+  expect(read).toEqual({ childDir: '/work/repo', slots: '/work/.scratch/t/slots.json', cwd: '/work/repo' })
+})
