@@ -4,7 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills" / "codex-bridge" / "scripts" / "usage_report.sh"
@@ -15,7 +15,7 @@ class DayWindowTest(unittest.TestCase):
     def test_one_day_holds_20_hours_ago_and_not_28_hours_ago(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             ages = {"in-window": 20, "too-old": 28}
             usage = {"input_tokens": 1, "output_tokens": 1}
             delegated = home / ".codex-bridge" / "usage.jsonl"
