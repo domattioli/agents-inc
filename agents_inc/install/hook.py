@@ -664,7 +664,7 @@ def gate_notice(paths: InstallPaths) -> str:
 def task_key(payload: dict) -> str:
     def norm(value): return " ".join(str(value or "").lower().split())
     tool_input = _tool_input(payload)
-    return hashlib.sha256((norm(tool_input.get("description")) + "\n" + norm(tool_input.get("prompt"))).encode()).hexdigest()[:16]
+    return hashlib.sha256((norm(tool_input.get("description")) + "\n" + norm(tool_input.get("prompt"))).encode("utf-8", "replace")).hexdigest()[:16]
 
 def _inflight(paths: InstallPaths, key: str): return paths.state / "inflight" / f"{key}.json"
 
