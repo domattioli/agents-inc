@@ -188,6 +188,19 @@ test('a name of 7, 8, 9 or 10 or more characters keeps one blank before the task
   expect(show(m, T0).some(l => l.startsWith('  ◌ luna    fix parser'))).toBe(true)
 })
 
+test('the native Claude rungs read as senior, associate and junior, whole, with the actions of any live agent', () => {
+  const m = newMem()
+  ingestAgents(m, [
+    agent('a1', 'agents-inc:senior', 'plan the store'), agent('a2', 'agents-inc:associate', 'write the store'),
+    agent('a3', 'agents-inc:junior', 'find callers', 'failed'),
+  ], T0)
+  const rows = (width: number) => show(m, T0, width).filter(l => /^ {2}[^ ]/.test(l))
+  expect(rows(80)).toEqual(['  ▲ junior  find callers  died 0s ago', '  ◌ senior  plan the store quiet <1m', '  ◌ associate write the store quiet <1m'])
+  expect(rows(34)).toEqual(['  ▲ junior  find callers  died 0s…', '  ◌ senior  plan the store quiet …', '  ◌ associate write the store qui…'])
+  expect(rows(30)).toEqual(['  ▲ junior  find callers  die…', '  ◌ senior  plan the store qu…', '  ◌ associate write the store…'])
+  expect(m.board.working.map(e => e.actions)).toEqual([['open', 'stop', 'memo'], ['open', 'stop', 'memo']])
+})
+
 test('selection stays on the same target across a refresh', () => {
   const m = newMem()
   ingestAgents(m, [agent('a1', 'agents-inc:sonnet', 'one'), agent('a2', 'agents-inc:luna', 'two')], T0)
