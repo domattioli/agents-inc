@@ -1,7 +1,7 @@
 # agents_inc/adapters/base.py
 """Run one tool-free stdin worker. Exit 0 means Returned, never Verified."""
 from __future__ import annotations
-import os, re, subprocess
+import os, re, signal, subprocess
 from dataclasses import dataclass
 
 _QUOTA = re.compile(r"rate.?limit|quota|usage limit|429|too many requests", re.I)
@@ -14,10 +14,27 @@ class WorkerResult:
     exit_code: int
     truncated: bool = False
 
+def _run(cmd: list[str], stdin_text: str, timeout: int, cwd: str | None) -> subprocess.CompletedProcess:
+    """subprocess.run, but a timeout or Ctrl-C stops the whole process group: a CLI can be a wrapper whose child
+    would go on using the subscription."""
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                          cwd=cwd, start_new_session=True,
+                          env={k: v for k, v in os.environ.items() if k != "CODEX_HOME"}) as p:  # D105: no inherited Codex profile
+        try:
+            stdout, stderr = p.communicate(stdin_text, timeout=timeout)
+        except BaseException:
+            if hasattr(os, "killpg"):  # not on Windows
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            p.kill()
+            raise
+    return subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
+
 def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | None = None, max_output_bytes: int = 1_000_000) -> WorkerResult:
     try:
-        p = subprocess.run(cmd, input=stdin_text, text=True, capture_output=True, timeout=timeout, cwd=cwd, check=False, encoding="utf-8",
-                           env={k: v for k, v in os.environ.items() if k != "CODEX_HOME"})  # D105: no inherited Codex profile
+        p = _run(cmd, stdin_text, timeout, cwd)
     except FileNotFoundError as e:
         return WorkerResult("failed", "", f"WB_CLI_NOT_FOUND: {e}", 127)
     except subprocess.TimeoutExpired:

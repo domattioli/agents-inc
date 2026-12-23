@@ -1,6 +1,11 @@
 # tests/test_adapters.py
 import os
+import subprocess
+import tempfile
+import time
 import unittest
+from pathlib import Path
+from unittest import mock
 from agents_inc.adapters import claude, codex
 from agents_inc.adapters.base import run_worker
 from codex_testkit import CODEX_EXECUTABLE as CODEX_EXECUTABLE_PATH
@@ -39,6 +44,38 @@ class AdapterTest(unittest.TestCase):
     def test_run_worker_quota_pattern_pauses(self):
         r = run_worker(["sh", "-c", "echo 'rate limit exceeded' >&2; exit 1"], "")
         self.assertEqual(r.status, "paused")
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX only")
+    def test_run_worker_stops_the_child_of_a_cli_wrapper(self):
+        # An npm-installed CLI is a wrapper that starts the real program. Killing only the wrapper leaves the
+        # real program at work, and it goes on using the subscription.
+        def stopped(pid):
+            stat = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout.strip()
+            return not stat or stat.startswith("Z")
+
+        for stop in ("timeout", "ctrl-c"):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as d:
+                pid_file = Path(d) / "pid"
+                cmd = ["sh", "-c", 'sleep 60 & echo "$!" > "$0.tmp" && mv "$0.tmp" "$0"; wait', str(pid_file)]
+                if stop == "timeout":
+                    r = run_worker(cmd, "", timeout=2)
+                    self.assertEqual((r.status, r.stderr, r.exit_code), ("failed", "timeout", 124))
+                else:
+                    def interrupt(*_args, **_kwargs):
+                        while not pid_file.exists():
+                            time.sleep(0.02)
+                        raise KeyboardInterrupt
+                    with mock.patch.object(subprocess.Popen, "communicate", interrupt), \
+                            self.assertRaises(KeyboardInterrupt):
+                        run_worker(cmd, "")
+                pid = pid_file.read_text(encoding="utf-8").strip()
+                try:
+                    deadline = time.monotonic() + 5
+                    while not stopped(pid) and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    self.assertTrue(stopped(pid), "the wrapper's child is still running")
+                finally:
+                    subprocess.run(["kill", "-9", pid], capture_output=True)
 
     def test_codex_cmd_has_isolated_cwd_and_no_env(self):
         cmd = codex.build_cmd("gpt-5.4-mini", CODEX_EXECUTABLE, cwd="/tmp/x")
