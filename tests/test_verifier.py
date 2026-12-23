@@ -57,6 +57,19 @@ class CheckDraftTest(unittest.TestCase):
         self.assertIn("Paragraph two.", result["uncited_sentences"])
         self.assertEqual(result["bad_citations"], [])
 
+    def test_check_draft_flags_an_uncited_list_item(self):
+        from agents_inc.verifier import check_draft
+        draft = "Key points:\n- Pets are allowed\n- Rent is due monthly (p2)\n* The deposit is held"
+        result = check_draft(draft, {"2"})
+        self.assertEqual(result["sentences"], 3)
+        self.assertEqual(result["uncited_sentences"],
+                         ["Key points:\n- Pets are allowed", "* The deposit is held"])
+
+    def test_check_draft_accepts_a_fully_cited_list(self):
+        from agents_inc.verifier import check_draft
+        draft = "Key points:\n- Rent is due monthly (p2)\n- The deposit is held (p3)"
+        self.assertEqual(check_draft(draft, {"2", "3"})["uncited_sentences"], [])
+
     def test_check_draft_bad_citation(self):
         from agents_inc.verifier import check_draft
         draft = "Paragraph one (p2). Paragraph two (p9)."

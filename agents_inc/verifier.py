@@ -55,8 +55,10 @@ def check_draft(draft: str, anchored: set[str]) -> dict:
     Returns:
         Dict with: sentences (int), cited (int), uncited_sentences (list), bad_citations (list)
     """
-    # Split sentences on .!? followed by space
-    sentences = re.split(r"(?<=[.!?])\s+", draft.strip())
+    # Split sentences on .!? followed by space, and before each list item: an item often has no end
+    # punctuation, and would hide behind the citation of the next one. A lead-in line ending in ":" stays
+    # with its first item.
+    sentences = re.split(r"(?<=[.!?])\s+|(?<![:\s])\s*\n\s*(?=[-*+•]\s)", draft.strip())
     sentences = [s for s in sentences if s.strip()]
 
     uncited = []
