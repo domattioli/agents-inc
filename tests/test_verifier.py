@@ -38,6 +38,50 @@ class VerifierTest(unittest.TestCase):
         self.assertFalse(passed(r))
         self.assertEqual(r.failures[0]["reason"], "quote_not_in_anchor")
 
+    def test_quote_cut_out_of_a_number_or_compound_word_fails(self):
+        # Each quote is a substring of the source but says something else.
+        cases = [
+            ("The fee is $1,500 dollars.", "500 dollars"),
+            ("The dose is 1.3 mg daily.", "3 mg daily"),
+            ("Use 1/2 cup of salt.", "2 cup of salt"),
+            ("Give 10–20 days of notice.", "20 days of notice"),
+            ("Revenue changed by -5% in May.", "5% in May"),
+            ("The project costs 1.5 million.", "The project costs 1"),
+            ("This is a non-binding agreement.", "binding agreement"),
+            ("The loan is risk-free.", "The loan is risk"),
+            ("You can't sublet the unit.", "You can"),
+            ("You can’t sublet the unit.", "You can"),
+        ]
+        for source, quote in cases:
+            with self.subTest(source=source, quote=quote):
+                r = verify(source, "s", [{"text": "x", "quote": quote, "anchor": "s#p1"}])
+                self.assertFalse(passed(r))
+                self.assertEqual(r.failures[0]["reason"], "quote_not_in_anchor")
+
+    def test_quote_without_a_word_or_number_is_no_evidence(self):
+        for quote in ("-", "...", "( )"):
+            with self.subTest(quote=quote):
+                r = verify("Rent - paid monthly ... ( ) by the tenant.", "s",
+                           [{"text": "Pets are allowed", "quote": quote, "anchor": "s#p1"}])
+                self.assertFalse(passed(r))
+
+    def test_whole_words_and_numbers_still_match(self):
+        cases = [
+            ("The fee is $1,500 dollars.", "1,500 dollars"),
+            ("The fee is $1,500 dollars.", "$1,500"),
+            ("The dose is 1.3 mg daily.", "1.3 mg"),
+            ("Revenue changed by -5% in May.", "-5% in May"),
+            ("Pay in 2026.", "in 2026"),
+            ("Options: 1, 2, 3.", "2, 3"),
+            ("This is a non-binding agreement.", "non-binding agreement"),
+            ("The rent - paid monthly - is due.", "paid monthly"),
+            ("The tenant's deposit is held.", "the tenant"),
+            ("See (p3) for the rule.", "(p3)"),
+        ]
+        for source, quote in cases:
+            with self.subTest(source=source, quote=quote):
+                self.assertTrue(passed(verify(source, "s", [{"text": "x", "quote": quote, "anchor": "s#p1"}])))
+
 class CheckDraftTest(unittest.TestCase):
     def test_check_draft_counts_cited(self):
         from agents_inc.verifier import check_draft
