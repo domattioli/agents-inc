@@ -5,7 +5,8 @@ Moved verbatim from `skills/workerbee/SKILL.md` (2026-11-16, token-efficiency or
 ## CLI
 
 None. This is a discipline skill with no scripts of its own — it governs
-how you use someone else's. Dispatch goes through `codex-bridge`:
+how you use someone else's. The programs in `skills/codex-bridge/scripts/` do the dispatch
+(options, exit codes, time limits: `bridge-and-free-models.md`):
 
 ```
 skills/codex-bridge/scripts/agent.sh submit --backend <b> --wait "<prompt>"  # DEFAULT for gemini/mistral/openrouter
@@ -31,7 +32,6 @@ id, saved stdout/stderr, transient-failure retries, and a provider-neutral
 
 | Skill | Relationship |
 |---|---|
-| `codex-bridge` | The mechanism this skill supervises. That skill owns transport, routing (`route.sh`), per-provider timeouts, job state and retries. This skill owns tier choice, trust, and honesty. Do not reimplement its dispatch here |
 | `caveman` | Agent-facing dispatch prompts are written at `ultra` level — the reader is a model |
 | `nested-notes` | Structures the supervisor's report back to the operator |
 | `accelerate` | Optional. Renders the Chief of Staff DECIDE / HANDLED / UNDERSTAND instrument (Step 4) |

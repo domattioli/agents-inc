@@ -53,17 +53,17 @@ Aliases, case-insensitive:
 
 | Alias | Model | Path |
 |---|---|---|
-| `haiku` | `claude-haiku-5-5` | `claude -p` |
-| `sonnet` | `claude-sonnet-5-6` | `claude -p` |
-| `opus` | `claude-opus-5-6` | `claude -p` |
-| `fable` | `claude-fable-5-2` | `claude -p` |
-| `astra` | `gpt-6.3-astra` | codex-bridge daemon |
-| `sol` | `gpt-6.2-sol` | codex-bridge daemon |
-| `terra` | `gpt-5.6-terra` | codex-bridge daemon |
-| `luna` | `gpt-6-luna` | codex-bridge daemon |
+| `haiku` | `haiku`, the newest version | `claude -p` |
+| `sonnet` | `sonnet`, the newest version | `claude -p` |
+| `opus` | `opus`, the newest version | `claude -p` |
+| `fable` | `fable`, the newest version | `claude -p` |
+| `astra` | `gpt-6.3-astra` | `agents-inc run` |
+| `sol` | `gpt-6.2-sol` | `agents-inc run` |
+| `terra` | `gpt-6.1-terra` | `agents-inc run` |
+| `luna` | `gpt-6-luna` | `agents-inc run` |
 | `gemini` | `gemini-3.8-flash` | `gask.sh --tier digest` |
 | `mistral` | `codestral-latest` | `mask.sh --tier code` |
-| `openrouter` | free tier via `oask.sh` | OpenRouter |
+| `openrouter` | chosen by OpenRouter, free models only | `oask.sh`; the answer header names the model that answered |
 
 Default is the single `@` form. Use `@@` only when the next thing you ask the session model depends on the answer, or when you want follow-up questions to the same side session.
 
@@ -120,7 +120,7 @@ Latency for a short question: about 5 to 6 seconds for both Claude and Codex ali
 
 1. Claude Code runs every `UserPromptSubmit` hook before the session model sees your prompt, passing the prompt as JSON on stdin.
 2. The hook matches `^(@@?)(alias)\s+(question)$`. No match: exit 0, print nothing.
-3. Claude aliases run `claude -p "<question>" --model <id>`. Codex aliases run `agent.sh submit --backend codex --model <id> --wait`, then `agent.sh result <job id>` for the answer text.
+3. Claude aliases run `claude -p "<question>" --model <id>`. Codex aliases run `agents-inc run --model <alias> --no-tools` in the session's folder, with the question on standard input. No bridge server is needed. Gemini, Mistral and OpenRouter aliases run `gask.sh`, `mask.sh` and `oask.sh`.
 4. Single `@`: answer goes to stderr and the hook exits 2. Exit 2 blocks the prompt, so the session model never runs, and stderr is shown to you. The answer is framed in a box whose top line names the delegate, its model id and the elapsed seconds, so it is never mistaken for a session-model reply.
 5. Double `@@` with a Claude alias: the hook prints the persistent-session instructions above and exits 0 without calling a model. Double `@@` with any other alias: answer goes to stdout and the hook exits 0. Stdout becomes extra context for the session model, with a one-line instruction to relay it. The instruction tells the session model to begin its reply with `<alias> ▸` and then the answer verbatim.
 6. On any failure the hook prints the error as context and exits 0, so the session model answers the question itself.
@@ -151,7 +151,7 @@ If you have a legacy `~/.claude/scripts/at_route.sh` copy, the installer replace
 
 `agents-inc doctor` checks for drift between the installed hook and the source checkout's `skills/codex-bridge/scripts/at_route.sh`. It warns with `WB_HOOK_DRIFT` when the installed copy differs, or `WB_HOOK_DRIFT_UNCHECKED` when the source checkout is unknown or missing. Doctor stays READY; these are warnings only.
 
-Requirements: `jq`, `perl` (for the portable 120-second timeout), the `claude` CLI on PATH. Codex aliases also need the bridge daemon running: `skills/codex-bridge/scripts/up.sh --workdir <an existing directory>`.
+Requirements: `jq`, `perl` (for the portable 120-second timeout), the `claude` CLI on PATH. Codex aliases also need `agents-inc` and the `codex` CLI on PATH. With `AT_ROUTE_CODEX_READ=1` they may read files in the session's folder.
 
 ### Read-only tool set for routed Claude calls
 
@@ -183,9 +183,7 @@ Environment overrides:
 
 - A prompt sent while the session model is still working is queued, and Claude Code does not show hook stderr for queued prompts. The delegate still answers. Read missed answers with `tail -20 ~/.codex-bridge/at_route_answers.log`. Send side questions between turns to see them inline.
 - A side question leaves no trace in the session. If you want the session model to build on the answer, ask with `@@` or paste the answer in.
-- The daemon's `--workdir` must exist. If it is deleted, every Codex alias fails with a misleading `codex CLI not found on PATH` error from `bridge.py`. Restart the daemon from a stable directory.
 - A delegate can refuse. Haiku declined a joke prompt during testing. The refusal is shown to you like any other answer.
-- OpenRouter aliases are not wired yet. The bridge has `oask.sh`, so adding one is a small change in the alias table.
 - Gemini returns upstream 503 errors during demand spikes. The hook reports the failure and the session model answers instead.
 
 ## OpenAI bench

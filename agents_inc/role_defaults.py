@@ -17,7 +17,7 @@ RUNG_WORDS = {**{t: t for t in RUNG_NAME}, **{n.lower(): t for t, n in RUNG_NAME
 
 # R1: role meaning per rung. The same meaning holds on the Claude and the Codex column.
 RUNG_ROLES = {
-    "executive": "judgment only",
+    "executive": "judgment first; may write when a brief costs more than the edit",  # D115
     "orchestrator": "design or scope judgment, review, gates",
     "workhorse": "anything that writes: code, docs, git and PR mechanics",
     "grunt": "scouts, summaries, triage and task-authorized edits",
@@ -39,7 +39,7 @@ CLAUDE_RUNG = {"fable": "executive", "opus": "orchestrator", "sonnet": "workhors
 DEFAULTS = {
     "write_rung": WRITE_RUNG,
     "grunt_read_only": False,
-    "executive_judgment_only": True,
+    "executive_judgment_only": False,  # D115; true is the old D78 rule
     "native_small_edit": True,
     "native_edit_model": NATIVE_EDIT_MODEL,
     "read_delegate_model": READ_DELEGATE_MODEL,
@@ -127,7 +127,7 @@ def _roles(r: dict | None) -> dict:
 def rung_roles(r: dict | None = None) -> dict:
     r, out = _roles(r), dict(RUNG_ROLES)
     if r["grunt_read_only"]: out["grunt"] = "read-only: scouts, summaries, triage; writes no code"
-    if not r["executive_judgment_only"]: out["executive"] = "judgment first; may write when a brief costs more than the edit"
+    if r["executive_judgment_only"]: out["executive"] = "judgment only"
     if r["write_rung"] == "orchestrator":
         out["orchestrator"] = "anything that writes, plus design or scope judgment, review, gates"
         out["workhorse"] = "writes only when a brief names it"

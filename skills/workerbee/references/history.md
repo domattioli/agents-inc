@@ -19,6 +19,10 @@ defensible `$1.15` to `$33.06`.
 
 ## Version History
 
+- **v1.5.0** (2026-12-23) — Takes over the text of the retired `codex-bridge`
+  skill as `references/bridge-and-free-models.md` (D114); the programs keep
+  their folder. The top rung is "judgment first" and may write when a brief
+  costs more than the edit (D115).
 - **Unreleased** — REPORTING CHAIN rendered from the optional slots `DELEGATE`,
   `SUPERVISOR`, `EXECUTIVE` with ladder and settings defaults, `--model` on the
   renderer, `agents-inc models chain`, and the `reporting-chain-inverted` lint

@@ -94,11 +94,20 @@ class OverrideTest(_Home):
         self.assertIn("Junior (haiku, luna) may write when authorized by the task and scoped permissions", text)
         self.assertNotIn("Junior (haiku, luna) is read-only", text)
 
-    def test_executive_may_write(self):
-        self.roles(executive_judgment_only=False)
+    def test_executive_may_write_by_default(self):
+        """D115: the session may write when a brief costs more than the edit."""
+        self.assertIs(role_defaults.load(None)["executive_judgment_only"], False)
         text = "\n".join(self.body())
         self.assertIn("judgment first", text)
+        self.assertIn("may write itself when a brief costs more than the edit", text)
         self.assertNotIn("judgment only", text)
+
+    def test_setting_brings_back_judgment_only(self):
+        self.roles(executive_judgment_only=True)
+        text = "\n".join(self.body())
+        self.assertIn("judgment only", text); self.assertIn("delegate all writing", text)
+        self.assertNotIn("judgment first", text)
+        self.assertEqual(role_defaults.rung_roles(role_defaults.load(self.paths.settings))["executive"], "judgment only")
 
     def test_no_native_small_edit_preserves_dispatch_preference(self):
         self.roles(native_small_edit=False)

@@ -98,6 +98,16 @@ class TestInstallReceiptRegressions(unittest.TestCase):
         self.assertIn("nothing to roll back", r.stderr)
         self.assertEqual(json.loads(self.receipt.read_text(encoding="utf-8"))["release_hash"], receipt["release_hash"])
 
+    def test_second_repair_of_a_release_keeps_the_older_one_for_rollback(self):
+        self.assertEqual(self._install().returncode, 0)
+        first = self.receipt.read_bytes()
+        self._touch_source("change")
+        for _ in range(2): self.assertEqual(self._install("repair").returncode, 0)
+        r = self._cli("rollback")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.receipt.read_bytes(), first)
+        self.assertNotIn("WB_RELEASE_UNTRUSTED", self._cli("doctor").stdout)
+
     def test_rollback_restores_prior_receipt_verbatim(self):
         self.assertEqual(self._install().returncode, 0)
         first = self.receipt.read_bytes()
@@ -109,6 +119,53 @@ class TestInstallReceiptRegressions(unittest.TestCase):
         r = self._cli("rollback")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.receipt.read_bytes(), first)
+
+    def _links(self):
+        return [self.home / d / "skills/codex-bridge" for d in (".claude", ".agents")]
+
+    def _upgrade_from_two_skills(self):
+        """An old release that still had codex-bridge as a skill, then this one."""
+        skill = self.src / "skills/codex-bridge/SKILL.md"; skill.write_text("---\nname: codex-bridge\n---\n", encoding="utf-8")
+        old = "import sys, agents_inc.install.discovery as d; d.NAMES, d.RETIRED_NAMES = ('workerbee', 'codex-bridge'), ()\nimport agents_inc.install.cli as c; sys.exit(c.main(sys.argv[1:]))"
+        env = dict(os.environ, HOME=str(self.home), PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
+        r = subprocess.run([sys.executable, "-c", old, "install", "--source", str(self.src), "--without-codex", "--no-host-wiring"],
+                           cwd=self.home, env=env, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for link in self._links(): self.assertTrue(link.is_symlink())
+        first = self.receipt.read_bytes(); skill.unlink()
+        self.assertEqual(self._install("repair").returncode, 0)
+        return first
+
+    def test_upgrade_removes_the_retired_skill_and_rollback_brings_it_back(self):
+        first = self._upgrade_from_two_skills()
+        for link in self._links(): self.assertFalse(os.path.lexists(link))
+        self.assertNotIn("codex-bridge", self.receipt.read_text(encoding="utf-8"))
+        self.assertNotIn("WB_SKILL", self._cli("doctor").stdout)
+        r = self._cli("rollback"); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.receipt.read_bytes(), first)
+        for link in self._links(): self.assertTrue((link / "SKILL.md").is_file())
+
+    def test_rollback_without_the_saved_receipt_still_owns_the_link(self):
+        self._upgrade_from_two_skills()
+        (self.home / ".local/state/agents-inc/prior-receipt.json").unlink()
+        r = self._cli("rollback"); self.assertEqual(r.returncode, 0, r.stderr)
+        owned = {o["path"] for o in json.loads(self.receipt.read_text(encoding="utf-8"))["owned_paths"]}
+        self.assertTrue({str(link) for link in self._links()} <= owned)
+
+    def test_failed_rollback_changes_nothing(self):
+        self._upgrade_from_two_skills()
+        before, current = self.receipt.read_bytes(), os.readlink(self.home / ".local/share/agents-inc/current")
+        env = dict(os.environ, HOME=str(self.home), PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", AGENTS_INC_FAIL_AFTER="receipt")
+        r = subprocess.run([sys.executable, "-m", "agents_inc.install.cli", "rollback"], cwd=self.home, env=env, capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 1); self.assertIn("injected failure", r.stderr)
+        self.assertEqual(self.receipt.read_bytes(), before)
+        self.assertEqual(os.readlink(self.home / ".local/share/agents-inc/current"), current)
+        for link in self._links(): self.assertFalse(os.path.lexists(link))
+
+    def test_doctor_names_a_retired_link_that_is_left(self):
+        self._upgrade_from_two_skills()
+        self._links()[0].symlink_to(self.home / ".local/share/agents-inc/current/skills/codex-bridge")
+        self.assertIn("WB_SKILL_RETIRED", self._cli("doctor").stdout)
 
     def test_verify_failure_rolls_back_install(self):
         self.assertEqual(self._install().returncode, 0)
