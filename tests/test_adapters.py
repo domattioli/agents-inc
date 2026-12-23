@@ -1,6 +1,9 @@
 # tests/test_adapters.py
 import os
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from agents_inc.adapters import claude, codex
 from agents_inc.adapters.base import run_worker
 from codex_testkit import CODEX_EXECUTABLE as CODEX_EXECUTABLE_PATH
@@ -39,6 +42,19 @@ class AdapterTest(unittest.TestCase):
     def test_run_worker_quota_pattern_pauses(self):
         r = run_worker(["sh", "-c", "echo 'rate limit exceeded' >&2; exit 1"], "")
         self.assertEqual(r.status, "paused")
+
+    def test_run_worker_keeps_an_answer_with_a_bad_utf8_byte(self):
+        r = run_worker([sys.executable, "-c", r"import sys; sys.stdout.buffer.write(b'caf\xe9 ok')"], "")
+        self.assertEqual((r.status, r.output), ("returned", "caf\ufffd ok"))
+
+    @unittest.skipIf(os.name == "nt", "file modes do not stop a start on Windows")
+    def test_run_worker_reports_a_cli_that_cannot_start(self):
+        with tempfile.TemporaryDirectory() as d:
+            cli = Path(d) / "cli"
+            cli.write_text("not executable", encoding="utf-8")
+            r = run_worker([str(cli)], "")
+        self.assertEqual((r.status, r.output, r.exit_code), ("failed", "", 126))
+        self.assertIn("WB_CLI_NOT_STARTED", r.stderr)
 
     def test_codex_cmd_has_isolated_cwd_and_no_env(self):
         cmd = codex.build_cmd("gpt-5.4-mini", CODEX_EXECUTABLE, cwd="/tmp/x")

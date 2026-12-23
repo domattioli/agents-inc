@@ -16,10 +16,12 @@ class WorkerResult:
 
 def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | None = None, max_output_bytes: int = 1_000_000) -> WorkerResult:
     try:
-        p = subprocess.run(cmd, input=stdin_text, text=True, capture_output=True, timeout=timeout, cwd=cwd, check=False, encoding="utf-8",
+        p = subprocess.run(cmd, input=stdin_text, text=True, capture_output=True, timeout=timeout, cwd=cwd, check=False, encoding="utf-8", errors="replace",
                            env={k: v for k, v in os.environ.items() if k != "CODEX_HOME"})  # D105: no inherited Codex profile
     except FileNotFoundError as e:
         return WorkerResult("failed", "", f"WB_CLI_NOT_FOUND: {e}", 127)
+    except OSError as e:  # no execute permission, wrong binary format, too many open files
+        return WorkerResult("failed", "", f"WB_CLI_NOT_STARTED: {e}", 126)
     except subprocess.TimeoutExpired:
         return WorkerResult("failed", "", "timeout", 124)
 
