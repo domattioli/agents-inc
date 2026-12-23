@@ -157,7 +157,11 @@ run_with_timeout() {
 start=$SECONDS
 rc=0
 if [[ "$kind" == "claude" ]]; then
-  AT_ROUTE_ACTIVE=1 run_with_timeout claude -p "$question" --model "$model" --tools "Read,Grep,Glob" --disallowedTools "Edit,Write,Bash,NotebookEdit" --strict-mcp-config \
+  # The check-in prompt already holds every fact the card needs. An empty --tools value turns all tools off,
+  # so the model cannot spend time reading files (#257).
+  claude_tools="Read,Grep,Glob"
+  if [[ "$checkin" == "1" ]]; then claude_tools=""; fi
+  AT_ROUTE_ACTIVE=1 run_with_timeout claude -p "$question" --model "$model" --tools "$claude_tools" --disallowedTools "Edit,Write,Bash,NotebookEdit" --strict-mcp-config \
     >"$out_f" 2>"$err_f" </dev/null || rc=$?
 elif [[ "$kind" == "gemini" ]]; then
   AT_ROUTE_ACTIVE=1 run_with_timeout "$SCRIPT_DIR/gask.sh" --tier digest "$question" \
