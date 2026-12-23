@@ -164,7 +164,11 @@ class Control:
                 row = c.execute("SELECT max_calls,max_seconds FROM run_budgets WHERE run_id=?", (run_id,)).fetchone()
             durable = {"max_calls": row["max_calls"], "max_seconds": row["max_seconds"]}
             if _store_enabled():
-                _dual_write_run_budget(self.workspace, run_id, durable)
+                try:
+                    _dual_write_run_budget(self.workspace, run_id, durable)
+                except Exception:
+                    # Swallow store errors per FR-008
+                    pass
             return durable
         except sqlite3.Error as e:
             raise ControlError(f"Failed to record run budget: {e}")
@@ -426,9 +430,13 @@ def _store_enabled() -> bool:
 
 def _dual_write_transition(workspace: Path, operation) -> None:
     from agents_inc.store import Store
-    with Store(workspace / ".workerbees" / "workerbees.db") as store:
-        operation(store)
-        store.conn.commit()
+    try:
+        with Store(workspace / ".workerbees" / "workerbees.db") as store:
+            operation(store)
+            store.conn.commit()
+    except Exception:
+        # Swallow store errors per FR-008
+        pass
 
 
 def _ensure_normalized_request(store, run_id: str, node_id: str, now: str) -> None:
