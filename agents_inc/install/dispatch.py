@@ -33,7 +33,7 @@ from agents_inc.datafiles import repo_file, repo_root
 
 from . import free_launch, live_events, rules
 from .live_events import EventSink, _stream_run
-from .runtime import QUOTA_PATTERN, kill_and_reap
+from .runtime import LIMIT_PATTERN, QUOTA_PATTERN, kill_and_reap
 from .read_denylist import SECRET_READ_GLOBS, carried_deny_paths
 
 _LIVE_SINK: EventSink | None = None  # spec 027: events.jsonl writer of the dispatch run in progress
@@ -1590,6 +1590,7 @@ def _last_line(text: str) -> str:
 _CLAUDE_QUOTA = r"hit your (?:session |usage )?limit|usage limit reached|rate limit exceeded|quota exceeded"
 CLAUDE_QUOTA_RE = re.compile(_CLAUDE_QUOTA, re.I)
 QUOTA_RE = re.compile(_CLAUDE_QUOTA + "|" + QUOTA_PATTERN, re.I)
+LIMIT_RE = re.compile(_CLAUDE_QUOTA + "|" + LIMIT_PATTERN, re.IGNORECASE)  # D116: the same without "model is at capacity"
 
 
 BLOCKED_RE = re.compile(r"Couldn't connect|ERR_PROXY_TUNNEL|API Error: Connection|ECONNREFUSED|ENOTFOUND", re.I)
@@ -1898,11 +1899,11 @@ def _finish(spec: dict, run_dir: Path, out_path: Path, result: dict, home_repo: 
         text = stderr[-4000:] if failed else ""
         cls = free_launch.classify_rc(result["rc"], stdout, stderr, spec.get("model")) if failed else cls
         quota = cls.reason == "quota-paused" or bool(QUOTA_RE.search(text))
-    elif failed or parse_workers_spawned(stdout) is None:
-        quota = bool(QUOTA_RE.search(text))
+    elif failed or parse_workers_spawned(stdout) is None:  # D116: a finished reply is no capacity pause, report or not
+        quota = bool((LIMIT_RE if not failed and stdout.strip() else QUOTA_RE).search(text))
     else:  # clean turn with a report: only an anchored stderr line counts, not an incidental 429 or "rate limit"
         quota = any(("hit a usage or rate limit" in ln or CLAUDE_QUOTA_RE.search(ln)
-                     or (ln.startswith("ERROR:") and QUOTA_RE.search(ln))) for ln in stderr[-4000:].splitlines())
+                     or (ln.startswith("ERROR:") and LIMIT_RE.search(ln))) for ln in stderr[-4000:].splitlines())
     blocked = bool(BLOCKED_RE.search(text)) or cls.reason == "blocked"
     timed_out = result["rc"] == 124 and TIMEOUT_MARK in stderr
     # A free reply is not a delegate report: the format check never decides it. Gates green, no gates unverified (FR-008).
