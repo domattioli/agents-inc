@@ -38,6 +38,7 @@ async function start($: Dollar, on: On): Promise<World> {
   }
   on('command.register', () => ({ value: { command: 'delegate-pane' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.panes', () => ({ value: [{ id: PANE.requestId, title: 'agents-inc', isShown: true, isFocused: true, isPlaced: true }] as any }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('agent.list', () => ({ value: world.agents as any }))
   on('fs.list', (_$, e: any) => {
