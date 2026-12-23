@@ -244,7 +244,7 @@ def _parse(s: str, i: int, mode: str):
     backtick). Raises ValueError on an unterminated quote. A heuristic, not a full shell grammar."""
     cmds, ops, subs, cur = [], [], [], []
     word, depth, pending, delim, target, n = None, 0, [], None, False, len(s)
-    herestr = False
+    herestr = newline = False  # newline: a line ended after a command or operator; it counts as `;` only when more follows
     def end_word():
         nonlocal word, delim, target, herestr
         if word is None: return
@@ -262,11 +262,12 @@ def _parse(s: str, i: int, mode: str):
         cur = []
     while i < n:
         c = s[i]
+        if newline and c not in " \t\n#": ops.append(";"); newline = False
         if (mode == "tick" and c == "`") or (mode == "paren" and c == ")" and depth == 0):
             end_cmd(); return (cmds, ops, subs), i + 1
         if c in " \t": end_word(); i += 1
         elif c == "\n":
-            end_cmd(); ops.append(";"); i += 1
+            end_cmd(); newline = bool(cmds or ops); i += 1
             if pending: i = _heredocs(s, i, pending, subs); pending = []
         elif c == "#" and word is None:
             i = s.find("\n", i)
