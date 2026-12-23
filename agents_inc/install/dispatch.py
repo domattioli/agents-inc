@@ -1129,9 +1129,42 @@ def _auth_hint(read_only: bool):
         raise
 
 
+# Wrappers that Claude Code strips before it matches a Bash rule, and words that never start a command of their own.
+_STRIPPED_WRAPPERS = frozenset({"timeout", "time", "nice", "nohup", "stdbuf", "command", "builtin"})
+_NEVER_A_PREFIX = frozenset({"cd", "for", "done", "fi", "case", "esac"})
+
+
+def _grant_prefix(words: list) -> str:
+    count = 2 if words[0] in ("python3", "python", "pip", "git", "npm", "uv", "/usr/bin/time") else 1
+    return " ".join(words[:count])
+
+
+def _denied_parts(command: str) -> tuple[list, list, list]:
+    """(word lists of the simple commands, assignments before them, files an output redirect writes) of one Bash call."""
+    from . import hook
+    hook._REDIR_TARGETS.clear()
+    try: (cmds, ops, _), _ = hook._parse(command, 0, "")
+    except ValueError: return [command.split()], [], []
+    redirects = [op for op in ops if op in hook._REDIRECTS]
+    targets = [w.text for w in hook._REDIR_TARGETS[-len(redirects):]] if redirects else []
+    writes = [t for op, t in zip(redirects, targets, strict=False)
+              if op in (">", ">>", ">|", "&>", "&>>") and t != "/dev/null"]
+    parts, assigned = [], []
+    for cmd in cmds:
+        while cmd and cmd[0].text in hook._KEYWORD_HEADS: cmd = cmd[1:]
+        while cmd and cmd[0].assign: assigned.append(cmd[0].text); cmd = cmd[1:]
+        words = [w.text for w in cmd]
+        while len(words) > 1 and words[0] in _STRIPPED_WRAPPERS:
+            k = 1
+            while k < len(words) - 1 and (words[k][:1] == "-" or words[k][:1].isdigit()):
+                k += 2 if words[k] in hook._WRAP_OPT_ARG else 1
+            words = words[k:]
+        if words and words[0]: parts.append(words)
+    return parts, assigned, writes
+
+
 def denied_bash_commands(payload) -> list[dict]:
     """Extract denied Bash commands and their suggested allow prefixes."""
-    import shlex
     out = []
     denials = payload.get("permission_denials", []) if isinstance(payload, dict) else []
     if not isinstance(denials, list): return out
@@ -1140,19 +1173,39 @@ def denied_bash_commands(payload) -> list[dict]:
         inp = denial.get("tool_input")
         command = inp.get("command") if isinstance(inp, dict) else None
         if not isinstance(command, str) or not command.strip(): continue
-        try: words = shlex.split(command, posix=True)
-        except ValueError: words = command.split()
-        if not words: continue
-        count = 2 if words[0] in ("python3", "python", "pip", "git", "npm", "uv", "/usr/bin/time") else 1
-        out.append({"command": command, "prefix": " ".join(words[:count])})
+        words = (_denied_parts(command)[0] or [command.split()])[0]
+        out.append({"command": command, "prefix": _grant_prefix(words)})
     return out
+
+
+def _denial_hint(command: str) -> str:
+    """What would allow one denied Bash call (#135). A prefix that dispatch refuses before launch is never suggested, and
+    a redirect target or a compound command is named, because a prefix alone does not allow it."""
+    parts, assigned, writes = _denied_parts(command)
+    rd = _load("render_dispatch")
+    prefixes, refused = [], []
+    for words in parts:
+        prefix = _grant_prefix(words)
+        if words[0] in _NEVER_A_PREFIX: continue
+        bad = rd.DANGER_RE.search(" ".join(words)) or rd.bash_allow_list([prefix])[1]
+        (refused if bad else prefixes).append(prefix)
+    text = (f"to allow it add BASH_ALLOW {json.dumps(list(dict.fromkeys(prefixes)))} to the slots (the default allowlist does not change)"
+            if prefixes else "no BASH_ALLOW entry can allow it")
+    if refused: text += "; dispatch never grants " + ", ".join(f"`{p}`" for p in dict.fromkeys(refused)) + " as used here"
+    if assigned: text += "; run it without " + " ".join(f"`{a}`" for a in assigned)
+    if len(parts) > 1 or any(words[0] in _NEVER_A_PREFIX for words in parts):
+        text += "; the delegate must send one plain command per Bash call, without cd (it starts in --cwd)"
+    if writes:
+        text += ("; BASH_ALLOW does not cover the redirect to " + ", ".join(f"`{w}`" for w in writes)
+                 + ": that needs PERMISSION_MODE acceptEdits and a file under --cwd")
+    return text
 
 
 def record_denied_commands(spec: dict, result: dict) -> None:
     denied = result.get("denied_commands", [])
     spec["denied_commands"] = denied
     for entry in denied:
-        print(f'denied: Bash `{entry["command"]}`; to allow it add BASH_ALLOW {json.dumps([entry["prefix"]])} to the slots (the default allowlist does not change)', file=sys.stderr)
+        print(f'denied: Bash `{entry["command"]}`; {_denial_hint(entry["command"])}', file=sys.stderr)
 
 
 def claude_result_payload(stdout: str):
