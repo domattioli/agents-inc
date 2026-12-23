@@ -207,6 +207,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(r.status, "needs-review")
         self.assertIn("uncited_sentences", r.receipt)
         self.assertGreater(len(r.receipt.get("uncited_sentences", [])), 0)
+        self.assertTrue(r.receipt["human_decision_needed"])  # the status asks for a human, so the receipt must too
 
     def test_correction_reaches_verified(self):
         worker_1 = {

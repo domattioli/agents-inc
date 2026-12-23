@@ -361,7 +361,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
             receipt["reviewer"] = {"model": None}  # the new draft is returned unreviewed
             return BriefResult(status, draft=draft, report=rep, route=route, receipt=receipt)
     if status == "verified" and receipt.get("uncited_sentences"):
-        status = "needs-review"
+        status, receipt["human_decision_needed"] = "needs-review", True
     return BriefResult(status, draft=draft, report=rep, route=route, receipt=receipt)
 
 if __name__ == "__main__":
