@@ -171,6 +171,23 @@ test('width: 30 columns and up truncate task and step and keep glyph and alias; 
   expect(show(m, T0, 12)).toEqual(['TROUBLE 1', 'WORKING 1'])
 })
 
+test('a name of 7, 8, 9 or 10 or more characters keeps one blank before the task at 80, 34 and 30 columns', () => {
+  const m = newMem()
+  const names: Array<[string, string]> = [['minimax', 'minimax'], ['ministra', 'ministra'], ['codestral', 'codestral'], ['nemotron-nano', 'nemotron-…']]
+  ingestAgents(m, names.map(([type], i) => agent(`a${i}`, `agents-inc:${type}`, 'fix parser', i % 2 ? 'failed' : 'running')), T0)
+  for (const width of [80, 34, 30]) {
+    const out = show(m, T0, width)
+    for (const [, name] of names) {
+      const line = out.find(l => l.includes(name))!
+      expect(line.slice(4)).toMatch(new RegExp(`^${name} fix parser`))
+      expect(line.length).toBeLessThanOrEqual(width)
+    }
+  }
+  // short names keep their column
+  ingestAgents(m, [agent('b1', 'agents-inc:luna', 'fix parser')], T0)
+  expect(show(m, T0).some(l => l.startsWith('  ◌ luna    fix parser'))).toBe(true)
+})
+
 test('selection stays on the same target across a refresh', () => {
   const m = newMem()
   ingestAgents(m, [agent('a1', 'agents-inc:sonnet', 'one'), agent('a2', 'agents-inc:luna', 'two')], T0)
