@@ -99,8 +99,7 @@ def load_claude_transcripts(since_date=None, until_date=None, until_days_ago=Non
                             continue
                         if until_days_ago is not None and ts:
                             import datetime as dt_module
-                            cutoff = (datetime.now().replace(tzinfo=ts.tzinfo) if ts.tzinfo else datetime.now())
-                            cutoff = cutoff - dt_module.timedelta(days=until_days_ago)
+                            cutoff = datetime.now(ts.tzinfo) - dt_module.timedelta(days=until_days_ago)
                             if ts < cutoff:
                                 continue
 
@@ -145,7 +144,7 @@ def load_delegated_usage(since_date=None, until_date=None, until_days_ago=None):
                         continue
                     if until_days_ago is not None and ts:
                         import datetime as dt_module
-                        cutoff = (datetime.now().replace(tzinfo=ts.tzinfo) if ts.tzinfo else datetime.now()) - dt_module.timedelta(days=until_days_ago)
+                        cutoff = datetime.now(ts.tzinfo) - dt_module.timedelta(days=until_days_ago)
                         if ts < cutoff:
                             continue
 
