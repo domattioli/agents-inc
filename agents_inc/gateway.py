@@ -295,6 +295,10 @@ class Gateway:
                 worker_result = runner(cmd, envelope.payload.get("prompt", ""), cwd=context.get("cwd"))
         except Exception as e:
             worker_result = base.WorkerResult("failed", "", str(e), 1)
+        except BaseException:  # Ctrl-C: the run ends here, so the next run must not find the workspace busy
+            if self.mode in ("shadow", "enforce"):
+                self.control.release_lease(run_id)
+            raise
         elapsed = time.monotonic() - started_at
         if self.mode in ("shadow", "enforce"):
             self.control.commit_usage(run_id, node_id, elapsed)
