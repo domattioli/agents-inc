@@ -37,9 +37,25 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$PAT" ] && [ -n "$LOG" ] || { echo "need --pid-match and --log" >&2; exit 2; }
 
-mtime() { [ -f "$1" ] && stat -f %m "$1" 2>/dev/null || echo 0; }
-fsize() { [ -f "$1" ] && stat -f %z "$1" 2>/dev/null || echo 0; }
-alive() { pgrep -f "$PAT" >/dev/null 2>&1; }
+# GNU form first: on Linux `stat -f` means file system, so it can print text
+# that is not a number before it fails.
+mtime() { [ -f "$1" ] && { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; } || echo 0; }
+fsize() { [ -f "$1" ] && { stat -c %s "$1" 2>/dev/null || stat -f %z "$1" 2>/dev/null; } || echo 0; }
+
+# Linux `pgrep -f` also lists this script and the shells that started it,
+# because the pattern is on their command lines. macOS leaves ancestors out.
+ANCESTORS=" "; pid=$$
+while [ "${pid:-0}" -gt 0 ]; do
+  ANCESTORS="$ANCESTORS$pid "
+  pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+done
+alive() {
+  local p
+  for p in $(exec pgrep -f -- "$PAT" 2>/dev/null); do
+    case "$ANCESTORS" in *" $p "*) ;; *) return 0 ;; esac
+  done
+  return 1
+}
 
 # Non-empty stdout is the honest completion signal. A job whose process is
 # gone and whose output is empty did not finish quietly — it died.

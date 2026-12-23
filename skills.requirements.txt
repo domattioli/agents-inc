@@ -27,4 +27,4 @@ grill-with-docs==unpinned    ; source=optional-user-scope
 handoff-lint==1.0            ; source=optional-user-scope
 # D41 gate on every dispatch prompt + delegate report; user-scope install, never vendored
 speckit-pipeline==1.5-agents_Inc.2 ; source=vendored (operator exception D35, 2026-09-07 — see skills/speckit-pipeline/SKILL.md header)
-workerbee==1.5.0             ; source=vendored (skills/workerbee)
+workerbee==1.5.1             ; source=vendored (skills/workerbee)

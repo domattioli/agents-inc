@@ -128,17 +128,17 @@ you (orchestrator)
 
 - Job observation
   - **Rule**
-    - Poll every dispatch that outlives one tool call.
+    - Poll every dispatch that outlives one tool call, except a native background helper: the host reports its completion.
   - **Poll command**
 
 ```bash
-scripts/poll.sh --pid-match <pat> --log <stderr> --out <stdout>
+skills/codex-bridge/scripts/poll.sh --pid-match <pat> --log <stderr> --out <stdout>
 ```
 
   - **Watch command**
 
 ```bash
-scripts/watch.sh <stderr>
+skills/codex-bridge/scripts/watch.sh <stderr>
 ```
 
   - **Boundary**

@@ -13,6 +13,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The `workerbee` skill puts its hard stops and cost rules directly under the introduction, so they are still there when a host brings back only the start of the skill after compaction. It now says that a measurement run is not delegation, and it no longer asks for polling of native background helpers, whose completion the host reports. Every other dispatch that outlives one tool call is still polled.
 - The session on the top rung (fable, astra) may write a small edit itself when a brief would cost more than the edit. Before, the shipped text told it to delegate all writing. `agents-inc repair --role executive_judgment_only=true` brings the old rule back (D115).
 - The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
 - The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
@@ -53,6 +54,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- `skills/codex-bridge/scripts/poll.sh` works on Linux. Before, it stopped with an error for a running job, and it either reported a finished job as `DIED` or took its own process for the job. The `workerbee` skill now gives the script's real path.
 - A second `agents-inc repair` of the same release keeps the older release, so `agents-inc rollback` still works. Before, rollback said "nothing to roll back".
 - An interrupted rollback puts the previous release and its receipt back. Before, recovery deleted the receipt.
 - The `@`-alias guide lists the right models and says that Codex aliases need no bridge server.

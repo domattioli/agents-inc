@@ -1,6 +1,6 @@
 ---
 name: workerbee
-version: 1.5.0
+version: 1.5.1
 benchmark: unverified_delegate_claims_accepted_per_session
 description: Use before delegating any task, spawning a subagent, or asking another model for a second opinion, and whenever astra, sol, terra, luna, Codex, Google, Gemini, Carbon, Neon, Hydrogen, Antigravity, Mistral, or OpenRouter is named. Choose the authorized host-native or governed route, scope the brief, and verify delegate results.
 ---
@@ -10,6 +10,32 @@ description: Use before delegating any task, spawning a subagent, or asking anot
 Use [QUICKREF.md](QUICKREF.md) for routine routing and verification. This skill
 adds the governed dispatch prompt contract and troubleshooting.
 
+After compaction, invoke this skill again.
+
+## Hard stops
+
+| Condition | Behavior |
+|---|---|
+| Delegate reports GREEN with no supervisor-harness output | Treat as RED. Do not accept, do not ship |
+| A gate is ambiguous | Treat as RED. Never rationalize a marginal gate into a pass |
+| A price cannot be established | Leave it absent. Never write `0.0` to make a total look complete |
+| A permission classifier blocks a dispatch | Report it. Never rephrase to slip past |
+| Dispatch exits 69 with `detail=caller-sandboxed` | Ask the operator to add `{"sandbox": {"excludedCommands": ["agents-inc dispatch *"]}}` to `<project>/.claude/settings.local.json` or the user-wide Claude Code settings file, then rerun `agents-inc dispatch` as one plain command: no `cd`, `&&`, `;`, pipe, redirect, heredoc, `$(...)` or env prefix. The session never disables the sandbox (`dangerouslyDisableSandbox`) and never edits settings files itself; hand the setting to the operator. |
+| Operator changes the premise mid-flight | Kill the running delegate before it reports against the old one |
+| Delegate needs to commit under `workspace-write` | Expect `Operation not permitted`. Land the commit yourself |
+| Non-Claude vendor chosen with no Step 0.5 gate line stated | Non-compliant dispatch. Do not send it |
+| Async submit with no `watch.sh` line emitted in the same turn | Non-compliant (Step 3b). Emit it before moving on |
+
+## Cost discipline
+
+- The supervisor stays cheap; work moves down-tier
+- Escalate a tier only on evidence a lower tier failed, never on difficulty vibes
+- Principal rung carries a measured token floor (~3.2k for a one-word reply) —
+  pre-load verified facts into its prompt so it spends tokens on judgment
+- Cap tool calls and output lines in dispatch prompts to expensive tiers
+- Triage saves operator attention reliably; it saves tokens only on long
+  reports and high volume. Judge per case
+
 ## Protocol
 
 ### Step 0: Decide whether to delegate
@@ -17,6 +43,10 @@ adds the governed dispatch prompt contract and troubleshooting.
 Keep short sequential work local when policy permits. Use a delegate for
 independent work with a clear check or where the task requires independent
 review. State the reason out loud only if the route or chain needs explanation.
+
+A measurement run is not delegation. Use the repository's own runner, or send
+the frozen prompt unchanged with a full model ID. Never use a session subagent
+as a blind reader: the host can add its own text to that prompt.
 
 Prefer a permitted native tool with the requested model. The brief scopes task
 authority. The host owns permissions and lifecycle. If a model is unavailable,
@@ -94,7 +124,7 @@ verifiability round up; reasoning depth and context span may round down when
 the other four are L1. No mechanical check alone is not L3: low-stakes prose
 without a check stays L1-L2. File count is not a dimension. Code writing or
 editing goes to associate unless the operator directs another rung; a code
-task that needs design or scope judgment goes to senior. The Claude and
+task that needs design or scope judgment goes to senior.
 Haiku and luna may write when the operator authorizes the task and the dispatch grants the necessary scope. The supervisor sets `TASK_ACCESS` to `read` or `write` from that authority and supplies `FILES_IN_SCOPE` for writes. Legacy slots without this field keep their existing permissions.
 Ported from DomI `subagent-dispatch-policy` v1.4.0 (#27).
 
@@ -227,19 +257,23 @@ that session before re-dispatching. For intentional fan-out, add the line
 The Claude hook adds QUICKREF once at the first governed dispatch. Native
 Agent calls receive a short reminder. The hook issues no permission grants.
 
-### Step 3a: Poll every dispatch. Default on.
+### Step 3a: Poll every dispatch except native background helpers. Default on.
 
 A dispatch you are not polling is a dispatch that can hang silently. A
 long-running delegate that has died is indistinguishable from one that is
 thinking, and the difference is invisible until you go looking.
 
-**Poll by default, on every dispatch that outlives one tool call.**
+**Poll by default, on every dispatch that outlives one tool call, except a
+native background helper: the host reports its completion.**
 
 ```
-scripts/poll.sh --pid-match <pat> --log <stderr> --out <stdout> \
+skills/codex-bridge/scripts/poll.sh --pid-match <pat> --log <stderr> --out <stdout> \
                 --stall 480 --interval 60 --max 5400
-scripts/poll.sh --once ...        # single check
+skills/codex-bridge/scripts/poll.sh --once ...        # single check
 ```
+
+That is the checkout path; `references/bridge-and-free-models.md` gives the
+installed one.
 
 **Token-smart by construction: it reports STATE, never content.** One short
 line per state CHANGE, nothing at all on a tick where nothing changed.
@@ -325,7 +359,7 @@ Add supervisor context when you forward. You often know that an escalation
 is really a sandbox nit, or that a defect is structural and fixable. Saying
 so keeps triage from escalating noise.
 
-### Step 5: Keep unknown distinct from zero
+### Step 5a: Keep unknown distinct from zero
 
 The costliest quiet bug is a null coerced to zero.
 
@@ -719,30 +753,6 @@ rotation. Keep using the file, never the pasted literal.
 ## CLI
 
 Load `references/cli-and-interop.md` when you need launcher command syntax or how this skill interacts with other skills.
-
-## Hard stops
-
-| Condition | Behavior |
-|---|---|
-| Delegate reports GREEN with no supervisor-harness output | Treat as RED. Do not accept, do not ship |
-| A gate is ambiguous | Treat as RED. Never rationalize a marginal gate into a pass |
-| A price cannot be established | Leave it absent. Never write `0.0` to make a total look complete |
-| A permission classifier blocks a dispatch | Report it. Never rephrase to slip past |
-| Dispatch exits 69 with `detail=caller-sandboxed` | Ask the operator to add `{"sandbox": {"excludedCommands": ["agents-inc dispatch *"]}}` to `<project>/.claude/settings.local.json` or the user-wide Claude Code settings file, then rerun `agents-inc dispatch` as one plain command: no `cd`, `&&`, `;`, pipe, redirect, heredoc, `$(...)` or env prefix. The session never disables the sandbox (`dangerouslyDisableSandbox`) and never edits settings files itself; hand the setting to the operator. |
-| Operator changes the premise mid-flight | Kill the running delegate before it reports against the old one |
-| Delegate needs to commit under `workspace-write` | Expect `Operation not permitted`. Land the commit yourself |
-| Non-Claude vendor chosen with no Step 0.5 gate line stated | Non-compliant dispatch. Do not send it |
-| Async submit with no `watch.sh` line emitted in the same turn | Non-compliant (Step 3b). Emit it before moving on |
-
-## Cost discipline
-
-- The supervisor stays cheap; work moves down-tier
-- Escalate a tier only on evidence a lower tier failed, never on difficulty vibes
-- Principal rung carries a measured token floor (~3.2k for a one-word reply) —
-  pre-load verified facts into its prompt so it spends tokens on judgment
-- Cap tool calls and output lines in dispatch prompts to expensive tiers
-- Triage saves operator attention reliably; it saves tokens only on long
-  reports and high volume. Judge per case
 
 ## Cross-skill interaction
 
