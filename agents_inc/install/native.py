@@ -345,7 +345,9 @@ def codex_status(paths: InstallPaths, nick: str) -> dict:
 def status_all(paths: InstallPaths, cwd: str = ".") -> dict:
     # legacy_routes: the mod registers the relay type and mcp__agents-inc__run only when it is true (FR-016).
     from .hook import legacy_routes
-    return {"models": [status_one(paths, nick, cwd) for nick in NATIVE_MODELS], "legacy_routes": legacy_routes(paths)}
+    # claude_rungs: the plain Claude subagent types the mod registers (issue #197); not guest models, so not in `models`.
+    return {"models": [status_one(paths, nick, cwd) for nick in NATIVE_MODELS], "legacy_routes": legacy_routes(paths),
+            "claude_rungs": native_names.claude_rungs()}
 
 
 def doctor_lines(paths: InstallPaths) -> list[str]:
