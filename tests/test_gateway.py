@@ -1,5 +1,9 @@
 """Tests for workerbees.gateway.Gateway governance dispatch."""
 import os
+import signal
+import socket
+import subprocess
+import sys
 import unittest
 import tempfile
 import json
@@ -531,6 +535,38 @@ class GatewayTest(unittest.TestCase):
 
         self.assertEqual(result.status, "blocked")
         self.assertEqual(result.decision.reason_code, "AUDIT_UNAVAILABLE")
+        self.assertEqual(fake_runner.call_count, 0)
+
+    def _run_in_workspace(self, message_id, runner=fake_runner):
+        gw = Gateway(self.workspace, registry=self.registry, mode="enforce")
+        return gw.dispatch(make_envelope(message_id=message_id), runner=runner, route=Route("claude", "haiku", "grunt", "cli"),
+                           context={"authenticated_sender": "supervisor", "run_id": f"run-{message_id}"})
+
+    def test_ctrl_c_in_a_run_does_not_block_the_next_run(self):
+        def interrupted(cmd, stdin_text, cwd=None, timeout=300):
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self._run_in_workspace("one", interrupted)
+        self.assertEqual(self._run_in_workspace("two").status, "allowed")
+
+    @unittest.skipIf(os.name == "nt", "a process id cannot be checked safely on Windows")
+    def test_lease_of_a_killed_process_does_not_block_the_next_run(self):
+        code = ("import os, signal, sys; from agents_inc.control import Control; "
+                "assert Control(sys.argv[1]).reserve_bounded('dead', 'n', 1, 0.0, None, None); "
+                "os.kill(os.getpid(), signal.SIGKILL)")
+        killed = subprocess.run([sys.executable, "-c", code, str(self.workspace)], cwd=Path(__file__).parent.parent)
+        self.assertEqual(killed.returncode, -signal.SIGKILL)
+        self.assertEqual(self._run_in_workspace("two").status, "allowed")
+
+    def test_lease_that_may_belong_to_a_live_run_still_blocks(self):
+        control = Control(self.workspace)
+        self.assertTrue(control.acquire_lease("live"))
+        for owner in (None, "another-host:1", f"{socket.gethostname()}:{os.getpid()}"):
+            with self.subTest(owner=owner):
+                with control._conn() as conn:
+                    conn.execute("UPDATE run_lease SET owner=?", (owner,))
+                conn.close()
+                self.assertEqual(self._run_in_workspace(f"after-{owner}").status, "blocked")
         self.assertEqual(fake_runner.call_count, 0)
 
 
