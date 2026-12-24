@@ -98,7 +98,14 @@ elif [[ $KEY_STATUS -ne 0 ]]; then
     # the skill folder copied on its own: the same refusal, without the settings reader
     [[ -z "${OPENAI_BASE_URL:-}" || -z "${OPENAI_API_KEY:-}${CODEX_API_KEY:-}" ]] || { echo "WB_API_KEY_NOT_PASSED: not started: OPENAI_BASE_URL is set and would receive the subscription login" >&2; exit 126; }
 fi
-for name in $KEY_DROP; do unset "$name" || exit 1; done
+for name in $KEY_DROP; do
+    name=${name%$'\r'}  # a Windows Python ends lines with CRLF
+    case $name in  # bash 5 accepts `unset` of an invalid name, so its exit code proves nothing
+        ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY) unset "$name" ;;
+        *) exit 1 ;;
+    esac
+    [[ -z "${!name+x}" ]] || exit 1
+done
 
 CODEX_EXIT=0
 if [[ -n "$TIMEOUT_CMD" ]]; then

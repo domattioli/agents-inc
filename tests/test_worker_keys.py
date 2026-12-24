@@ -560,20 +560,35 @@ class LaunchRouteTest(unittest.TestCase):
         self.assertIn(b"\n", raw.getvalue())
         self.assertNotIn(b"\r", raw.getvalue())
 
-    def test_shell_routes_stop_when_a_name_cannot_be_unset(self):
+    def python3_that_prints(self, change):
+        """A python3 on PATH that runs the real one and changes its output with `change`, an expression over `out`."""
         (self.bin / "python3").write_text(
             f"#!{sys.executable}\nimport subprocess, sys\n"
             f"done = subprocess.run([{sys.executable!r}, *sys.argv[1:]], stdout=subprocess.PIPE)\n"
-            "sys.stdout.buffer.write(done.stdout.replace(b'\\r\\n', b'\\n').replace(b'\\n', b'\\r\\n'))\n"
-            "sys.exit(done.returncode)\n", encoding="utf-8")
+            f"out = done.stdout\nsys.stdout.buffer.write({change})\nsys.exit(done.returncode)\n", encoding="utf-8")
         (self.bin / "python3").chmod(0o755)
+
+    def each_shell_start(self, check):
+        """For each script that drops names, check([what its worker got, what its help calls got])."""
+        help_seen = self.seen.parent / "seen.help"
         for script, args in (("codexagent.sh", ("--slug", "m", "hi")), ("quota_probe.sh", ()),
                              ("at_route.sh", ("haiku", "hi"))):
             with self.subTest(script=script):
                 self.seen.write_text("not-started", encoding="utf-8")
-                (self.seen.parent / "seen.help").write_text("not-started", encoding="utf-8")
+                help_seen.write_text("not-started", encoding="utf-8")
                 self.shell(SCRIPTS / script, *args)
-                self.assertEqual(self.seen.read_text(encoding="utf-8"), "not-started")
+                check([path.read_text(encoding="utf-8") for path in (self.seen, help_seen)])
+
+    def test_shell_routes_with_windows_line_ends_pass_none_of_the_names(self):
+        self.python3_that_prints("out.replace(b'\\r\\n', b'\\n').replace(b'\\n', b'\\r\\n')")
+        def none_of_the_names(starts):  # not started, or started without them
+            for got in starts:
+                self.assertFalse(set(got.split()) & set(VALUES))
+        self.each_shell_start(none_of_the_names)
+
+    def test_shell_routes_stop_at_a_name_they_do_not_know(self):
+        self.python3_that_prints("b'NOT_A_KNOWN_NAME\\n' if 'drop' in sys.argv else out")
+        self.each_shell_start(lambda starts: self.assertEqual(starts, ["not-started", "not-started"]))
 
     def test_refused_start_says_what_to_do(self):
         text = worker_keys.blocked_message("claude", ["ANTHROPIC_API_KEY"])

@@ -188,7 +188,14 @@ if [[ "$kind" == "claude" ]]; then
     rc=126
   else
     (
-      for name in $key_drop; do unset "$name" || exit 1; done  # set -e is off in here
+      for name in $key_drop; do  # set -e is off in here
+        name=${name%$'\r'}  # a Windows Python ends lines with CRLF
+        case $name in  # bash 5 accepts `unset` of an invalid name, so its exit code proves nothing
+          ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY) unset "$name" ;;
+          *) exit 1 ;;
+        esac
+        [[ -z "${!name+x}" ]] || exit 1
+      done
       AT_ROUTE_ACTIVE=1 run_with_timeout claude -p "$question" --model "$model" --tools "$claude_tools" --disallowedTools "Edit,Write,Bash,NotebookEdit" --strict-mcp-config \
         >"$out_f" 2>"$err_f" </dev/null
     ) || rc=$?

@@ -28,7 +28,15 @@ if [[ $KEY_STATUS -eq 126 ]]; then
 elif [[ $KEY_STATUS -ne 0 ]]; then
   KEY_DROP="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
 fi
-for name in $KEY_DROP; do unset "$name" || { echo "QUOTA_UNKNOWN worker not started"; exit 1; }; done
+stop_probe() { echo "QUOTA_UNKNOWN worker not started"; exit 1; }
+for name in $KEY_DROP; do
+  name=${name%$'\r'}  # a Windows Python ends lines with CRLF
+  case $name in  # bash 5 accepts `unset` of an invalid name, so its exit code proves nothing
+    ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY) unset "$name" ;;
+    *) stop_probe ;;
+  esac
+  [[ -z "${!name+x}" ]] || stop_probe
+done
 
 # Step (a): Check help output for usage/limits/status subcommands
 if command -v codex &>/dev/null; then
