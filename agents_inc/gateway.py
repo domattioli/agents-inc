@@ -145,16 +145,27 @@ class Gateway:
         if decision and not decision.decision_id:
             decision.decision_id = uuid.uuid4().hex
 
+        def stop(status: str, code: str, reason: str) -> GatewayResult:
+            """End an allowed run before the call. Its audit row gets the real cause; a shadow denial keeps its own row."""
+            stopped = Decision(False, decision.decision_id if decision.allowed else uuid.uuid4().hex, code, reason,
+                               decision.policy_version, decision.checked_rules)
+            try:
+                recorded = self.control.record_decision(stopped, run_id, node_id, envelope_hash, envelope.sender, envelope.recipient, envelope.operation)
+            except ControlError:
+                recorded = False
+            return GatewayResult(status, stopped, None, node_id, recorded)
+
         # Step 5: Record decision
         decision_recorded = False
         if self.mode in ("shadow", "enforce"):
             try:
                 decision_recorded = self.control.record_decision(decision, run_id, node_id, envelope_hash, envelope.sender, envelope.recipient, envelope.operation)
-                if self.mode == "enforce" and not decision_recorded:
-                    return GatewayResult(status="blocked", decision=decision, worker_result=None, node_id=node_id, decision_recorded=False)
             except ControlError:
-                if self.mode == "enforce":
-                    return GatewayResult(status="blocked", decision=decision, worker_result=None, node_id=node_id, decision_recorded=False)
+                pass
+            if self.mode == "enforce" and not decision_recorded:
+                if decision.allowed:
+                    return stop("blocked", "AUDIT_UNAVAILABLE", "Decision could not be recorded")
+                return GatewayResult(status="blocked", decision=decision, worker_result=None, node_id=node_id, decision_recorded=False)
 
         # Step 6: Authorization check
         if not decision.allowed:
@@ -209,7 +220,7 @@ class Gateway:
         if self.mode in ("shadow", "enforce"):
             try:
                 if self.control.is_cancelled(run_id):
-                    return GatewayResult(status="cancelled", decision=decision, worker_result=None, node_id=node_id, decision_recorded=decision_recorded)
+                    return stop("cancelled", "CANCELLED", "Run is cancelled")
             except ControlError:
                 pass
 
@@ -220,10 +231,13 @@ class Gateway:
                 reserved = self.control.reserve_bounded(run_id, node_id, calls=1, seconds=0.0,
                     max_calls=limits.get("max_calls"), max_seconds=limits.get("max_seconds"))
                 if not reserved:
-                    return GatewayResult(status="blocked", decision=decision, worker_result=None, node_id=node_id, decision_recorded=decision_recorded)
+                    used, max_calls, max_seconds = self.control.used(run_id), limits.get("max_calls"), limits.get("max_seconds")
+                    if (max_calls is not None and used["calls"] + 1 > max_calls) or (max_seconds is not None and used["seconds"] > max_seconds):
+                        return stop("blocked", "BUDGET_EXCEEDED", "Run budget is used up")
+                    return stop("blocked", "run_busy", "Another governed run is active in this workspace")
             except ControlError:
                 if self.mode == "enforce":
-                    return GatewayResult(status="blocked", decision=decision, worker_result=None, node_id=node_id, decision_recorded=decision_recorded)
+                    return stop("blocked", "AUDIT_UNAVAILABLE", "Budget could not be reserved")
 
         # Step 11: Check cancellation before invoke
         if self.mode in ("shadow", "enforce"):
@@ -233,7 +247,7 @@ class Gateway:
                         self.control.release(run_id, node_id)
                     except ControlError:
                         pass
-                    return GatewayResult(status="cancelled", decision=decision, worker_result=None, node_id=node_id, decision_recorded=decision_recorded)
+                    return stop("cancelled", "CANCELLED", "Run is cancelled")
             except ControlError:
                 pass
 

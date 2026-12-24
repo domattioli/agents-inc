@@ -569,6 +569,39 @@ class GatewayTest(unittest.TestCase):
                 self.assertEqual(self._run_in_workspace(f"after-{owner}").status, "blocked")
         self.assertEqual(fake_runner.call_count, 0)
 
+    def test_a_run_stopped_before_the_call_says_why(self):
+        """The reason code of a stopped run must name the cause, in the result and in the audit row (never ALLOWED)."""
+        def cancel(control):
+            control.cancel("run-1")
+
+        def busy(control):
+            control.acquire_lease("another-run")
+
+        def spent(control):
+            # Another gateway takes the last call between the policy check and the reservation.
+            control.reserve("run-1", "earlier", 10)
+            control.release_lease("run-1")
+            control.used = Mock(side_effect=[{"calls": 0, "seconds": 0.0}, control.used("run-1")])
+
+        def broken(control):
+            control.reserve_bounded = Mock(side_effect=ControlError("disk full"))
+
+        cases = [(cancel, "cancelled", "CANCELLED"), (busy, "blocked", "run_busy"),
+                 (spent, "blocked", "BUDGET_EXCEEDED"), (broken, "blocked", "AUDIT_UNAVAILABLE")]
+        for prepare, status, code in cases:
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as d:
+                control = Control(Path(d))
+                prepare(control)
+                gw = Gateway(Path(d), registry=self.registry, control=control, mode="enforce")
+                result = gw.dispatch(make_envelope(), context={"authenticated_sender": "supervisor", "run_id": "run-1"},
+                                     runner=fake_runner, route=Route("claude", "haiku", "grunt", "cli"))
+                self.assertEqual((result.status, result.decision.reason_code, result.decision.allowed), (status, code, False))
+                conn = control._conn()
+                rows = {tuple(r) for r in conn.execute("SELECT allowed, reason_code FROM decisions WHERE run_id='run-1'")}
+                conn.close()
+                self.assertEqual(rows, {(0, code)})
+        self.assertEqual(fake_runner.call_count, 0)
+
 
 if __name__ == "__main__":
     unittest.main()
