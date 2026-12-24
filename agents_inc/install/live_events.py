@@ -3,9 +3,12 @@
 EventSink appends one JSON envelope per line to <run dir>/events.jsonl while the delegate runs. The streaming
 runner (_stream_run) feeds provider stdout lines to a callback as they arrive."""
 from __future__ import annotations
+import codecs
 import contextlib
+import io
 import json
 import os
+import selectors
 import signal
 import subprocess
 import threading
@@ -16,6 +19,8 @@ from pathlib import Path
 LINE_CAP = 64 * 1024  # bytes of one stored provider line (FR-009)
 TOTAL_CAP = 64 * 1024 * 1024  # bytes of events.jsonl before provider events stop (FR-009)
 EVENTS_FILE = "events.jsonl"
+DRAIN_IDLE_S = 1.0  # after the leader ended: stop reading a pipe that stays open and silent this long
+DRAIN_CAP_S = 10.0  # after the leader ended: stop reading a pipe that stays open, silent or not, after this long
 _POPEN = subprocess.Popen  # bound at import: tests patch subprocess.Popen with a Mock factory
 CHILD_START = None  # callable(pid) the dispatch run sets: told the pid of every delegate process once it runs (FR-012)
 
@@ -112,10 +117,70 @@ def _kill_group(proc) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
 
 
-def _give_up_on_pipes(proc) -> None:  # a grandchild holds the pipes open
+def _give_up_on_pipes(proc, busy=()) -> None:  # a grandchild may hold the pipes open
     for pipe in (proc.stdin, proc.stdout, proc.stderr):
-        with contextlib.suppress(Exception):
+        if pipe not in busy:  # close() waits for a thread blocked in a read or write on the same pipe
+            with contextlib.suppress(Exception):
+                pipe.close()
+
+
+class _Drain:
+    """What the main thread tells the pipe threads, and what they report back."""
+
+    def __init__(self):
+        self.leader_gone = threading.Event()
+        self.stop_at: float | None = None  # monotonic time at which the threads stop, data or not
+        self.gave_up = False  # a pipe was still open when its thread stopped
+
+
+def _wait_ready(pipe, event, drain):
+    """Yield each time pipe is ready for event. End when the leader is gone and the pipe stayed idle, or at stop_at."""
+    with selectors.DefaultSelector() as selector:
+        selector.register(pipe.fileno(), event)
+        idle_since = None
+        while drain.stop_at is None or time.monotonic() < drain.stop_at:
+            gone = drain.leader_gone.is_set()
+            if selector.select(0.05):
+                idle_since = None
+                yield
+            elif gone:
+                idle_since = idle_since or time.monotonic()
+                if time.monotonic() - idle_since >= DRAIN_IDLE_S:
+                    break
+    drain.gave_up = True
+
+
+def _read_lines(pipe, drain):
+    """The lines of a text pipe, as readline gives them. POSIX: never blocks, so the thread can always be stopped."""
+    if os.name == "nt":  # select() takes no pipes on Windows: a held pipe keeps this thread until its holder ends
+        try:
+            yield from iter(pipe.readline, "")
+        finally:
             pipe.close()
+        return
+    decoder = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder(pipe.encoding)(pipe.errors), translate=True)
+    partial = ""
+    for _ in _wait_ready(pipe, selectors.EVENT_READ, drain):
+        data = os.read(pipe.fileno(), 65536)
+        *lines, partial = (partial + decoder.decode(data, final=not data)).split("\n")
+        for line in lines:
+            yield line + "\n"
+        if not data:
+            break
+    if partial:
+        yield partial
+
+
+def _write_prompt(pipe, prompt: str, drain) -> None:
+    if os.name == "nt":
+        pipe.write(prompt)
+        return
+    os.set_blocking(pipe.fileno(), False)
+    view = memoryview(prompt.encode(pipe.encoding, pipe.errors))
+    for _ in _wait_ready(pipe, selectors.EVENT_WRITE, drain):
+        view = view[os.write(pipe.fileno(), view):]
+        if not view:
+            break
 
 
 def _lines(text: str):
@@ -151,7 +216,9 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
     stdout line (no line end) to on_line as it arrives, and return (rc, stdout, stderr) with the full texts.
 
     limit seconds (None: no deadline): at expiry kill the process group, return rc 124 and stderr + "<mark> <limit> s",
-    as launch() and run_codex always did. Any other exception (KeyboardInterrupt included) kills the group and reaps
+    as launch() and run_codex always did. When the child ends but another process keeps a pipe open, read until the
+    pipe is silent for DRAIN_IDLE_S (at most DRAIN_CAP_S), kill what is left of the child's group and return the
+    child's exit code. Output already read is always returned. Any other exception (KeyboardInterrupt included) kills the group and reaps
     the child before it propagates. on_start(pid) runs once the readers are up."""
     if not isinstance(proc, _POPEN) or proc.stdout is None:
         return _communicate_run(proc, prompt, limit, on_line, mark)
@@ -159,9 +226,11 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
     out_buf: list[str] = []
     err_buf: list[str] = []
 
+    drain = _Drain()
+
     def pump(pipe, buf, callback):
         try:
-            for line in iter(pipe.readline, ""):
+            for line in _read_lines(pipe, drain):
                 buf.append(line)
                 if callback is not None:
                     try:
@@ -173,16 +242,27 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
 
     def feed():
         try:
-            proc.stdin.write(prompt)
+            _write_prompt(proc.stdin, prompt, drain)
         except (OSError, ValueError):
             pass
         finally:
             with contextlib.suppress(Exception):
                 proc.stdin.close()
 
+    pipes = (proc.stdout, proc.stderr, proc.stdin)
     threads = [threading.Thread(target=pump, args=(proc.stdout, out_buf, on_line), daemon=True),
                threading.Thread(target=pump, args=(proc.stderr, err_buf, None), daemon=True),
                threading.Thread(target=feed, daemon=True)]
+
+    def finish(cap: float) -> None:
+        """The leader is gone: let the pipe threads drain for at most cap seconds, then close the pipes."""
+        drain.stop_at = time.monotonic() + cap
+        drain.leader_gone.set()
+        for t in threads:
+            if t.ident is not None:
+                t.join(max(0.0, drain.stop_at - time.monotonic()) + 1)
+        _give_up_on_pipes(proc, [pipe for t, pipe in zip(threads, pipes) if t.is_alive()])
+
     try:
         for t in threads:
             t.start()
@@ -192,27 +272,28 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
             except Exception:
                 pass  # recording the group is best effort: the delegate still runs
         deadline = None if not limit else time.monotonic() + limit
-        for t in threads:
-            t.join(None if deadline is None else max(0.0, deadline - time.monotonic()))
-        expired = any(t.is_alive() for t in threads)
-        if not expired:
-            try:
-                proc.wait(timeout=None if deadline is None else max(0.0, deadline - time.monotonic()))
-            except subprocess.TimeoutExpired:
+        expired = False
+        while proc.poll() is None:
+            if deadline is not None and time.monotonic() >= deadline:
                 expired = True
-        if not expired:
-            _give_up_on_pipes(proc)  # both are at EOF: close the handles
-            return proc.returncode, "".join(out_buf), "".join(err_buf)
-        _kill_group(proc)
-        for t in threads:
-            t.join(10)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=10)
-        if any(t.is_alive() for t in threads):  # a grandchild holds the pipes open: give up on the output
-            out_buf, err_buf = [], []
-        _give_up_on_pipes(proc)
-        return 124, "".join(out_buf), f"{''.join(err_buf)}{mark} {limit:g} s"
+                break
+            busy = next((t for t in threads if t.is_alive()), None)
+            if busy is not None:
+                busy.join(0.05)
+            else:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=0.05)
+        if expired:
+            _kill_group(proc)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=10)
+        finish(DRAIN_CAP_S)
+        if expired:
+            return 124, "".join(out_buf), f"{''.join(err_buf)}{mark} {limit:g} s"
+        if drain.gave_up and os.name != "nt":
+            _kill_group(proc)  # members of the child's own group that still hold a pipe
+        return proc.returncode, "".join(out_buf), "".join(err_buf)
     except BaseException:
         kill_and_reap(proc)
-        _give_up_on_pipes(proc)
+        finish(0)
         raise
