@@ -253,3 +253,48 @@ test('relative slots and cwd: dispatch reads the slots file that was checked and
   await $.tool.call({ tool: TOOL, model: 'sonnet', slots: '.scratch/t/slots.json', cwd: 'repo', agentId: 'a1' })
   expect(read).toEqual({ childDir: '/work/repo', slots: '/work/.scratch/t/slots.json', cwd: '/work/repo' })
 })
+
+// The host cuts the child's output where the child's write ended, so a line may span two pieces.
+test('a run-dir line in two pieces: the follower and the report use the whole path', async ($, on) => {
+  const seen: string[][] = []
+  const line = `agents-inc dispatch: run r1 dir ${RUN_DIR}\n`
+  const cut = line.indexOf('-sonnet-')
+  on('process.spawn', async function* (_$, e) {
+    seen.push([...e.argv])
+    if (e.argv.includes('dispatch')) {
+      yield { stream: 'stderr', text: line.slice(0, cut) }
+      yield { stream: 'stdout', text: `${VERDICT}\n` } // the other pipe may come in between
+      yield { stream: 'stderr', text: line.slice(cut) }
+    }
+    return { value: { code: 0, signal: null } }
+  })
+  on('fs.stat', STAT)
+  on('fs.read', (_$, e) => ({ value: e.path === `${RUN_DIR}/stdout.md` ? 'delegate answer' : '' }))
+  mock.clock(on)
+  mock.session(on)
+  await start($, on)
+  const out = await $.tool.call({ tool: TOOL, model: 'sonnet', slots: '/work/s.md', agentId: 'a1' })
+  expect(out.result).toBe(`delegate answer\n\n${VERDICT}`)
+  expect(seen.filter(a => a.includes('follow'))).toEqual([['agents-inc', 'events', 'follow', RUN_DIR]])
+})
+
+test('a last stderr line without a newline is kept, and the redactor gets a key in two pieces as one word', async ($, on) => {
+  const SECRET = 'sk-testABCDEFGHIJKLMNOPQRST'
+  let input = ''
+  on('process.spawn', async function* () {
+    yield { stream: 'stderr', text: `boom ${SECRET.slice(0, 9)}` }
+    yield { stream: 'stderr', text: `${SECRET.slice(9)}\nlast words` }
+    return { value: { code: 1, signal: null } }
+  })
+  on('process.run', (_$, e) => {
+    input = String(e.init?.stdin ?? (e as { stdin?: string }).stdin ?? '')
+    return { value: { exitCode: 0, stdout: input.replaceAll(SECRET, '[redacted]'), stderr: '' } }
+  })
+  on('fs.stat', STAT)
+  mock.clock(on)
+  mock.session(on)
+  await start($, on)
+  const out = await $.tool.call({ tool: TOOL, model: 'sonnet', slots: '/work/s.md', agentId: 'a1' })
+  expect(input).toContain(`boom ${SECRET}\nlast words`)
+  expect(String(out.result)).toContain('boom [redacted]\nlast words')
+})

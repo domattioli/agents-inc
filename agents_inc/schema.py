@@ -91,21 +91,21 @@ def __dir__():
     """Make lazy-loaded names discoverable in dir() and introspection."""
     return sorted(list(_LAZY_NAMES) + ['init', '__all__'])
 
+def _object_names(conn):
+    """Names of the tables and views in the database, without sqlite internal names."""
+    cursor = conn.execute(
+        "SELECT name, type FROM sqlite_master "
+        "WHERE type IN ('table', 'view')"
+    )
+    return {row[0] for row in cursor.fetchall() if not row[0].startswith('sqlite_')}
+
+
 def init(conn):
     """Initialize DB with schema. Idempotent. Sets PRAGMA foreign_keys=ON."""
     conn.execute("PRAGMA foreign_keys = ON")
 
     # Check if schema already present by comparing object names
-    cursor = conn.execute(
-        "SELECT name, type FROM sqlite_master "
-        "WHERE type IN ('table', 'view')"
-    )
-    existing_names = set()
-    for row in cursor.fetchall():
-        name = row[0]
-        # Exclude sqlite internal names
-        if not name.startswith('sqlite_'):
-            existing_names.add(name)
+    existing_names = _object_names(conn)
 
     lazy = _load()
     expected_names = lazy["TABLES"] | lazy["VIEWS"]
@@ -116,8 +116,18 @@ def init(conn):
 
     # If empty database, initialize fresh
     if len(existing_names) == 0:
-        conn.executescript(lazy["DDL"])
-        return
+        # One transaction: another connection, and the next start after a crash, sees no schema or all of it.
+        try:
+            conn.executescript(f"BEGIN IMMEDIATE;\n{lazy['DDL']}\nCOMMIT;")
+            return
+        except sqlite3.OperationalError:
+            if conn.in_transaction:
+                conn.rollback()
+            existing_names = _object_names(conn)
+            if not existing_names:
+                raise
+            if existing_names == expected_names:
+                return  # another connection made it first
 
     # Otherwise, mismatch detected (partial, extra, or wrong objects)
     missing = expected_names - existing_names

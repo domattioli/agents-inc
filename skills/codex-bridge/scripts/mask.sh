@@ -83,6 +83,7 @@ HANDLE=""
 MASK_TIMEOUT="${MASK_TIMEOUT:-180}"
 MASK_AGENT_TIMEOUT="${MASK_AGENT_TIMEOUT:-900}"
 PROMPT=""
+export -n PROMPT  # Linux starts no program with a variable or argument over 128 KB, and a prompt can be larger
 DECLARE_FILES=()
 
 tier_to_model() {
@@ -194,10 +195,11 @@ fi
 
 export MISTRAL_API_KEY="$KEY"
 export MISTRAL_AGENT_ID="$AGENT_ID"
-export MODEL PROMPT RAW USAGE_LOG CONVERSATION_FILE AGENT RESET MASK_TIMEOUT MASK_AGENT_TIMEOUT
+export MODEL RAW USAGE_LOG CONVERSATION_FILE AGENT RESET MASK_TIMEOUT MASK_AGENT_TIMEOUT
 
+# The prompt goes to python on file descriptor 3: never in the environment (size limit) and never in a file on disk.
 MASK_ATTEMPTED=true
-python3 - "${DECLARE_FILES[@]:-}" <<'PYTHON'
+python3 - "${DECLARE_FILES[@]:-}" 3< <(printf '%s' "$PROMPT") <<'PYTHON'
 import json
 import os
 import sys
@@ -210,7 +212,8 @@ import tempfile
 chat_endpoint = "https://api.mistral.ai/v1/chat/completions"
 conversations_endpoint = "https://api.mistral.ai/v1/conversations"
 model = os.environ["MODEL"]
-prompt = os.environ["PROMPT"]
+with open(3, encoding="utf-8", errors="replace", newline="") as f:
+    prompt = f.read()
 raw = os.environ.get("RAW") == "true"
 agent = os.environ.get("AGENT") == "true"
 reset = os.environ.get("RESET") == "true"

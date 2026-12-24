@@ -1,10 +1,10 @@
 """D101 item 5: an entry that amends Dx leaves an "Amended by Dnn (...)" back-note on Dx; entry numbers stay unique and ascending.
 
 Every check is a function of the DECISIONS text, so tests can mutate the text in memory. Full ids are used throughout
-(D49 and D49.1 are different entries). Order is checked on int tuples: D49.1 is (49, 1). A body line that starts with
-`Amends Dx` or `Supersedes Dx[.n]` needs a back-note line (`Amended by Dnn` or `Superseded by Dnn` at line start) naming
-the declarer inside the target entry (for Dx.n, inside the parent entry Dx). Header-declared amendments keep the
-original, looser check.
+(D49 and D49.1 are different entries). Order is checked on int tuples: D49.1 is (49, 1). An amendment that a header or
+a body line (`Amends Dx`, `Supersedes Dx[.n]`) declares needs a back-note line: `Amended by Dnn` or `Superseded by Dnn`
+at the start of a line inside the target entry (for Dx.n, inside the parent entry Dx). A mention inside a paragraph does
+not count (#253). The bullet entries D16 to D19 have no heading; their back-note lines carry the indent of the bullet.
 """
 import re
 import unittest
@@ -12,7 +12,6 @@ from pathlib import Path
 
 REAL = (Path(__file__).resolve().parent.parent / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
 VERBS = r"(?:amends|extends|narrows|refines|qualifies|supersedes)"
-NOTE = r"(?:Amended|Superseded|Narrowed|Extended|Qualified|Refined)[^\n]*"
 ID = r"D\d+(?:\.\d+)?"
 PENDING = set()
 
@@ -40,8 +39,11 @@ def bullet(text, ident):
 
 
 def cites(seg, ident):
-    """True when a back-note line in seg names exactly `ident` (D49 does not match D49.1, D9 does not match D91)."""
-    return re.search(NOTE + r"(?<![\w.])%s(?![\w]|\.\d)" % re.escape(ident), seg) is not None
+    """True when a line of seg starts with a back-note that names exactly `ident` (D49 does not match D49.1, D9 does not
+    match D91). Only a bullet entry may indent its back-note, by the two spaces of its continuation lines."""
+    indent = "  " if seg.startswith("- ") else ""
+    pat = rf"^{indent}(?:Amended|Superseded) by {re.escape(ident)}(?!\w|\.\d)"
+    return re.search(pat, seg, re.MULTILINE) is not None
 
 
 def declared(secs):
@@ -90,8 +92,7 @@ def has_backnote(text, source, target):
     secs = sections(text)
     if base not in secs:
         return False
-    pat = r"^(?:Amended|Superseded) by %s(?![\w]|\.\d)" % re.escape(source)
-    return re.search(pat, secs[base][1], re.M) is not None
+    return cites(secs[base][1], source)
 
 
 def body_declarations(text):
@@ -152,6 +153,20 @@ class BackNoteTest(unittest.TestCase):
         self.assertFalse(cites("Amended by D49.1 (x)", "D49"))
         self.assertFalse(cites("Amended by D910 (x)", "D91"))
         self.assertTrue(cites("Superseded by D91 (x)", "D91"))
+
+    def test_a_mention_inside_a_line_is_not_a_back_note(self):
+        self.assertFalse(cites("Origin: operator. Amended by D71 (2026-11-06): the check now probes.\n", "D71"))
+        self.assertFalse(cites("Amended by D67 (a gate that writes is red, since retired by D84).\n", "D84"))
+        self.assertFalse(cites("Superseded in part by D110 (x)\n", "D110"))
+        self.assertFalse(cites("  Amended by D71 (x)\n", "D71"))
+        self.assertTrue(cites("- D16: text\n  Amended by D75 (x)\n", "D75"))
+        self.assertFalse(cites("- D16: text. Amended by D75 (x)\n", "D75"))
+
+    def test_header_check_needs_the_back_note_line_itself(self):
+        """D65 also says "Amended by D71" inside a paragraph; without its own line the header check must fail (#253)."""
+        inline = drop_backnote(REAL, "D71", "D65")
+        self.assertIn("Amended by D71", sections(inline)["D65"][1])
+        self.assertEqual(header_errors(inline), ["D71 -> D65"])
 
     def test_entry_numbers_are_unique_and_ascending(self):
         self.assertEqual(order_errors(REAL), [])

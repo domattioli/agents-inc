@@ -39,8 +39,9 @@ if curl -sf --max-time 2 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
 
   # Get current session/thread and sandbox
   if [[ -n "$TOKEN" ]]; then
+    # The token goes in on a pipe: every local user can read the arguments of a running program.
     SESSION=$(curl -sf \
-      -H "X-Auth-Token: $TOKEN" \
+      -H @<(printf 'X-Auth-Token: %s\n' "$TOKEN") \
       --max-time 2 \
       "http://127.0.0.1:$PORT/session" 2>/dev/null || echo "")
 
