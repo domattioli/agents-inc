@@ -38,10 +38,38 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(r.status, "returned")
         self.assertEqual(r.receipt["source_integrity"], "fail")
 
+    def test_worker_json_of_the_wrong_shape_is_returned_as_unparsed(self):
+        # Valid JSON is not enough: a model can send null or a list where the prompt asks for text.
+        good = dict(text="t", **self.exp["required_claims"][0])
+        payloads = [
+            {"claims": None, "draft": "Brief (p2)."},
+            {"claims": ["rent monthly"], "draft": "Brief (p2)."},
+            {"claims": {"quote": "rent"}, "draft": "Brief (p2)."},
+            {"claims": [{**good, "quote": None}], "draft": "Brief (p2)."},
+            {"claims": [{**good, "anchor": None}], "draft": "Brief (p2)."},
+            {"claims": [good], "draft": None},
+            {"claims": [good], "draft": ["Brief (p2)."]},
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"claude","codex"},
+                          runner=fake_runner_factory(payload))
+                self.assertEqual(r.status, "returned")
+                self.assertEqual(r.receipt["source_integrity"], "unparsed")
+
     def test_quota_pauses(self):
         r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"claude","codex"},
                   runner=fake_runner_factory({}, status="paused"))
         self.assertEqual(r.status, "paused")
+
+    def test_quota_pause_tells_the_user_the_limit_printed_on_stdout(self):
+        limit = "You've hit your session limit \u00b7 resets 8:10pm"
+        for stderr in ("", "warning: no stdin data received"):
+            with self.subTest(stderr=stderr):
+                r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"claude","codex"},
+                          runner=lambda cmd, stdin_text, timeout=300: WorkerResult("paused", limit, stderr, 1))
+                self.assertEqual(r.status, "paused")
+                self.assertIn(limit, r.receipt["paused_reason"])
 
     def test_only_optional_and_unauthorized_is_blocked(self):
         r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"gemini"},
@@ -207,6 +235,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(r.status, "needs-review")
         self.assertIn("uncited_sentences", r.receipt)
         self.assertGreater(len(r.receipt.get("uncited_sentences", [])), 0)
+        self.assertTrue(r.receipt["human_decision_needed"])  # the status asks for a human, so the receipt must too
 
     def test_correction_reaches_verified(self):
         worker_1 = {

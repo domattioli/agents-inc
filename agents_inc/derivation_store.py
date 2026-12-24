@@ -22,7 +22,7 @@ import dataclasses
 import json
 from pathlib import Path
 
-from agents_inc.ledger import _now_iso
+from agents_inc.ledger import _now_iso, append_line
 from agents_inc.lineup_router import RunRecord
 from agents_inc.router import Route
 
@@ -53,9 +53,7 @@ def persist_run_record(workspace: Path, run: RunRecord) -> bool:
     try:
         payload = dataclasses.asdict(run)
         payload["_persisted_at"] = _now_iso()
-        path = _derivations_path(workspace)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(payload) + "\n")
+        append_line(_derivations_path(workspace), json.dumps(payload))
         return True
     except Exception:
         return False

@@ -49,6 +49,18 @@ class TestPersistReloadRoundTrip(unittest.TestCase):
         self.assertIsNotNone(reloaded)
         self.assertEqual(reloaded, run, "reload must be a lossless copy of the persisted RunRecord")
 
+    def test_record_after_a_torn_last_line_is_kept(self):
+        d = self.ws / ".workerbees"
+        d.mkdir()
+        (d / "derivations.jsonl").write_text('{"run_id": "torn', encoding="utf-8")
+        run = RunRecord(run_id="rt-2", task="classify", accept_rule="exact",
+                        authority_holder=Route(provider="claude", model="sonnet", tier="workhorse", cmd_kind="cli"),
+                        authority_limits={}, authority_movable=False, authority_move_rule=None, policy_version="1",
+                        allowed_models=("sonnet",), hard_limits={}, budget={}, tie_break_order=("cost",),
+                        retry_rule={}, model_snapshot_ref="s")
+        self.assertTrue(persist_run_record(self.ws, run))
+        self.assertEqual(load_run_record(self.ws, "rt-2"), run)
+
     def test_reload_missing_run_id_returns_none(self):
         self.assertIsNone(load_run_record(self.ws, "no-such-run"))
 

@@ -13,12 +13,18 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- The `workerbee` skill puts its hard stops and cost rules directly under the introduction, so they are still there when a host brings back only the start of the skill after compaction. It now says that a measurement run is not delegation, and it no longer asks for polling of native background helpers, whose completion the host reports. Every other dispatch that outlives one tool call is still polled.
 - The session on the top rung (fable, astra) may write a small edit itself when a brief would cost more than the edit. Before, the shipped text told it to delegate all writing. `agents-inc repair --role executive_judgment_only=true` brings the old rule back (D115).
 - The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
 - The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
 
+- The Bash hook no longer refuses a harmless loop that names this repository and sets a variable after `do`, `then` or `{`. The same reading also closes a gap: a launcher held in a variable, behind such a word and an assignment, is refused again. A `bash -c` text with a variable in it passes when the call never names agents-inc.
+
 ### Added
 
+- The mod registers `agents-inc:senior` (opus), `agents-inc:associate` (sonnet) and `agents-inc:junior` (haiku, read only) as native Claude agent types, so the agent list shows the rung (#197).
+- A dispatch run on the Board can be opened and stopped, and an open failed run shows the recorded reason (#192).
+- The tests of both mods run in CI (#288).
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
 - `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
 - A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
@@ -53,6 +59,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Safety: API keys are no longer in the arguments of `curl`, the relay redacts whole stderr lines, and the hook keeps its denials when a value holds half an emoji.
+- Checks: a quote cut out of a longer word or number is rejected, each list item of a draft needs its own citation, a draft with uncited sentences asks for a human decision, and malformed model JSON ends as unparsed.
+- Governed runs: a stopped run names its real reason, Ctrl-C or a kill frees the workspace, an unusable store copy no longer breaks the run, and the frontier gate reason reaches the gateway, corrections and the SQLite ledger.
+- Storage: a damaged ledger line no longer costs the rows next to it, two processes can create the store at the same time, and an artifact that is captured again keeps its bytes and gets a new date.
+- Workers: a timeout or Ctrl-C stops the whole process group, a CLI that cannot start is reported, the limit messages of Claude Code pause a run, and a capacity message on a finished run does not (D116, #253).
+- Dispatch: cancel counts a group of zombies as gone, a Codex Worker can run git in its temp folder (#114), a denied command gets only grants that can allow it (#135), and an unreadable slots file gets a refusal with the fix.
+- Hook: a blank or comment line around a dispatch is fine, QUICKREF loads on a dispatch and not on a search for one, and the duplicate claim stays while an agent runs in the background.
+- Mods: the Board survives `/resume` and keeps a blank after a long name, a guest's final report shows as text in its window (#190), a failed agent list no longer answers the step of a plain Claude subagent, and Codex no longer warns about the hooks of both mods (#267).
+- Wrappers: prompts over 128 KB work on Linux, the `@haiku` check-in card runs without tools (#257), and `usage_report.sh` counts days from the real time and accepts rows without a model name.
+- `skills/codex-bridge/scripts/poll.sh` works on Linux. Before, it stopped with an error for a running job, and it either reported a finished job as `DIED` or took its own process for the job. The `workerbee` skill now gives the script's real path.
 - A second `agents-inc repair` of the same release keeps the older release, so `agents-inc rollback` still works. Before, rollback said "nothing to roll back".
 - An interrupted rollback puts the previous release and its receipt back. Before, recovery deleted the receipt.
 - The `@`-alias guide lists the right models and says that Codex aliases need no bridge server.

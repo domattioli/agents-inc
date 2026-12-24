@@ -148,6 +148,18 @@ export const register: Register = on => {
     }
     next.signal.addEventListener('abort', onAbort)
 
+    // Whole stderr lines only: a line may span two pieces, and half a line gives a wrong run dir or hides a key from redact.
+    let pending = ''
+    const takeLine = (line: string) => {
+      if (!line) return
+      stderr.push(line)
+      const m = !runDir ? RUN_DIR_LINE.exec(line) : null
+      if (m) {
+        runDir = m[1]
+        followerP = follow(runDir).catch(() => undefined)
+      }
+    }
+
     try {
       for await (const piece of $.process.spawn({ argv, cwd: runCwd })) {
         if (aborted) break
@@ -155,16 +167,12 @@ export const register: Register = on => {
           stdout += piece.text
           continue
         }
-        for (const line of piece.text.split('\n')) {
-          if (!line) continue
-          stderr.push(line)
-          const m = !runDir ? RUN_DIR_LINE.exec(line) : null
-          if (m) {
-            runDir = m[1]
-            followerP = follow(runDir).catch(() => undefined)
-          }
-        }
+        pending += piece.text
+        const lines = pending.split('\n')
+        pending = lines.pop() ?? ''
+        lines.forEach(takeLine)
       }
+      takeLine(pending)
       dispatchDone = true
     } finally {
       next.signal.removeEventListener('abort', onAbort)
