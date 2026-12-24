@@ -26,7 +26,8 @@ wait
 
 def running(pid):
     """True when the process exists and is no zombie (an unreaped, finished process)."""
-    stat = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout.strip()
+    stat = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, encoding="utf-8",
+                          check=False).stdout.strip()
     return bool(stat) and not stat.startswith("Z")
 
 
