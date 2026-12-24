@@ -1546,7 +1546,8 @@ def _workers_count(text: str) -> int | None:
     line outside fences names it, the one line of the one fenced block that names it counts, if that block holds the
     report's required parts too."""
     def naming(lines):
-        return [line for line in lines if "workers spawned" in line.lower()]
+        # a line names the count when a colon, `=` or digit follows the words; other mentions are prose
+        return [line for line in lines if re.search(r"workers spawned[\s*_`]*(?:[:=]|\d)", line, re.IGNORECASE)]
 
     fenced: list = []
     found = naming(_unfenced_lines(text, fenced))

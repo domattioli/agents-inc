@@ -465,6 +465,11 @@ class TestFanOutAndReport(unittest.TestCase):
             (f"{report}{line}: 0 this turn (3 total)\n", 0), (f"{report}{line}: 0 %\n", None),
             (f"{report}{fence}claims\n{line}: 2\n", None), (f"{report}{fence}claims\n{line}: 2\n> {line}: 2\n", None),
             (f"{report}{fence}claims\n{line}: 5\n{fence}\n{line}: 1\n", 1),
+            (f"{report}No workers spawned; did it myself.\n{line}: 0\n", 0),
+            (f"{report}## Workers spawned\n{line}: 1\n", 1),
+            (f"{report}Fixed the `{line}` reader in dispatch.py:1474.\n{line}: 0\n", 0),
+            (f"{report}{line} = 3\n{line}: 0\n", None), (f"{report}**Workers spawned** 3\n{line}: 0\n", None),
+            (f"Here:\n{fence}\n{report}No workers spawned here.\n{line}: 1\n{fence}\n", 1),
         )
         for text, count in table:
             with self.subTest(text=text[-60:]):
