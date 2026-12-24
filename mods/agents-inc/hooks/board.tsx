@@ -4,7 +4,7 @@
 import type { Register } from 'claude-code'
 import { alias, board, buildBoard, clearHold, clip, noteHold, RUNS, STOP_TEXT, STOPPABLE } from './board-model'
 import { extractMainTurnAnswer, ingestTurn, itemKey } from './board-items'
-import { keyAction, renderBoard } from './board-render'
+import { keyAction, printable, renderBoard } from './board-render'
 import { afterFill, closesOnSubmit, regionLines, replyText } from './board-reply'
 import { cancelArgv, eventLines, refuseStop, rowName, runRegion, stopAnswer, STOP_TIMEOUT_MS, TAIL_BYTES } from './board-run'
 import type { Detail } from './board-run'
@@ -343,7 +343,7 @@ export const register: Register = on => {
       ) : (
         <Text key={key}>
           {line.map((s, i) => (
-            <Text key={i} color={s.color} dimColor={s.dim}>{s.t}</Text>
+            <Text key={i} color={s.color} dimColor={s.dim}>{printable(s.t)}</Text>
           ))}
         </Text>
       )
@@ -352,8 +352,8 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {r.lines.map((l, i) => spans(l, 'l' + i))}
         {region.map((l, i) => spans(l, 'r' + i))}
-        {board.runsNote ? <Text key="runs" dimColor>{clip(board.runsNote, columns)}</Text> : null}
-        {board.said && !r.narrow ? <Text key="said">{board.said}</Text> : null}
+        {board.runsNote ? spans([{ t: clip(board.runsNote, columns), dim: true }], 'runs') : null}
+        {board.said && !r.narrow ? spans([{ t: board.said }], 'said') : null}
         {footer ? <Text key="gap"> </Text> : null}
         {footer && Client ? <Client key="footer" module="./board-footer.tsx" props={{ keys: footer, hint: r.hint }} height={1} /> : null}
         {footer && !Client ? <Text key="footer" dimColor>{footer}</Text> : null}

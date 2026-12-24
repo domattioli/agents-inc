@@ -12,7 +12,7 @@ const A = '20991112T120010Z-luna-aaa111'
 const B = '20991112T120020Z-terra-bbb222'
 const HINT = ' · click here to use keys'
 
-type World = { files: Record<string, string>; mtime: Record<string, number>; runs: string[][]; answer: () => any; duringExists?: () => Promise<void>; ignore?: () => number | Promise<number>; gitAsked?: string[][]; gitEvents?: any[] }
+type World = { files: Record<string, string>; mtime: Record<string, number>; runs: string[][]; answer: () => any; duringExists?: () => Promise<void>; agents?: object[]; sent?: object; ignore?: () => number | Promise<number>; gitAsked?: string[][]; gitEvents?: any[] }
 const runFile = (id: string, model: string, extra: object = {}) => JSON.stringify({ run_id: id, model, kind: 'codex', ...extra })
 const world = (): World => ({
   files: {
@@ -31,7 +31,8 @@ async function start($: any, on: any, w: World) {
   on('session.cwd', () => ({ value: '/work' }))
   on('ui.log', () => ({ value: undefined }))
   on('command.register', () => ({ value: { command: 'board' } }))
-  on('agent.list', () => ({ value: [] }))
+  on('agent.list', () => ({ value: w.agents ?? [] }))
+  on('session.send', () => w.sent as any)
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
   on('store.keys', () => ({ value: [] }))
@@ -432,4 +433,21 @@ test('with an open run region the footer of a lost run fits a pane of 34 columns
   await ui.unmount()
   expect(keys).toContain('x close')
   expect(keys.length).toBeLessThanOrEqual(34)
+})
+
+// --- control characters --------------------------------------------------------------------------------------------
+
+test('a control character in a description or a send reason reaches the pane as a blank', async ($, on) => {
+  const w: World = {
+    ...world(),
+    files: {},
+    agents: [{ id: 'a1', type: 'agents-inc:luna', description: 'ab\ncd\re\u007f\u009bf', status: 'running' }],
+    sent: { isDelivered: false, reason: 'no\r\nroom\u0000here\u0085' },
+  }
+  await start($, on, w)
+  await pick($, 'luna')
+  expect((await texts($)).join('|')).toContain('ab cd e  f')
+  await key($, 's')
+  await said($, 'not stopped: luna (ab cd e  f): no  room here ')
+  expect((await texts($)).filter(t => /[\u0000-\u001f\u007f-\u009f]/.test(t))).toEqual([])
 })
