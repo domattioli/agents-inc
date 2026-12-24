@@ -83,10 +83,10 @@ A local server that keeps one Codex conversation open.
 
 | Command | What it does |
 |---|---|
-| `up.sh --workdir DIR` | Starts it on port 8787, and does nothing if it already runs. Other options: `--port`, `--timeout` (300 seconds), `--sandbox` (`workspace-write`), `--model`, `--tunnel`, `--force`. Without `--workdir` it uses the current folder |
+| `up.sh --workdir DIR` | Starts it on port 8787, and does nothing if it already runs. Other options: `--port`, `--timeout` (300 seconds), `--sandbox` (`workspace-write`), `--model`, `--tunnel`, `--force`. Without `--workdir` it uses the current folder. A running tunnel is kept, or stopped when the port changes |
 | `ask.sh "prompt"` | Sends one prompt, or text from standard input, to the shared conversation. `--reset` clears that conversation. `--fresh` and `--thread ID` leave it alone. Use only one of the two. `--raw` prints JSON |
 | `status.sh` | Exit 0 when healthy, else 1 |
-| `down.sh` | Stops the server and the tunnel |
+| `down.sh` | Stops the server and the tunnel. Exit 1 and keeps the record when it cannot verify or stop one of them |
 
 - "codex CLI not found on PATH" can also mean that the `--workdir` folder no longer exists. Restart with a folder that exists.
 - Reset when you change the task. The whole conversation is sent again with each prompt.
