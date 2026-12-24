@@ -31,7 +31,7 @@
 
 Version 0.11.0. The project is experimental and pre-MVP. The governed path (`WORKERBEES_GOVERNANCE`) is off by default. Changes per release are in the [CHANGELOG](https://github.com/domattioli/agents-inc/blob/main/CHANGELOG.md). The build plan and cut line are in [docs/PLAN-MVP.md](https://github.com/domattioli/agents-inc/blob/main/docs/PLAN-MVP.md). Open work is tracked in [the issues](https://github.com/domattioli/agents-inc/issues).
 
-- **Now:** the Board pane is shipped (phases 1 to 3). Measure the token cost of delegation against doing the work in one session, and port the test suite to Windows ([#138](https://github.com/domattioli/agents-inc/issues/138)).
+- **Now:** the Board pane is shipped (phases 1 to 3). Measure the token cost of delegation against doing the work in one session.
 - **Next:** Board phase 4, a Secretary that pulls Items out of chat turns the Chief of Staff left unmarked, once a Mistral free-tier check passes (D90).
 - **Later:** route work by data classification, so unpublished work reaches only approved providers ([#19](https://github.com/domattioli/agents-inc/issues/19)).
 
@@ -95,7 +95,7 @@ A dispatch that starts inside the Claude Code Bash sandbox, with the provider AP
 | Codex delegate | The Codex CLI's sandbox (`read-only` or `workspace-write`, set by agents-inc). | The Codex CLI's sandbox. Not tested here. | The Codex CLI's sandbox. Not tested here. |
 | Guest agent type in Claude Code (`agents-inc:luna` and others) | The host runs the tools, under Claude Code's permission rules and Bash sandbox. agents-inc adds no wrapper. | Same. Not tested. | Same. Not tested. |
 
-On Windows, `agents-inc dispatch --cancel` cannot signal a delegate. It prints `nothing to cancel`. The test suite is not yet ported to Windows ([#138](https://github.com/domattioli/agents-inc/issues/138)).
+On Windows, `agents-inc dispatch --cancel` cannot signal a delegate. It prints `nothing to cancel`. The test suite runs on Windows in CI. Tests that need POSIX features are skipped there, among them most dispatch, broker and install tests.
 
 Only a route with a review step records a reviewing model. Dispatch records `review=none` and `accepted=not-recorded`. The governed path has a reviewer, and it is off by default.
 
