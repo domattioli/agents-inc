@@ -111,6 +111,7 @@ This release limits what a gate can see and do, and repairs many faults in gover
 - The status line's Claude, Codex and Gemini usage and quota figures are corrected. A Gemini 5-hour bar shows `LOCK` with a countdown when the 7-day quota is used up.
 - Auto-mode refusals of guest agent writes: auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls outside the session scratchpad, so they are refused every time. The native loop now stops at the first refusal (it waited for three) and says it is not an outage. In auto mode a guest agent's prompt carries a note to do read and review work and return changes as a diff, and the Agent hook warns before such a spawn. One recorded stop reroutes Codex write dispatch to the Claude rung (terra to sonnet, sol and astra to opus, luna to haiku) for the rest of that session only; there is no time window and a new session starts clean. The stop hand-back still carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap).
 - The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
+- Two `native allow` or `native deny` calls at the same time no longer lose each other's record. A call on Windows that cannot get the lock within about 10 seconds writes nothing and reports an error.
 
 ## [0.10.0] — 2026-12-09
 
