@@ -389,6 +389,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
   - These tokens come before the resume hint, which stays last.
 - Reasons for `unverified`
   - `gates-unsandboxed`: every gate passed, the gates ran without a sandbox, and there is no consent. Exit code 4.
+  - `output-pipe-left-open`: a process the delegate started still held its output when reading stopped, and dispatch did not stop it. It can write after the check. Exit code 4. A `red` result stays `red`. A process that closed or redirected its output is not seen this way.
   - `consent-changed`: the settings file changed during unsandboxed gates. A file created during the run counts as changed. Exit code 4. A `red` result stays `red`.
   - A failed gate gives `red` with exit code 1.
 - Consent

@@ -30,6 +30,9 @@ UNSEEN_NOTE = "agents-inc: live view: lines not delivered"
 STDERR_NOTES = (CUT_NOTE, STOPPED_NOTE, UNSEEN_NOTE)
 _POPEN = subprocess.Popen  # bound at import: tests patch subprocess.Popen with a Mock factory
 CHILD_START = None  # callable(pid) the dispatch run sets: told the pid of every delegate process once it runs (FR-012)
+# Set when a process that was not stopped still held an output pipe as reading ended: it can still write. The dispatch
+# run clears it before its delegate starts and never ends green with it set.
+PIPE_LEFT_OPEN = threading.Event()
 
 
 def _now() -> str:
@@ -153,6 +156,17 @@ class _Drain:
         self.stop_at: float | None = None  # monotonic time at which the threads stop, data or not
         self.gave_up = False  # a pipe was still open when its thread stopped
         self.cut = False  # an output pipe was still open when reading it stopped: output may be missing
+
+
+def _reaches_end(pipe, wait: float = 1.0) -> bool:
+    """True when no process holds the write end any more. Reads and drops what is still waiting. POSIX only."""
+    end = time.monotonic() + wait
+    with selectors.DefaultSelector() as selector:
+        selector.register(pipe.fileno(), selectors.EVENT_READ)
+        while (left := end - time.monotonic()) > 0 and selector.select(left):
+            if not os.read(pipe.fileno(), 65536):
+                return True
+    return False
 
 
 class _Viewer:
@@ -333,7 +347,7 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
 
     def finish(cap: float) -> None:
         """The leader is gone: let the pipe threads drain for at most cap seconds, then close the pipes."""
-        nonlocal members
+        nonlocal members, stopped
         drain.stop_at = time.monotonic() + cap
         drain.leader_gone.set()
         for t in threads:
@@ -343,6 +357,12 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
             while t.is_alive() and time.monotonic() < until:
                 members = members and _group_has_members(proc.pid)  # once empty it stays False
                 t.join(0.05)
+        # members of the child's own group that still hold a pipe (cap 0: the run is being cancelled)
+        if cap and drain.gave_up and members and _group_has_members(proc.pid) and _kill_group(proc):
+            stopped, members = True, False
+        if any(t.is_alive() for t in threads[:2]) or (drain.cut and not (
+                stopped and all(_reaches_end(pipe) for pipe in pipes[:2]))):
+            PIPE_LEFT_OPEN.set()
         _give_up_on_pipes(proc, [pipe for t, pipe in zip(threads, pipes) if t.is_alive()])
 
     def stderr_with_notes(stopped: bool, unseen: int) -> str:
@@ -366,6 +386,7 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
                 pass  # like on_start: a failing hook never costs the run
 
     members = False  # the group still has members after the leader was reaped
+    stopped = False  # they were killed because they still held a pipe
     try:
         if viewer is not None:
             viewer.thread.start()
@@ -396,10 +417,6 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
             members = _group_has_members(proc.pid)
         tell_end()
         finish(DRAIN_CAP_S)
-        # members of the child's own group that still hold a pipe
-        stopped = drain.gave_up and members and _group_has_members(proc.pid) and _kill_group(proc)
-        if stopped:
-            members = False
         if viewer is None:
             unseen = 0
         elif every_line:
