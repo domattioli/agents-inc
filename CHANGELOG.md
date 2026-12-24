@@ -6,19 +6,19 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-24
+
+This release limits what a gate can see and do, and repairs many faults in governed runs, dispatch, the hooks, storage and the Board. Two changes can stop a gate that passed before: gates no longer see your full environment, and a machine without `sandbox-exec` needs your stored consent. New are native agent types for the Senior, Associate and Junior rungs, a one-message run on a free model, and an example of a gate that catches a planted defect.
+
+### Breaking
+
+- Gates no longer get the full environment. They get a fixed list of names and never a name with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A gate that needs a parent variable fails until you set it with `argv: ["env", "NAME=value", ...]` (D103, #274).
+- A machine without `sandbox-exec` (Linux, Windows) ends `unverified` with reason `gates-unsandboxed` (exit 4) until you store consent: `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Consent labels the outcome line; it does not restrict code that runs as you (D103, #274).
+
 ### Removed
 
 - The `codex-bridge` skill. `workerbee` now holds its text in `references/bridge-and-free-models.md`. The programs stay in `skills/codex-bridge/`, so no path changes. `agents-inc repair` removes the old skill links, and `agents-inc rollback` puts them back (D114). **Upgrading from a checkout: run `agents-inc repair --source <checkout>` twice.** The first run is still done by the old release, which keeps the links and the old block text. `agents-inc doctor` prints `WB_SKILL_RETIRED` until the second run.
 - The `ollama-guard` skill, unused (D114). The last commit that holds it is `bd5e849`.
-
-### Changed
-
-- The `workerbee` skill puts its hard stops and cost rules directly under the introduction, so they are still there when a host brings back only the start of the skill after compaction. It now says that a measurement run is not delegation, and it no longer asks for polling of native background helpers, whose completion the host reports. Every other dispatch that outlives one tool call is still polled.
-- The session on the top rung (fable, astra) may write a small edit itself when a brief would cost more than the edit. Before, the shipped text told it to delegate all writing. `agents-inc repair --role executive_judgment_only=true` brings the old rule back (D115).
-- The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
-- The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
-
-- The Bash hook no longer refuses a harmless loop that names this repository and sets a variable after `do`, `then` or `{`. The same reading also closes a gap: a launcher held in a variable, behind such a word and an assignment, is refused again. A `bash -c` text with a variable in it passes when the call never names agents-inc.
 
 ### Added
 
@@ -37,13 +37,13 @@ All notable changes to this project are recorded here. The format follows
 - `agents-inc run --prompt-file <path>` reads the prompt from a file instead of stdin. A missing or non-regular file exits 2 before any model call (#234).
 - `agents-inc run --model <free slug>` sends your prompt unchanged as one message to a free Gemini, Mistral or OpenRouter model and prints only the reply. It writes a usage record (`usage.json` in a run directory, and `--usage-out <file>`), counts toward the daily cap and exits 75 at the cap. `--classification` checks a `native deny` record and a confidential grant. `agents-inc caps` shows each cap and today's count, and a `daily_caps` setting in `settings.json` overrides the cap for every free route (#244).
 
-### Breaking
-
-- Gates no longer get the full environment. They get a fixed list of names and never a name with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A gate that needs a parent variable fails until you set it with `argv: ["env", "NAME=value", ...]` (D103, #274).
-- A machine without `sandbox-exec` (Linux, Windows) ends `unverified` with reason `gates-unsandboxed` (exit 4) until you store consent: `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Consent labels the outcome line; it does not restrict code that runs as you (D103, #274).
-
 ### Changed
 
+- The `workerbee` skill puts its hard stops and cost rules directly under the introduction, so they are still there when a host brings back only the start of the skill after compaction. It now says that a measurement run is not delegation, and it no longer asks for polling of native background helpers, whose completion the host reports. Every other dispatch that outlives one tool call is still polled.
+- The session on the top rung (fable, astra) may write a small edit itself when a brief would cost more than the edit. Before, the shipped text told it to delegate all writing. `agents-inc repair --role executive_judgment_only=true` brings the old rule back (D115).
+- The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
+- The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
+- The Bash hook no longer refuses a harmless loop that names this repository and sets a variable after `do`, `then` or `{`. The same reading also closes a gap: a launcher held in a variable, behind such a word and an assignment, is refused again. A `bash -c` text with a variable in it passes when the call never names agents-inc.
 - The four rungs are now named Principal (fable, astra), Senior (opus, sol), Associate (sonnet, terra) and Junior (haiku, luna), in the docs, help text and the delegate pane. The old words (Executive, Orchestrator, Workhorse, Grunt) still work everywhere a rung word is read: settings, ledger rows, request files, `--tier junior` (`--tier grunt`), `models chain principal=` (`executive=`) and `--rung`. Stored values and setting keys keep their old spelling, so no install needs a migration. Naming only; no routing or limit changes (D110, #297).
 - The dispatch gate line now sends read-only scouts longer than three tool calls, triage and test runs to the cheap tier (haiku, and luna for test runs). Code edits still go to sonnet. New setting `roles.read_delegate_model` (`"haiku"` or `"sonnet"`) picks the scout model (D108).
 - The Codex route line names luna for test runs and scouts.
@@ -91,9 +91,7 @@ All notable changes to this project are recorded here. The format follows
 - The doctor reports a Claude login it cannot read as `could-not-test` (#281). The pipeline receipt names the reviewing model and `accepted=not-recorded` (#279).
 - The status line SESS column for GPT models shows this session's guest-agent tokens and cost; it was always 0.
 - The status line's Claude, Codex and Gemini usage and quota figures are corrected. A Gemini 5-hour bar shows `LOCK` with a countdown when the 7-day quota is used up.
-
 - Auto-mode refusals of guest agent writes: auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls outside the session scratchpad, so they are refused every time. The native loop now stops at the first refusal (it waited for three) and says it is not an outage. In auto mode a guest agent's prompt carries a note to do read and review work and return changes as a diff, and the Agent hook warns before such a spawn. One recorded stop reroutes Codex write dispatch to the Claude rung (terra to sonnet, sol and astra to opus, luna to haiku) for the rest of that session only; there is no time window and a new session starts clean. The stop hand-back still carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap).
-
 - The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
 
 ## [0.10.0] — 2026-12-09
