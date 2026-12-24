@@ -32,7 +32,7 @@ from pathlib import Path
 from agents_inc.datafiles import repo_file, repo_root
 
 from . import free_launch, live_events, rules
-from .live_events import EventSink, _stream_run
+from .live_events import STDERR_NOTES, EventSink, _stream_run
 from .runtime import LIMIT_PATTERN, QUOTA_PATTERN, kill_and_reap
 from .read_denylist import SECRET_READ_GLOBS, carried_deny_paths
 
@@ -1079,7 +1079,7 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
             argv = [SANDBOX_EXEC, "-f", str(profile)] + argv
         limit = _turn_timeout()
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=str(cwd), text=True, encoding="utf-8", start_new_session=True, **extra)
+                                cwd=str(cwd), text=True, encoding="utf-8", errors="replace", start_new_session=True, **extra)
         sink = _LIVE_SINK  # spec 027: the run path installs it; None outside a dispatch run
         # kills the group at the deadline (rc 124, TIMEOUT_MARK) and on cancellation (KeyboardInterrupt included)
         rc, stdout, stderr = _stream_run(proc, prompt, limit, (lambda ln: sink.line("claude", ln)) if sink else None,
@@ -1774,10 +1774,10 @@ def _outcome(spec: dict, report: str, vrc: int, rc: int, fan_reason: str | None,
              gated: bool = False, quota: bool = False, snap: str = "", blocked: bool = False, is_error: bool = False,
              timed_out: bool = False, no_report: bool = False, stopped: bool = False,
              broker_skipped: bool = False, scope_unreadable: bool = False,
-             no_changes: bool = False) -> tuple[str, str | None]:
+             no_changes: bool = False, pipe_left_open: bool = False) -> tuple[str, str | None]:
     """Return (outcome, reason), first match wins (spec 042, data-model.md "Run outcome"): launch-level reds (quota
     pause, blocked, timeout, rc-nonzero, fan-out, no report, snapshot tampered or error); a failed gate; a declared stop; a
-    change outside the scope (unverified); a skipped snapshot; an unreadable allowed path (scope-unreadable); a broker child; no gates; a gate that could not start, gates without a sandbox or consent, a settings file changed during them (unverified); a report fault with no gate evidence;
+    change outside the scope (unverified); a process that still holds an output pipe; a skipped snapshot; an unreadable allowed path (scope-unreadable); a broker child; no gates; a gate that could not start, gates without a sandbox or consent, a settings file changed during them (unverified); a report fault with no gate evidence;
     green only when gates ran and passed. The caller scopes quota and blocked to the text it may trust (see _finish)."""
     if quota:
         return "red", "quota-paused"
@@ -1804,6 +1804,8 @@ def _outcome(spec: dict, report: str, vrc: int, rc: int, fan_reason: str | None,
         return "unverified", "delegate-stopped"
     if snap.startswith("CHANGED:") or vrc != 0:  # 042: a change outside the scope is not checked work, never red
         return "unverified", "scope-foreign-change"
+    if pipe_left_open:  # it can write after the check: never green
+        return "unverified", "output-pipe-left-open"
     if snap == SNAPSHOT_SKIPPED:  # never a pass: no write check ran
         return "unverified", "snapshot-skipped"
     if scope_unreadable:  # 042 G6: an allowed path could not be read, so the scope check is incomplete; never green
@@ -1845,7 +1847,7 @@ def gate_has_run(spec: dict) -> bool:
 def _stderr_detail(stderr: str | None) -> str:
     """First non-empty stderr line, screened, at most 200 bytes, whitespace replaced by `_` (one status-line token)."""
     for line in (stderr or "").splitlines():
-        if line.strip():
+        if line.strip() and line not in STDERR_NOTES:  # notes of the runner are not the child's own words
             return re.sub(r"\s+", "_", screen_text(line.strip(), 200).strip())
     return ""
 
@@ -2087,10 +2089,12 @@ def _finish(spec: dict, run_dir: Path, out_path: Path, result: dict, home_repo: 
             _write_json(run_dir / "claims.json", spec["claims"])
     no_changes = (not free and spec.get("task_access") != "read" and bool((spec.get("gates") or {}).get("allow"))
                   and _snapshot_aware(spec) and not evidence.get("in_scope") and not evidence.get("unbaselined"))
+    if live_events.PIPE_LEFT_OPEN.is_set():  # kept for every later turn: that process may still run
+        spec["output_pipe_left_open"] = True
     outcome, reason = _outcome(spec, "COMPLIANT" if free and report != "none" else report, vrc, result["rc"], fan_reason,
                                gate_reason, gated, quota, snap, blocked, is_error, timed_out,
                                no_report=_report_empty(out_path), stopped=bool(claims.pop("stopped", False)),
-                               broker_skipped=skipped,
+                               broker_skipped=skipped, pipe_left_open=bool(spec.get("output_pipe_left_open")),
                                scope_unreadable=bool(spec["scope"].get("unreadable")), no_changes=no_changes)
     if free and cls.reason in FREE_WRAPPER_REASONS:  # spec 037 R6: the wrapper's own refusal names the reason
         outcome, reason = "red", cls.reason
@@ -2418,6 +2422,7 @@ def run(args) -> int:
     print(f"agents-inc dispatch: run {run_id} dir {run_dir}", file=sys.stderr)  # 027 FR-007
     global _LIVE_SINK
     sink = _LIVE_SINK = EventSink(run_dir, safe_writes=_BROKER_SAFE_WRITES)
+    live_events.PIPE_LEFT_OPEN.clear()
     sink.emit("agents-inc", {"type": "run.start", "run_id": run_id, "model": model, "kind": kind})
     code, outcome = EXIT_RED, "red"
     saved_handlers = _install_cancel_handlers()
@@ -3153,6 +3158,7 @@ def _resume_turn(args, holder: dict) -> int:
             return EXIT_USAGE
     try:
         holder["refusal"] = "refused-resume"
+        live_events.PIPE_LEFT_OPEN.clear()
         live_events.CHILD_START = lambda pid: _record_child(spec, run_dir, pid, n)
         result = launch(kind, spec["model"], spec["effort"], Path(spec["cwd"]), args.message, run_dir,
                         spec.get("permission_mode", DEFAULT_PERMISSION_MODE), resume=spec["session_id"],
