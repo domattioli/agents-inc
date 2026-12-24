@@ -2,7 +2,7 @@ import json, tempfile, unittest
 from pathlib import Path
 from datetime import datetime, timedelta
 from agents_inc.router import Route
-from agents_inc.policy import check_dispatch, is_authorized, PolicyError, paused, evaluate
+from agents_inc.policy import check_dispatch, is_authorized, is_local_authorized, PolicyError, paused, evaluate
 from agents_inc.envelope import Envelope
 from agents_inc.registry import Registry
 
@@ -25,6 +25,31 @@ class PolicyTest(unittest.TestCase):
             {"optional_providers": True, "granted_by": "dom", "at": "2026-09-05T00:00:00Z"}), encoding="utf-8")
         self.assertTrue(is_authorized(self.ws))
         check_dispatch(Route("gemini", "x", "grunt", "http"), self.ws, confidential=True)
+
+    def test_grant_values(self):
+        """Only JSON true grants; every other value, and a missing key, does not."""
+        (self.ws / ".workerbees").mkdir()
+        grants = self.ws / ".workerbees" / "authorization.json"
+        cases = [("false", False), ("true", False), (1, False), (0, False), ([], False), (["x"], False),
+                 ({}, False), (None, False), (True, True)]
+        for check, key in ((is_authorized, "optional_providers"), (is_local_authorized, "local_only")):
+            for value, expected in cases:
+                with self.subTest(key=key, value=value):
+                    grants.write_text(json.dumps({key: value}), encoding="utf-8")
+                    self.assertIs(check(self.ws), expected)
+            with self.subTest(key=key, value="missing"):
+                grants.write_text("{}", encoding="utf-8")
+                self.assertIs(check(self.ws), False)
+
+    def test_unusable_grant_file_does_not_grant(self):
+        """Valid JSON that is not an object, malformed text and non-UTF-8 bytes all mean no grant."""
+        (self.ws / ".workerbees").mkdir()
+        grants = self.ws / ".workerbees" / "authorization.json"
+        for content in (b"true", b"1", b'"optional_providers"', b'["local_only"]', b"null", b"{", b"\xff\xfe\x00"):
+            grants.write_bytes(content)
+            for check in (is_authorized, is_local_authorized):
+                with self.subTest(content=content, check=check.__name__):
+                    self.assertIs(check(self.ws), False)
 
     def test_paused_shape(self):
         self.assertEqual(paused("quota")["status"], "paused")

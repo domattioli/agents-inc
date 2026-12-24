@@ -167,7 +167,7 @@ class UsageBeforeWriteTest(unittest.TestCase):
 
     def _reply(self, tmp_text="ok"):
         import tempfile
-        f = tempfile.NamedTemporaryFile("w", delete=False)
+        f = tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8")
         f.write(tmp_text)
         f.close()
         self.addCleanup(os.unlink, f.name)
