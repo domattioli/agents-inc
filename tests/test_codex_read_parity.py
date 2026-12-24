@@ -196,6 +196,35 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
                         self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
                     permission_profile(Path(d), True, home=Path(d) / '[h]', read_parity=parity)
 
+    def test_home_is_checked_when_its_readable_folders_resolve_elsewhere(self):
+        with tempfile.TemporaryDirectory() as d:
+            home, plain = Path(d) / '[h]', Path(d) / 'plain'
+            plain.mkdir()
+            (home / '.codex').mkdir(parents=True)
+            for name in ('generated_images', 'skills'):
+                (home / '.codex' / name).symlink_to(plain)
+            with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                permission_profile(Path(d), False, home=home, read_parity=False)
+
+    def test_brace_in_home_is_refused_only_where_a_key_under_it_is_a_glob(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d) / '{a,b}'
+            with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                permission_profile(Path(d), False, home=home, read_parity=True)
+            self.assertNotIn('.claude.json*', str(permission_profile(Path(d), False, home=home, read_parity=False)))
+            work = Path(d) / '{{cookiecutter.name}}'
+            profile = permission_profile(work, True, home=Path(d) / 'h', read_parity=True)
+            self.assertEqual(profile[f'"{os.path.realpath(work)}"'], 'write')
+
+    def test_refusal_names_the_characters_within_the_first_200(self):
+        with tempfile.TemporaryDirectory() as d:
+            for path, parity, named in ((Path(d) / ('x' * 200) / '[id]', False, '* ? [ ]'),
+                                        (Path(d) / ('x' * 200) / '{a}', True, '{')):
+                with self.subTest(named=named), self.assertRaises(ValueError) as caught:
+                    permission_profile(Path(d), False, home=path if parity else Path(d) / 'h', read_parity=parity,
+                                       extra_deny=() if parity else (path,))
+                self.assertIn(named, f'ValueError: {caught.exception}'[:200])
+
     def test_braces_and_other_punctuation_stay_exact_paths(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ('{a,b}', '!x', '(group)', '@slot'):
