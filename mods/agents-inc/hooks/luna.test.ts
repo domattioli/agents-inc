@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { failureText, pickReply, refuses, render, skipsTools, stepTimeoutS, stopsEarly, taskText, trimSkillList } from './luna'
+import { STEP_TIMEOUT_S } from './native/loop'
 
 type On = Parameters<Parameters<typeof test>[1]>[1]
 type Dollar = Parameters<Parameters<typeof test>[1]>[0]
@@ -117,7 +118,7 @@ test('a Read call becomes tool chunks and stopReason tool_use', async ($, on) =>
   expect(result.stopReason).toBe('tool_use')
   expect(result.toolUses).toEqual([{ name: 'Read', input: { file_path: '/work/a.py' } }])
   expect(result.usage).toBeNull()
-  expect(calls[0].argv).toEqual(['agents-inc', 'run', '--model', 'luna', '--effort', 'low', '--no-tools', '--host-tools', '--timeout', '60', '--cwd', '/work', '--thread', '/work/.scratch/agents-inc-luna/s1/a1.thread'])
+  expect(calls[0].argv).toEqual(['agents-inc', 'run', '--model', 'luna', '--effort', 'low', '--no-tools', '--host-tools', '--timeout', String(STEP_TIMEOUT_S), '--cwd', '/work', '--thread', '/work/.scratch/agents-inc-luna/s1/a1.thread'])
   const stdin = calls[0].stdin ?? ''
   expect(stdin).toContain('You are Claude Code.')
   expect(stdin).toContain('- Read: Reads a file.')
@@ -175,6 +176,35 @@ test('a SubagentHandback next to another call is dropped until the results exist
   await setup($, on, { agentId: 'g1', replies: [reply] })
   const { result } = await step($, 'g1')
   expect(result.toolUses).toEqual([{ name: 'Bash', input: { command: 'wc -l /work/a.py' } }])
+})
+
+// #190: the window shows text, the parent gets the hand-back message, so the report has to be in both and in each only once.
+test('a report in a SubagentHandback call also shows as text, and the call stays the only copy for the parent', async ($, on) => {
+  const report = 'a.py has 42 lines.\n\n- 2 of them are empty.'
+  const cases = [
+    { say: '', shown: report },
+    { say: 'Reporting the count.', shown: `Reporting the count.\n\n${report}` },
+    { say: 'a.py has 42 lines.', shown: report }, // the start of the report: not said twice
+    { say: report, shown: report },
+  ]
+  const replies = cases.map(c => JSON.stringify({ say: c.say, tools: [{ name: 'SubagentHandback', input: { message: report } }] }))
+  await setup($, on, { agentId: 'w1', replies })
+  for (const [i, c] of cases.entries()) {
+    const { chunks, result } = await step($, 'w1', i)
+    expect(chunks.map(x => x.kind)).toEqual(['thinking', 'text', 'tool', 'input', 'stop'])
+    expect(chunks[1]).toMatchObject({ kind: 'text', index: 1, text: c.shown })
+    expect(chunks[2]).toMatchObject({ kind: 'tool', index: 2, name: 'SubagentHandback' })
+    expect(JSON.parse(String(chunks[3].json))).toEqual({ message: report })
+    expect(result).toMatchObject({ answer: c.shown, stopReason: 'tool_use' })
+    expect(result.toolUses).toEqual([{ name: 'SubagentHandback', input: { message: report } }])
+  }
+})
+
+test('a hand-back dropped beside another call shows no report text', async ($, on) => {
+  const reply = JSON.stringify({ say: 'Counting.', tools: [{ name: 'Bash', input: { command: 'wc -l /work/a.py' } }, { name: 'SubagentHandback', input: { message: 'pending' } }] })
+  await setup($, on, { agentId: 'w2', replies: [reply] })
+  const { chunks } = await step($, 'w2')
+  expect(chunks.filter(c => c.kind === 'text').map(c => c.text)).toEqual(['Counting.'])
 })
 
 test('tool results are capped and a later user message follows the first', async ($, on) => {
@@ -701,11 +731,11 @@ test('render drops the commit-attribution reminder, which names a Claude model',
 // Hardening, 2026-11-11: step limit, runaway stop, hand-back refusal, correction after a retry.
 const READ = JSON.stringify({ say: '', tools: [{ name: 'Read', input: { file_path: '/work/a.py' } }] })
 
-test('the step limit comes from AGENTS_INC_LUNA_STEP_TIMEOUT_S, else 60 s', async ($, on) => {
-  expect(stepTimeoutS(undefined)).toBe(60)
-  expect(stepTimeoutS('')).toBe(60)
-  expect(stepTimeoutS('abc')).toBe(60)
-  expect(stepTimeoutS('1')).toBe(60) // below the 5 s floor
+test('the step limit comes from AGENTS_INC_LUNA_STEP_TIMEOUT_S, else 300 s', async ($, on) => {
+  expect(stepTimeoutS(undefined)).toBe(300)
+  expect(stepTimeoutS('')).toBe(300)
+  expect(stepTimeoutS('abc')).toBe(300)
+  expect(stepTimeoutS('1')).toBe(300) // below the 5 s floor
   expect(stepTimeoutS('90')).toBe(90)
   const calls: Call[] = []
   await setup($, on, { agentId: 'to1', replies: [READ], calls, env: { AGENTS_INC_LUNA_STEP_TIMEOUT_S: '90' } })
@@ -715,13 +745,13 @@ test('the step limit comes from AGENTS_INC_LUNA_STEP_TIMEOUT_S, else 60 s', asyn
 
 test('exit 124 retries once on a fresh thread, then names the timeout and the retry', async ($, on) => {
   const calls: Call[] = []
-  const late = { out: '', code: 124, err: ['turn timeout after 60 s'] }
+  const late = { out: '', code: 124, err: [`turn timeout after ${STEP_TIMEOUT_S} s`] }
   await setup($, on, { agentId: 'to2', replies: [late, late], calls })
   const { result } = await step($, 'to2')
   expect(calls.length).toBe(2)
   expect(calls[1].argv.at(-1)).toMatch(/to2-2\.thread$/)
   const msg = String((result.toolUses[0]?.input as { message?: string }).message)
-  expect(msg).toBe('luna failed: timeout: Codex sent no reply within 60 s (limit AGENTS_INC_LUNA_STEP_TIMEOUT_S) (after one retry on a fresh thread)')
+  expect(msg).toBe(`luna failed: timeout: Codex sent no reply within ${STEP_TIMEOUT_S} s (limit AGENTS_INC_LUNA_STEP_TIMEOUT_S) (after one retry on a fresh thread)`)
 })
 
 test('a timed-out first run whose retry answers gives the retry\'s reply', async ($, on) => {
@@ -738,11 +768,14 @@ test('a run that never answers shows still-working lines, then the hook timer en
   const chunks: { kind: string; [k: string]: unknown }[] = []
   const stream = $.turn.step({ turnId: 't1', index: 3, model: 'haiku', messageCount: 1, agentId: 'to4' })
   const done = (async () => { for (;;) { const n = await stream.next(); if (n.done) return n.value; chunks.push(n.value) } })()
-  for (let i = 0; i < 8; i++) await clock.advance(10_000)
+  // The hook's own timer fires 15 s after the limit, so the run is still alone just before that.
+  for (let s = 0; s < STEP_TIMEOUT_S + 10; s += 10) await clock.advance(10_000)
+  expect(calls.length).toBe(1)
+  await clock.advance(10_000)
   const result = await done
   expect(calls.length).toBe(2)
   const live = chunks.filter(c => c.kind === 'thinking').map(c => String(c.text))
-  expect(live.some(t => /still working on step 3 \(\d+ s of 60 s\)/.test(t))).toBe(true)
+  expect(live.some(t => t.includes(`still working on step 3 (10 s of ${STEP_TIMEOUT_S} s)`))).toBe(true)
   expect(result.toolUses).toEqual([{ name: 'Read', input: { file_path: '/work/a.py' } }])
 })
 

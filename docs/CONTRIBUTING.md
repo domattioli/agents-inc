@@ -19,6 +19,19 @@ docker run --rm --network none -v "$PWD:/src:ro" -v "$PWD/docker/stress_check.sh
 
 A fix must work with no setup beyond `agents-inc install`. Without docker, run `env -u SANDBOX_RUNTIME python3 -m unittest discover -s tests -p 'test_*.py'` on Python 3.11 or later. Unset `SANDBOX_RUNTIME` so the sandbox probe tests see a normal terminal.
 
+## Test the mods
+
+The tests of the Claude Code mods in `mods/` are not part of the Python suite. They run inside the Claude Code CLI. Before a pull request that touches `mods/`, run both commands for the mod you changed:
+
+```bash
+claude plugin validate mods/agents-inc
+claude plugin test mods/agents-inc
+```
+
+Do the same with `mods/delegate-pane`. The commands need no login, no network and no model call. The workflow `.github/workflows/mods.yml` runs them for both mods on every pull request, with the CLI version set there in `CLAUDE_CODE_VERSION`. Your own CLI can be newer: if a test fails only for you, install that version and try again. Raise the version in a pull request of its own.
+
+A mod's code runs without Node: there is no `Buffer` and no `process`. The web APIs, such as `TextEncoder`, are there.
+
 ## Edit the checker scripts
 
 Dispatch loads the checker scripts that `agents-inc install` put in place. It uses a checkout's copy only when you ask for it. Run the direct CLI call from the checkout, with the variable set:
