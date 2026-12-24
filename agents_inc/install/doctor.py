@@ -290,8 +290,9 @@ def _claude_login_item(home: Path, runner, which) -> DoctorItem:
     unknown = DoctorItem("claude-login", False, "not-tested", "could-not-test", "login state not tested")
     claude = which("claude")
     if not claude: return unknown
+    from .. import worker_keys  # the answer is about the login that a worker would have
     try: done = runner([claude, "auth", "status"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
-                       check=False, env=dict(os.environ, HOME=str(home)))
+                       check=False, env=dict(worker_keys.env_for("claude"), HOME=str(home)))
     except (OSError, ValueError, subprocess.SubprocessError): return unknown  # ValueError: output not UTF-8
     try:
         value = json.loads(done.stdout or "").get("loggedIn")
@@ -477,12 +478,22 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
     elif reached: items.append(DoctorItem("dispatch-path", True, "now", "pass", "api.anthropic.com:443 reachable (no model call)"))
     elif reached is not None: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test",
                                   "api.anthropic.com:443 not reachable from here; check with `agents-inc doctor` from a normal terminal"))
+    from .. import worker_keys  # names only, never a value
+    passed = worker_keys.listed()
+    present = {name: "passed" if name in passed else "withheld" for _, name in worker_keys.VENDOR_KEYS if os.environ.get(name)}
+    wrong = worker_keys.problems()
+    detail = ", ".join(f"{name} {state}" for name, state in present.items()) or "no API key or token set"
+    if wrong: detail = f"unusable setting: {'; '.join(wrong)}. {detail}"
+    items.append(DoctorItem("worker-keys", False, "now", "warn" if wrong else "pass", detail))
     live = None
     if live_model and not codes and receipt.codex_path is not None:
         models = json.loads((release / "agents_inc/models.json").read_text(encoding="utf-8")).get("models", {})
         efforts = {slug: row["supported_efforts"] for slug, row in models.items() if row.get("provider") == "codex" and "supported_efforts" in row}
         argv = build_codex_argv(receipt.codex_path, live_model, "medium", Path.cwd(), efforts)
-        completed = runner(argv, input="Reply PONG", text=True, capture_output=True, env=worker_env(str(receipt.codex_path)), check=False)
+        live_env = worker_env(str(receipt.codex_path))  # holds no key; add the listed Codex names, as a Codex worker gets them
+        live_env.update({name: os.environ[name] for vendor, name in worker_keys.VENDOR_KEYS
+                         if vendor == "codex" and name in passed and os.environ.get(name)})
+        completed = runner(argv, input="Reply PONG", text=True, capture_output=True, env=live_env, check=False)
         output = (completed.stdout or "") + (completed.stderr or "")
         code = "READY" if completed.returncode == 0 and "PONG" in output else ("WB_AUTH_REQUIRED" if "auth" in output.lower() or "login" in output.lower() else "WB_MODEL_UNAVAILABLE")
         live = {"code": code, "executable": str(receipt.codex_path), "isolated": True}

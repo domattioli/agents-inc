@@ -16,6 +16,19 @@ import tempfile
 import threading
 from datetime import datetime, timezone
 
+from agents_inc import worker_keys
+
+
+def run_codex_cli(cmd, **kwargs):
+    """subprocess.run for `codex exec`: API keys pass only when the settings file lists them."""
+    if any(name in os.environ for name in worker_keys.WITHHELD):  # else the call keeps the parent's env
+        kwargs["env"] = worker_keys.env_for("codex")
+    result = subprocess.run(cmd, **kwargs)
+    names = worker_keys.withheld("codex")
+    if result.returncode != 0 and names:  # last, because the responses carry the end of stderr
+        result.stderr = f"{(result.stderr or '').rstrip()}\n{worker_keys.note(names)}".lstrip()
+    return result
+
 
 def is_rate_limited(stderr):
     """
@@ -196,6 +209,11 @@ class CodexBridgeHandler(http.server.BaseHTTPRequestHandler):
         # Determine model
         model = data.get("model") or self.server.default_model
 
+        stop = worker_keys.blocked("codex")
+        if stop:  # answered here: a failed start must not count as a failed resume
+            self.send_error_json(502, "worker not started", worker_keys.blocked_message("codex", stop))
+            return
+
         # Execute codex
         try:
             with self.server.codex_lock:
@@ -222,7 +240,7 @@ class CodexBridgeHandler(http.server.BaseHTTPRequestHandler):
                         cmd.extend(["resume", self.server.thread_id])
                     cmd.extend(["--json", "--skip-git-repo-check", "-o", tmpfile, "-"])
 
-                    result = subprocess.run(
+                    result = run_codex_cli(
                         cmd,
                         input=prompt,
                         capture_output=True,
@@ -319,7 +337,7 @@ class CodexBridgeHandler(http.server.BaseHTTPRequestHandler):
                                     cmd_retry.extend(["-m", model])
                                 cmd_retry.extend(["--json", "--skip-git-repo-check", "-o", tmpfile2, "-"])
 
-                                result = subprocess.run(
+                                result = run_codex_cli(
                                     cmd_retry,
                                     input=prompt,
                                     capture_output=True,

@@ -147,6 +147,7 @@ class FreehandRunTest(unittest.TestCase):
 
     def test_default_runs_keep_their_command_line(self):
         efforts = {slug: ["medium"] for slug in runtime.load_model_map().values()}
+        os.environ.pop("OPENAI_BASE_URL")  # with a base URL and unlisted keys, a default run is not started
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             runtime.run_codex("astra", "medium", self.work, io.StringIO("brief"), self.receipt, efforts,
                               isolate_home=True)

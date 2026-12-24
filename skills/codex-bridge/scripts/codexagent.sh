@@ -84,6 +84,29 @@ else
     CODEX_ARGV=(exec -m "$SLUG" ${EFFORT_ARGS[@]+"${EFFORT_ARGS[@]}"} -s read-only --skip-git-repo-check --json -o "$TMPFILE" -- "$PROMPT")
 fi
 
+# API keys reach Codex only when the settings file lists them (agents_inc/worker_keys.py, run by path).
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+KEYS="$SELF_DIR/../../../agents_inc/worker_keys.py"
+[[ -f "$KEYS" ]] || KEYS="$SELF_DIR/../../../worker_keys.py"  # pip install
+KEY_NOTE="$(python3 -I "$KEYS" why codex 2>/dev/null || true)"
+KEY_STATUS=0
+KEY_DROP="$(python3 -I "$KEYS" drop codex)" || KEY_STATUS=$?
+if [[ $KEY_STATUS -eq 126 ]]; then
+    exit 126
+elif [[ $KEY_STATUS -ne 0 ]]; then
+    KEY_DROP="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
+    # the skill folder copied on its own: the same refusal, without the settings reader
+    [[ -z "${OPENAI_BASE_URL:-}" || -z "${OPENAI_API_KEY:-}${CODEX_API_KEY:-}" ]] || { echo "WB_API_KEY_NOT_PASSED: not started: OPENAI_BASE_URL is set and would receive the subscription login" >&2; exit 126; }
+fi
+for name in $KEY_DROP; do
+    name=${name%$'\r'}  # a Windows Python ends lines with CRLF
+    case $name in  # bash 5 accepts `unset` of an invalid name, so its exit code proves nothing
+        ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY) unset "$name" ;;
+        *) exit 1 ;;
+    esac
+    [[ -z "${!name+x}" ]] || exit 1
+done
+
 CODEX_EXIT=0
 if [[ -n "$TIMEOUT_CMD" ]]; then
     "$TIMEOUT_CMD" -k 10 "$TIMEOUT_VAL" codex "${CODEX_ARGV[@]}" 2>"$STDERR_FILE" >"$JSONL_FILE" || CODEX_EXIT=$?
@@ -104,6 +127,7 @@ for line in sys.stdin:
 ' || true)"
 
 if [[ $CODEX_EXIT -ne 0 ]]; then
+    if [[ -n "$KEY_NOTE" ]]; then echo "$KEY_NOTE" >&2; fi
     cat "$STDERR_FILE" >&2
     # A known thread id lets the caller resume after a timeout (exit 124).
     if [[ -n "$THREAD_ID" ]]; then
@@ -118,6 +142,7 @@ if [[ -n "$RESUME_ID" && "$THREAD_ID" != "$RESUME_ID" ]]; then
 fi
 
 if [[ ! -s "$TMPFILE" ]]; then
+    if [[ -n "$KEY_NOTE" ]]; then echo "$KEY_NOTE" >&2; fi
     LAST_ERR="$(grep -v '^[[:space:]]*$' "$STDERR_FILE" | tail -n 1 || true)"
     if [[ -s "$STDERR_FILE" ]]; then
         cat "$STDERR_FILE" >&2

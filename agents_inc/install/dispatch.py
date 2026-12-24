@@ -1061,6 +1061,15 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
             from .runtime import MCP_TOOL_TIMEOUT_SEC
             argv += ["--mcp-config", str(Path(lead_dir) / "lead_mcp.json"), "--strict-mcp-config"]
             extra["env"] = dict(os.environ, MCP_TOOL_TIMEOUT=str(MCP_TOOL_TIMEOUT_SEC * 1000))
+        from .. import worker_keys  # API keys reach a worker only when the settings file lists them
+        withheld_keys = []
+        if not _BROKER_SAFE_WRITES:  # a broker Worker's env, set below, holds no key at all
+            base_env = extra.get("env", os.environ)
+            if stop := worker_keys.blocked("claude", base_env):
+                raise RuntimeError(worker_keys.blocked_message("claude", stop))
+            withheld_keys = worker_keys.withheld("claude", base_env)
+            if any(name in base_env for name in worker_keys.WITHHELD):  # else the launch keeps the parent's env
+                extra["env"] = worker_keys.env_for("claude", base_env)
         if _BROKER_SAFE_WRITES:
             if not sandbox_available():
                 raise RuntimeError("no-sandbox-backend")  # never run a broker Claude Worker unconfined
@@ -1085,11 +1094,14 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
         rc, stdout, stderr = _stream_run(proc, prompt, limit, (lambda ln: sink.line("claude", ln)) if sink else None,
                                          mark=TIMEOUT_MARK)
         text, session, is_error, usage = parse_claude_output(stdout)
+        if withheld_keys and (rc != 0 or is_error):
+            stderr = worker_keys.add_note(stderr, worker_keys.note(withheld_keys), text)
         return {"rc": rc, "stdout": text, "stderr": stderr, "argv": argv, "session_id": session,
                 "is_error": is_error, "usage": usage, "denied_commands": denied_bash_commands(claude_result_payload(stdout))}
     from .cli import _efforts, _paths
     from .receipt import InstallReceipt
     from .runtime import run_codex
+    from .. import worker_keys
     paths = _paths()
     receipt = InstallReceipt.load(paths.receipt)
     env = None
@@ -1112,7 +1124,7 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
                        # the verifier copy too, so the delegate can run its own FAILURE GATE check (#66)
                        extra_read=() if read_only else (Path(run_dir) / "pre_dispatch_snapshot.py",
                                                         Path(run_dir) / "snapshot.json"))
-    return {"rc": rc, "stdout": out.getvalue(), "stderr": err.getvalue(),
+    return {"rc": rc, "stdout": out.getvalue(), "stderr": worker_keys.add_note(err.getvalue(), reply=out.getvalue()),
             "argv": ["run_codex", model, effort, str(cwd)] + (["resume", resume] if resume else []),
             "session_id": thread.get("thread_id") or resume, "is_error": False}
 

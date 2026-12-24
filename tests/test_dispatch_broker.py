@@ -585,10 +585,13 @@ class BrokerTest(unittest.TestCase):
 
     def test_non_broker_launch_keeps_env(self):
         captured = {}
-        with mock.patch.object(dispatch.subprocess, "Popen", side_effect=popen_from_run(
-                lambda argv, **kw: captured.update(kw) or SimpleNamespace(returncode=0, stdout="{}", stderr=""))):
+        # a small fake environment, and a True/False assertion: a failure must never print an environment
+        fake = {"HOME": str(self.root), "PATH": os.environ.get("PATH", ""), dispatch.ALLOW_SANDBOXED_ENV: "1"}
+        with mock.patch.dict(os.environ, fake, clear=True), \
+                mock.patch.object(dispatch.subprocess, "Popen", side_effect=popen_from_run(
+                    lambda argv, **kw: captured.update(kw) or SimpleNamespace(returncode=0, stdout="{}", stderr=""))):
             dispatch.launch("claude", "haiku", "low", self.repo, "p", self.run_dir)
-        self.assertNotIn("env", captured)
+        self.assertTrue("env" not in captured, "a non-broker launch passed its own env instead of the parent's")
 
     @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_sandbox_profile_denies_home_paths(self):
@@ -726,14 +729,17 @@ class BrokerTest(unittest.TestCase):
         done = SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
         m = {"sol": "gpt-5.6-sol"}
         for env in (None, {"PATH": "/usr/bin"}):
-            with mock.patch.object(runtime, "load_model_map", return_value=m), \
+            with mock.patch.dict(os.environ), \
+                    mock.patch.object(runtime, "load_model_map", return_value=m), \
                     mock.patch.object(runtime.subprocess, "run", return_value=done) as sp, \
                     mock.patch.object(runtime.os, "access", return_value=True), \
                     mock.patch.object(runtime.Path, "is_file", return_value=True), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"):
+                    os.environ.pop(name, None)  # with a key set, the run builds its own env
                 runtime.run_codex("sol", "medium", self.repo, io.StringIO("p"), SimpleNamespace(codex_path="/x/codex"),
                                   {"gpt-5.6-sol": ["medium"]}, no_tools=True, env=env)
-            self.assertEqual(sp.call_args.kwargs["env"], env)
+            self.assertTrue(sp.call_args.kwargs["env"] == env, "the run did not pass the env it was given")
 
     @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_child_usage_error_is_status_2(self):

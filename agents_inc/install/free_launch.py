@@ -78,7 +78,8 @@ def wrapper_argv(slug: str, scripts: Path | None = None) -> list[str]:
 def wrapper_env(slug: str, task_kind: str | None, base: dict | None = None) -> dict:
     """Child environment. WORKERBEES_GOVERNANCE=off is the wrapper's own gate (it exits 3 otherwise); dispatch is the
     governed caller. MODEL is set for OpenRouter and dropped for the others, whose tier picks the model."""
-    env = dict(os.environ if base is None else base)
+    from .. import worker_keys
+    env = worker_keys.env_for(None, base)  # no Anthropic or OpenAI key; the free providers' own keys pass
     env["WORKERBEES_GOVERNANCE"] = "off"
     env["TASK"] = task_kind or DEFAULT_TASK_KIND
     entry = FREE_MODELS[slug]

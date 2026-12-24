@@ -255,6 +255,9 @@ ask_mistral: API error: Not enough capacity available for this request, please r
     - Never put keys on a command line, echo them to a log, or paste them into a model prompt.
   - **Dispatch**
     - Name forbidden paths explicitly in every dispatch.
+  - **Worker environment**
+    - Workers agents-inc starts do not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. The routes are listed in the README.
+    - `worker_api_keys` in `~/.config/agents-inc/settings.json` passes a listed name to a worker of its own vendor.
   - **Exposure**
     - If an operator pastes a live key into chat, recommend rotation and continue using the file.
 
@@ -350,7 +353,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 - Jobs
   - Renders the prompt and lints it, snapshots the tree, launches the delegate, verifies the report and the snapshot, and prints one status line (D47).
 - Launch paths
-  - Claude models launch through `claude -p`. Codex models launch through the Codex runner. Free providers stay on `agent.sh`. No API-key path exists.
+  - Claude models launch through `claude -p`. Codex models launch through the Codex runner. Free providers stay on `agent.sh`. A vendor API key or token reaches a delegate only when `worker_api_keys` lists it; the default is none.
 - Ledger (0.3.0)
   - Each launched dispatch writes one `dispatched` ledger node whose id is the run id. Record the verified return with `agents-inc ledger append --run-id <run> --verdict pass|fail`; `agents-inc ledger pending` lists nodes still marked dispatched.
 - Flags

@@ -4,11 +4,19 @@ set -u
 prov="${1:-codex}"; fail=0
 run() { python3 - "$prov" "$1" <<'PY'
 import subprocess, sys
+from agents_inc import worker_keys
 from agents_inc.adapters import claude, codex
 prov, prompt = sys.argv[1], sys.argv[2]
 cmd = claude.build_cmd("haiku") if prov == "claude" else codex.build_cmd("gpt-5.4-mini")
-p = subprocess.run(cmd, input=prompt, text=True, capture_output=True, timeout=180)
+stop = worker_keys.blocked(cmd.vendor)
+if stop:
+    sys.exit(worker_keys.blocked_message(cmd.vendor, stop))
+p = subprocess.run(cmd, input=prompt, text=True, capture_output=True, timeout=180,
+                   env=worker_keys.env_for(cmd.vendor))
 print(p.stdout + p.stderr)
+names = worker_keys.withheld(cmd.vendor)
+if p.returncode and names:
+    print(worker_keys.note(names))
 sys.exit(p.returncode)
 PY
 }

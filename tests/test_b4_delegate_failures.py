@@ -63,9 +63,17 @@ class DelegateFailuresTest(unittest.TestCase):
             config.write_text('[mcp_servers.example]\nenabled = false\nbearer_token_env_var = "TEST_TOKEN"\n', encoding="utf-8")
             self.assertEqual(mod.token_preflight({}, home), '')
             auth.unlink()
-            self.assertEqual(mod.token_preflight({'CODEX_API_KEY': 'fake'}, home), '')
-            config.write_text('invalid = [', encoding="utf-8")
-            self.assertEqual(mod.token_preflight({'OPENAI_API_KEY': 'fake'}, home), '')
+            with mock.patch.dict(os.environ, {'HOME': home, 'USERPROFILE': home}):
+                # a key from the environment is a sign-in only when the settings file lists it
+                refused = mod.token_preflight({'CODEX_API_KEY': 'fake'}, home)
+                self.assertIn('no Codex token', refused)
+                self.assertIn('worker_api_keys', refused)
+                settings = Path(home) / '.config' / 'agents-inc' / 'settings.json'
+                settings.parent.mkdir(parents=True)
+                settings.write_text('{"worker_api_keys": ["CODEX_API_KEY", "OPENAI_API_KEY"]}', encoding="utf-8")
+                self.assertEqual(mod.token_preflight({'CODEX_API_KEY': 'fake'}, home), '')
+                config.write_text('invalid = [', encoding="utf-8")
+                self.assertEqual(mod.token_preflight({'OPENAI_API_KEY': 'fake'}, home), '')
 
     @unittest.skipIf(os.name == "nt", "fake delegate is a /bin/sh script and the test checks POSIX process-group kill")
     def test_overall_timeout_kills_grandchild(self):
@@ -78,6 +86,7 @@ class DelegateFailuresTest(unittest.TestCase):
             fake = scripts / 'codexagent.sh'
             fake.write_text('#!/bin/sh\nsleep 60 &\nwait\n', encoding="utf-8")
             fake.chmod(0o755)
+            (root / 'auth.json').write_text('{}', encoding="utf-8")  # a file login, so the preflight passes
             start = time.monotonic()
             with mock.patch.object(mod, '__file__', str(mcp / 'server.py')), \
                  mock.patch.object(mod, 'DEFAULT_TIMEOUT', -29), \

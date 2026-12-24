@@ -67,7 +67,9 @@ class EmptyReplyTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"CODEX_BRIDGE_TOKEN": "tok"})
         env.start()
         self.addCleanup(env.stop)
-        led = mock.patch.object(bridge, "append_usage_ledger")
+        for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"):
+            os.environ.pop(name, None)  # the stubs take no env=, which the bridge passes when a key is set
+        led =mock.patch.object(bridge, "append_usage_ledger")
         self.ledger = led.start()
         self.addCleanup(led.stop)
 

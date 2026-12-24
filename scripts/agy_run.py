@@ -24,6 +24,9 @@ import subprocess
 import sys
 import uuid
 
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from agents_inc import worker_keys  # noqa: E402
+
 STATUSLINE = Path(__file__).resolve().parent / "statusline.d"
 GRACE_S = 30  # agy gets --print-timeout; it is killed only when it overruns that by this much
 
@@ -100,7 +103,8 @@ def record(model, identity, row):
 
 def run(argv, timeout):
     """(exit code, stdout). stderr is inherited, so agy's own messages appear as they happen."""
-    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True,
+                            env=worker_keys.env_for(None))  # no Anthropic or OpenAI key
 
     def kill():
         with contextlib.suppress(ProcessLookupError, PermissionError):
