@@ -136,7 +136,7 @@ if [[ -n "$OLD_TUNNEL_PID" ]]; then
   fi
 fi
 if [[ "$OLD_TUNNEL" == 2 && "$OLD_PORT" != "$PORT" ]]; then
-  echo "error: cannot verify the recorded tunnel (PID $OLD_TUNNEL_PID, port $OLD_PORT); stop it before changing ports" >&2
+  echo "error: cannot verify the recorded tunnel (PID $OLD_TUNNEL_PID, port ${OLD_PORT:-not recorded}); stop it before changing ports" >&2
   exit 1
 fi
 
@@ -145,7 +145,7 @@ if [[ -f "$STATE_FILE" && "$FORCE" != true ]]; then
   RECORDED_PORT=$(jq -r '.port // empty' "$STATE_FILE" 2>/dev/null || echo "")
   RECORDED_PID=$(jq -r '.pid // empty' "$STATE_FILE" 2>/dev/null || echo "")
   RECORDED_STATE=0
-  pid_state "$RECORDED_PID" || RECORDED_STATE=$?
+  bridge_check "$RECORDED_PID" "$RECORDED_PORT" || RECORDED_STATE=$?
   if [[ -n "$RECORDED_PORT" && "$RECORDED_PORT" != "$PORT" && "$RECORDED_STATE" != 1 ]]; then
     echo "error: bridge on port $RECORDED_PORT (PID $RECORDED_PID) is still running; refusing to replace shared state.json (use --force to override)" >&2
     exit 1
@@ -244,9 +244,11 @@ if [[ -z "$BRIDGE_PID" && "$OLD_PORT" == "$PORT" && -f "$STATE_FILE" ]]; then
   KEPT_PID=$(jq -r '.pid // empty' "$STATE_FILE" 2>/dev/null || echo "")
   KEPT=0
   bridge_check "$KEPT_PID" "$PORT" || KEPT=$?
-  if [[ "$KEPT" == 2 ]]; then
+  if [[ "$KEPT" != 1 ]]; then
     BRIDGE_PID="$KEPT_PID"
-    echo "warn: cannot verify the recorded bridge (PID $BRIDGE_PID); keeping its record" >&2
+    if [[ "$KEPT" == 2 ]]; then
+      echo "warn: cannot verify the recorded bridge (PID $BRIDGE_PID); keeping its record" >&2
+    fi
   fi
 fi
 
