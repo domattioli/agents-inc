@@ -11,23 +11,22 @@ from .registry import Registry, CLEARANCE_LEVELS
 class PolicyError(Exception):
     """Dispatch refused by policy. Message is user-facing."""
 
-def is_authorized(workspace: Path) -> bool:
+def _granted(workspace: Path, key: str) -> bool:
+    """True only when the grant file is a JSON object whose `key` is JSON true."""
     f = workspace / ".workerbees" / "authorization.json"
     if not f.exists():
         return False
     try:
-        return bool(json.loads(f.read_text(encoding="utf-8")).get("optional_providers"))
-    except (json.JSONDecodeError, OSError):
+        grants = json.loads(f.read_text(encoding="utf-8"))
+    except (ValueError, OSError):  # ValueError covers bad JSON and text that is not UTF-8
         return False
+    return isinstance(grants, dict) and grants.get(key) is True
+
+def is_authorized(workspace: Path) -> bool:
+    return _granted(workspace, "optional_providers")
 
 def is_local_authorized(workspace: Path) -> bool:
-    f = workspace / ".workerbees" / "authorization.json"
-    if not f.exists():
-        return False
-    try:
-        return bool(json.loads(f.read_text(encoding="utf-8")).get("local_only"))
-    except (json.JSONDecodeError, OSError):
-        return False
+    return _granted(workspace, "local_only")
 
 def check_dispatch(route: Route, workspace: Path, confidential: bool) -> None:
     if route.provider == "ollama" and confidential and not is_local_authorized(workspace):
