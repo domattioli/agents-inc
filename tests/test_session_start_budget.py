@@ -78,6 +78,10 @@ class UpdateRecordTest(unittest.TestCase):
         with (state / "update-check.json").open(encoding="utf-8") as reader:
             update_check.latest_version(state, now=1.0 + 2 * update_check.TTL_S, fetch=lambda t: "2.0.0")
             self.assertEqual(json.loads(reader.read())["latest"], "1.0.0")
+        if os.name == "nt":  # Windows does not replace an open file: the old record stays whole, the next session asks
+            self.assertEqual(json.loads((state / "update-check.json").read_text(encoding="utf-8"))["latest"], "1.0.0")
+            self.assertEqual([p.name for p in state.iterdir()], ["update-check.json"])
+            update_check.latest_version(state, now=1.0 + 2 * update_check.TTL_S, fetch=lambda t: "2.0.0")
         self.assertEqual(update_check.latest_version(state, now=2.0 + 2 * update_check.TTL_S, fetch=None), "2.0.0")
         self.assertEqual([p.name for p in state.iterdir()], ["update-check.json"])
 
