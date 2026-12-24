@@ -161,13 +161,14 @@ export const register: Register = (on, options) => {
     await registerRelay($, e, legacyRoutes)
     return next(e)
   })
-  // The session ends. Only for the session this Board polls for (a stray end for another id changes nothing). `clear` keeps
-  // the process: no session.start follows, so reset the Board and let the running poll continue under the new id (it
-  // reads `$.session.id()` again). Any other reason stops the poll. Either way the old session's own key is removed.
+  // The session ends. Only for the session this Board polls for (a stray end for another id changes nothing). `clear` and
+  // `resume` keep the process: no session.start follows, so reset the Board and let the running poll continue under the new
+  // id (it reads `$.session.id()` again). Any other reason stops the poll. Either way the old session's own key is removed.
   on('session.end', async ($, e, next) => {
     const ended = String((e as any).sessionId ?? '')
+    const goesOn = (e as any).reason === 'clear' || (e as any).reason === 'resume'
     if (board.sessionId && ended === board.sessionId) {
-      if ((e as any).reason === 'clear') {
+      if (goesOn) {
         const name = board.teamName
         resetMem(board)
         board.teamName = name
@@ -184,6 +185,9 @@ export const register: Register = (on, options) => {
       } catch {
         // readers ignore the key once its heartbeat is stale
       }
+    } else if (goesOn && !board.sessionId) {
+      // A second switch before a poll read the new id: this one is the ended id now, and a resume may bring the first back.
+      board.endedId = ended
     }
     return next(e)
   })
