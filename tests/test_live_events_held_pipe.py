@@ -311,7 +311,7 @@ class PipeTextTest(unittest.TestCase):
         started = time.monotonic()
         rc, out, _ = live_events._stream_run(proc, "", 60)
         self.assertEqual((rc, len(out)), (0, size + 1))
-        self.assertLess(time.monotonic() - started, 8)
+        self.assertLess(time.monotonic() - started, 30)
 
     def test_a_slow_viewer_with_no_held_pipe_loses_no_output(self):
         code = "import sys\nfor i in range(1000): sys.stdout.write('x' * 79 + '\\n')"

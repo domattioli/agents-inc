@@ -1978,10 +1978,12 @@ def _finish(spec: dict, run_dir: Path, out_path: Path, result: dict, home_repo: 
             _write_json(run_dir / "claims.json", spec["claims"])
     no_changes = (not free and spec.get("task_access") != "read" and bool((spec.get("gates") or {}).get("allow"))
                   and _snapshot_aware(spec) and not evidence.get("in_scope") and not evidence.get("unbaselined"))
+    if live_events.PIPE_LEFT_OPEN.is_set():  # kept for every later turn: that process may still run
+        spec["output_pipe_left_open"] = True
     outcome, reason = _outcome(spec, "COMPLIANT" if free and report != "none" else report, vrc, result["rc"], fan_reason,
                                gate_reason, gated, quota, snap, blocked, is_error, timed_out,
                                no_report=_report_empty(out_path), stopped=bool(claims.pop("stopped", False)),
-                               broker_skipped=skipped, pipe_left_open=live_events.PIPE_LEFT_OPEN.is_set(),
+                               broker_skipped=skipped, pipe_left_open=bool(spec.get("output_pipe_left_open")),
                                scope_unreadable=bool(spec["scope"].get("unreadable")), no_changes=no_changes)
     if free and cls.reason in FREE_WRAPPER_REASONS:  # spec 037 R6: the wrapper's own refusal names the reason
         outcome, reason = "red", cls.reason

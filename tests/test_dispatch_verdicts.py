@@ -506,6 +506,15 @@ class OutputPipeLeftOpenTest(VerdictBase):
         got, out = self._dispatch_leaving(True)
         self.assertEqual(got, (4, "unverified", "output-pipe-left-open"), out)
 
+    def test_a_clean_resume_of_such_a_run_stays_unverified(self):
+        got, out = self._dispatch_leaving(True)
+        self.assertEqual(got, (4, "unverified", "output-pipe-left-open"), out)
+        run = self._run_dir()
+        with mock.patch.object(dispatch, "launch", side_effect=self._fake()):
+            code, out, _ = self._main("--resume", run.name, "--message", "go on", "--run-dir", str(self.runs))
+        spec = self._spec()
+        self.assertEqual((code, spec["outcome"], spec.get("reason")), (4, "unverified", "output-pipe-left-open"), out)
+
     def test_a_stopped_holder_leaves_the_run_green(self):
         got, out = self._dispatch_leaving(False)
         self.assertEqual(got, (0, "green", None), out)
