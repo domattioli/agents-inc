@@ -4,7 +4,8 @@ import hashlib, json, os, re, sys, tempfile, time
 from datetime import datetime
 from .. import role_defaults
 from .. import native_names
-from .doctor import check_install, format_age
+from .budget import Budget
+from .doctor import GIT_FAILED, NOT_RUN, OUT_OF_TIME,check_install, format_age
 from . import rules
 from .paths import InstallPaths
 
@@ -46,8 +47,11 @@ DISPATCH_RE = re.compile(r"agents-inc\s+dispatch|\b(?:gask|mask|oask|agent)\.sh\
 DELEGATE_RE = re.compile(r"\Amcp__.*__DelegateAgent\Z")
 QUICKREF_HEADER = "agents-inc quickref (skills/workerbee/QUICKREF.md, loaded once per session):"
 
+SESSION_START_BUDGET_S = 6.0  # the hosts stop the hook after 10 s (host_wiring.add_hooks); the rest is process start, imports and local file checks
+
 def session_start(paths: InstallPaths, host: str) -> str:
-    report = check_install(paths)
+    budget = Budget(SESSION_START_BUDGET_S)
+    report = check_install(paths, budget=budget)
     status = "READY" if report.ready else (" ".join(report.codes) or "NOT READY (not tested now: " + ", ".join(report.untested) + ")")
     skill = paths.current / "skills/workerbee/QUICKREF.md"
     # Native Agent calls need a short reminder. Only governed dispatch gets the full reference.
@@ -67,6 +71,11 @@ def session_start(paths: InstallPaths, host: str) -> str:
     for item in report.items:  # FR-030: a stored value is never printed as current
         if item.tested == "record":
             text += f" {item.name}: {item.result} was read from a stored record, not verified now, {format_age(item.age or 0)}."
+    # A skipped required check is named in the sentence above, except beside a failure: then it is named here.
+    skipped = [item for item in report.items if item.detail in (NOT_RUN, OUT_OF_TIME, GIT_FAILED)]
+    if all(item.detail == NOT_RUN for item in skipped): skipped = []  # left out by design: every session would say it
+    not_run = [item.name for item in skipped if not item.required or report.codes]
+    if not_run: text += f" Not tested at session start: {', '.join(not_run)}; `agents-inc doctor` tests them."
     for warning in report.warnings:
         # An install made --without-codex reports WB_CLI_NOT_FOUND as a warning; say what it means so a session
         # does not read "CLI not found" as "dispatch is broken" and avoid it.
@@ -82,9 +91,11 @@ def session_start(paths: InstallPaths, host: str) -> str:
         text += (' WB_SANDBOX_EXCLUDE_MISSING: a sandboxed Bash cannot start a dispatch. Ask the operator once, before the'
                  ' first dispatch, to run `agents-inc repair --yes`, which adds "agents-inc dispatch *" and the other narrow entries to'
                  ' sandbox.excludedCommands in ~/.claude/settings.json.')
-    from .update_check import notice  # at most one PyPI request a day; silent on any failure
-    update = notice(paths.state)
+    from .update_check import OPT_OUT, notice  # at most one PyPI request a day; silent on any failure
+    update, finished = budget.call(lambda: notice(paths.state))
     if update: text += " " + update + " Tell the operator once; do not update without their go-ahead."
+    elif not finished and os.environ.get(OPT_OUT, "").strip() in ("", "0"):
+        text += " The update check did not finish at session start."
     if host == "claude":
         return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
     return text
