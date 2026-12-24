@@ -703,6 +703,8 @@ Amended by D69 (2026-12-01 back-note: the gate passes `agents-inc:luna` in every
 
 Amended by D78 (2026-12-01 back-note: in enforce mode the gate denies the native edit route).
 
+Back-note 2026-12-24 (operator ruling): "Enforce mode also allows the Explore scout in the background when the call sets only description, prompt, subagent_type, model and effort, and no user or project agent file named Explore exists. Every other type keeps the earlier rule."
+
 ## D62 — At-route persistence, async report-back, and a live view for every delegate (2026-10-18, status: accepted, amends D60)
 
 Roadmap item #51 ships in two PRs, in this order. Source: fable vs astra consensus debate at medium effort, 4 rounds, 2026-10-18; the operator accepted the result and added the any-provider requirement below.
@@ -769,6 +771,8 @@ Amended by D65 (2026-12-01 back-note: dispatch refuses a sandboxed caller).
 Amended by D84 (2026-12-01 back-note: a measured verdict: `unverified` exits 4).
 
 Amended by D116 (2026-12-23 back-note: "model is at capacity" before a finished reply is no quota pause).
+
+Amended by D116 (2026-12-24 back-note, item 3: a rate-limit line before a finished reply does not pause the provider; an unfinished reply still does).
 
 ## D65 — Dispatch refuses a sandboxed caller; broker Workers turn off the nested Bash sandbox (2026-10-20, status: accepted, amends D64)
 
@@ -1430,6 +1434,6 @@ D64 counts a Codex `ERROR:` line with "model is at capacity" as a quota pause on
 
 1. Finished reply. A Codex run is finished when it exits 0 with a reply. On a finished run "model is at capacity" alone no longer counts as quota, in `run_codex` and in `agents-inc dispatch`. The normal checks then judge the run: scope, gates and report.
 2. No finished reply. With an empty reply or a non-zero exit, "model is at capacity" stays `quota-paused`, exit 75, as D64 says.
-3. Unchanged. Every other quota text keeps its D64 rule on a finished run too: a Codex `ERROR:` line with a usage limit, a rate limit or a 429, the limit line of `run_codex`, and a Claude CLI limit sentence.
+3. Other quota texts (amended 2026-12-24 by operator ruling). A rate-limit or 429 line before a finished reply does not pause the provider; with an unfinished reply it still does. A line that says a usage limit is spent keeps its D64 rule on a finished run too: a Codex `ERROR:` line with a usage limit, the limit line of `run_codex`, and a Claude CLI usage-limit sentence.
 
 Evidence: the public Codex source (`openai/codex`, `main`, read 2026-12-23) repeats an overloaded request, prints `Reconnecting... 1/5 (Selected model is at capacity. Please try a different model.)` as an error event for the repeat, and exits 1 only when an error was not repeated or the turn failed. Tests: `tests/test_capacity_not_a_pause.py`.

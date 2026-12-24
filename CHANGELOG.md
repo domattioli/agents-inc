@@ -28,6 +28,7 @@ All notable changes to this project are recorded here. The format follows
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
 - `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
 - A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
+- A dispatched worker may run `pip show` with package names by default, without options (#135).
 - `scripts/agy_run.py` runs `agy` headless and records the token counts it returns, so those calls show in the status line. A call with no usage records nothing.
 - An Antigravity adapter sends text-only briefs to Google subscription models through `agy`, with a workspace data grant, size and time limits and no paid fallback.
 - `agents-inc freehand guide|run` starts Codex delegates from Freehand through Bash. The run uses an isolated home forced to the ChatGPT login and sends no prompt unless `codex login status` confirms it.
@@ -55,6 +56,7 @@ All notable changes to this project are recorded here. The format follows
 - README states the license limits, pipx and virtual-environment steps and what each operating system isolates (#281).
 - Status line table headers default to `CLAUDE`, `OPENAI` and `GEMINI`, and you can rename them.
 - Model names are colored by tier, and Gemini rows show the model version. Claude models served through `agy` count under `GEMINI`, not `CLAUDE`.
+- In `enforce` mode the agent gate also lets the read-only `Explore` scout run in the background, unless a user or project agent file redefines that name.
 - One word per concept (D107): `Planner`, `Executor`, `Reviewer` and `Scout` name tasks, "harness" names the agent CLI, and `Freehand` names only the Freehand harness.
 
 ### Fixed
@@ -80,6 +82,8 @@ All notable changes to this project are recorded here. The format follows
 - Codex profile paths that Codex would read as a pattern are refused, with the characters named.
 - A free run that times out or is cancelled now stops its provider call.
 - The Windows test job now fails the workflow run, and text files are read as UTF-8 on Windows (#138).
+- The `up.sh` and `down.sh` scripts of `codex-bridge` keep the tunnel record across restarts, stop only processes they can identify, report "stopped" only when the process is gone, and keep a record they cannot read.
+- The checks at session start share one time budget, and an update check that did not finish is reported.
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
 - A brief draft with both a bad citation and an uncited sentence ends `returned`, not `needs-review`. The receipt still lists the uncited sentences (#255).
