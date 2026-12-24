@@ -43,11 +43,11 @@ class NativeRecordTest(unittest.TestCase):
     def test_deny_key_grants_only_when_false(self):
         for value in (True, "true", "false", 1, 0, None, [], {}):
             with self.subTest(value=value):
-                self.file.write_text(json.dumps({"records": [self.row(deny=value)]}))
+                self.file.write_text(json.dumps({"records": [self.row(deny=value)]}), encoding="utf-8")
                 self.assertEqual(self.granted(), (False, "workspace-deny", False))
         for extra in ({"deny": False}, {}):
             with self.subTest(extra=extra):
-                self.file.write_text(json.dumps({"records": [self.row(**extra)]}))
+                self.file.write_text(json.dumps({"records": [self.row(**extra)]}), encoding="utf-8")
                 self.assertEqual(self.granted(), (True, "workspace-record", True))
 
     def test_missing_file_keeps_the_install_default(self):
@@ -59,19 +59,19 @@ class NativeRecordTest(unittest.TestCase):
                                                       [{"workspace": 5, "provider": PROVIDER, "deny": True}])]
         for text in texts:
             with self.subTest(text=text[:60]):
-                self.file.write_text(text)
+                self.file.write_text(text, encoding="utf-8")
                 self.assertEqual(self.granted(), (False, "records-damaged", False))
                 for write in (native.deny, native.allow):
                     with self.assertRaisesRegex(ValueError, "records-damaged"):
                         write(self.paths, PROVIDER, str(self.ws))
-                self.assertEqual(self.file.read_text(), text)
+                self.assertEqual(self.file.read_text(encoding="utf-8"), text)
 
     def test_unreadable_file_grants_nothing(self):
         self.file.mkdir()
         self.assertEqual(self.granted(), (False, "records-damaged", False))
 
     def test_refusal_names_the_reason(self):
-        self.file.write_text("{")
+        self.file.write_text("{", encoding="utf-8")
         ask = native.needs_authorization("x", PROVIDER, str(self.ws), "records-damaged")
         self.assertEqual((ask["reason"], ask["denied"]), ("records-damaged", True))
         out, err = io.StringIO(), io.StringIO()
@@ -83,11 +83,11 @@ class NativeRecordTest(unittest.TestCase):
     def test_write_dirs_that_are_not_a_list_of_paths_give_no_write_folder(self):
         for value in (5, "/", [5]):
             with self.subTest(value=value):
-                self.file.write_text(json.dumps({"records": [self.row(write_dirs=value)]}))
+                self.file.write_text(json.dumps({"records": [self.row(write_dirs=value)]}), encoding="utf-8")
                 self.assertEqual(native.authorization(self.paths, PROVIDER, str(self.ws))["write_dirs"], [])
 
     def test_one_read_decides(self):
-        self.file.write_text(json.dumps({"records": [self.row(deny=True)]}))
+        self.file.write_text(json.dumps({"records": [self.row(deny=True)]}), encoding="utf-8")
         real = native._allow_rows(self.paths)
         for later in (None, []):
             with self.subTest(later=later), mock.patch.object(native, "_allow_rows", side_effect=[real, later, later]):
@@ -99,7 +99,7 @@ class NativeRecordTest(unittest.TestCase):
         for text in ('{"records": [%s]}' % (row % (ws, ', "deny": false')),
                      '{"records": [%s], "records": []}' % (row % (ws, ""))):
             with self.subTest(text=text):
-                self.file.write_text(text)
+                self.file.write_text(text, encoding="utf-8")
                 self.assertEqual(self.granted(), (False, "records-damaged", False))
 
     def test_a_deny_row_that_can_never_match_is_damage(self):
@@ -107,15 +107,15 @@ class NativeRecordTest(unittest.TestCase):
         for bad in ({**good, "provider": "Gemini"}, {**good, "provider": "gemini "}, {**good, "workspace": "~/ws"},
                     {**good, "workspace": ""}, self.row(Deny=True), self.row(**{"deny ": True})):
             with self.subTest(bad=bad):
-                self.file.write_text(json.dumps({"records": [self.row(), bad]}))
+                self.file.write_text(json.dumps({"records": [self.row(), bad]}), encoding="utf-8")
                 self.assertEqual(self.granted(), (False, "records-damaged", False))
 
     def test_an_old_allow_row_for_a_dropped_provider_does_not_block(self):
-        self.file.write_text(json.dumps({"records": [{**self.row(), "provider": "gone"}, self.row()]}))
+        self.file.write_text(json.dumps({"records": [{**self.row(), "provider": "gone"}, self.row()]}), encoding="utf-8")
         self.assertEqual(self.granted(), (True, "workspace-record", True))
 
     def test_the_repair_text_names_the_file_the_row_and_the_denies(self):
-        self.file.write_text(json.dumps({"records": [self.row(), 5]}))
+        self.file.write_text(json.dumps({"records": [self.row(), 5]}), encoding="utf-8")
         ask = native.needs_authorization("x", PROVIDER, str(self.ws), "records-damaged", self.paths)
         self.assertNotIn("allow", ask)
         nick = native.nick_for_provider(PROVIDER)
@@ -155,10 +155,20 @@ class NativeRecordTest(unittest.TestCase):
         native._write_json(target, {})
         self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {})
 
+    def test_a_failed_write_removes_only_its_own_temp_file(self):
+        target = self.home / "failed" / "x.json"
+        target.parent.mkdir()
+        (target.parent / "x.json.other.tmp").write_text("keep", encoding="utf-8")
+        for step in ("os.replace", "os.chmod", "json.dumps"):
+            with self.subTest(step=step):
+                with mock.patch(step, side_effect=OSError("disk full")), self.assertRaises(OSError):
+                    native._write_json(target, {})
+                self.assertEqual([p.name for p in target.parent.iterdir()], ["x.json.other.tmp"])
+
     def test_write_dirs_must_be_absolute(self):
         for value in ([""], ["."], [".."], ["~"], ["../other"], [str(self.ws), "rel"]):
             with self.subTest(value=value):
-                self.file.write_text(json.dumps({"records": [self.row(write_dirs=value)]}))
+                self.file.write_text(json.dumps({"records": [self.row(write_dirs=value)]}), encoding="utf-8")
                 self.assertEqual(native.authorization(self.paths, PROVIDER, str(self.ws))["write_dirs"], [])
 
     def test_a_dangling_link_is_damage(self):
