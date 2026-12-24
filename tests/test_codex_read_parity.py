@@ -188,6 +188,14 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
                 with self.subTest(write=write), self.assertRaisesRegex(ValueError, r'\* \? \[ \]'):
                     permission_profile(Path(d) / '[slug]', write, home=Path(d) / 'h')
 
+    def test_home_with_a_glob_character_is_refused(self):
+        # The fixed deny entries under home are built from its path, also when CODEX_HOME points elsewhere.
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'CODEX_HOME': str(Path(d) / 'ch')}):
+            for parity in (False, True):
+                with self.subTest(read_parity=parity), \
+                        self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                    permission_profile(Path(d), True, home=Path(d) / '[h]', read_parity=parity)
+
     def test_braces_and_other_punctuation_stay_exact_paths(self):
         with tempfile.TemporaryDirectory() as d:
             for name in ('{a,b}', '!x', '(group)', '@slot'):
