@@ -77,6 +77,9 @@ All notable changes to this project are recorded here. The format follows
 - The price file charges `claude-sonnet-5-5` cache reads at $0.10 per million tokens instead of $0.20.
 - Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
 - The speckit pipeline preflight finds skills through `SPECKIT_SKILL_ROOTS`.
+- Codex profile paths that Codex would read as a pattern are refused, with the characters named.
+- A free run that times out or is cancelled now stops its provider call.
+- The Windows test job now fails the workflow run, and text files are read as UTF-8 on Windows (#138).
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
 - A brief draft with both a bad citation and an uncited sentence ends `returned`, not `needs-review`. The receipt still lists the uncited sentences (#255).
@@ -99,6 +102,7 @@ All notable changes to this project are recorded here. The format follows
 ### Security
 
 - A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Any other value, or a file that cannot be read, means no grant.
+- Workspace records for free providers are read more strictly. A record file that cannot be read as valid records grants nothing, also under the `all` default, until it is repaired. The yes/no flags in `governance.json` must be JSON `true` or `false`.
 - Breaking: workers of the brief pipeline, reviewer, gateway and bench launches no longer inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them, list it in `worker_api_keys` in `~/.config/agents-inc/settings.json`. The value is a JSON list of names, for example `["ANTHROPIC_API_KEY"]`, and a name reaches only a worker of its own vendor.
 
 ## [0.10.0] — 2026-12-09
