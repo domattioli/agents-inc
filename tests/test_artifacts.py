@@ -1,6 +1,7 @@
 import hashlib
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -29,6 +30,22 @@ class ArtifactsTest(unittest.TestCase):
         cap2 = artifacts.capture(self.workspace, data)
         self.assertEqual(cap1.sha256, cap2.sha256)
         self.assertEqual(artifacts.get(self.workspace, cap1.sha256), data)
+
+    def test_capture_repairs_a_damaged_blob_of_the_same_size(self):
+        cap = artifacts.capture(self.workspace, b"original")
+        blob = self.workspace / ".workerbees" / "cas" / cap.sha256[:2] / cap.sha256
+        blob.write_bytes(b"0riginal")
+        self.assertTrue(artifacts.capture(self.workspace, b"original").stored)
+        self.assertEqual(artifacts.get(self.workspace, cap.sha256), b"original")
+
+    def test_purge_keeps_an_old_blob_that_was_captured_again(self):
+        cap = artifacts.capture(self.workspace, b"same answer")
+        blob = self.workspace / ".workerbees" / "cas" / cap.sha256[:2] / cap.sha256
+        old = time.time() - 40 * 86400
+        os.utime(blob, (old, old))
+        self.assertTrue(artifacts.capture(self.workspace, b"same answer").stored)
+        self.assertEqual(artifacts.purge(self.workspace, older_than_days=30), [])
+        self.assertEqual(artifacts.get(self.workspace, cap.sha256), b"same answer")
 
     def test_get_rejects_path_traversal(self):
         self.assertIsNone(artifacts.get(self.workspace, "../../../../etc/passwd"))

@@ -62,6 +62,7 @@ PLAIN=false
 GASK_TIMEOUT="${GASK_TIMEOUT:-900}"
 GASK_CONNECT_TIMEOUT="${GASK_CONNECT_TIMEOUT:-10}"
 PROMPT=""
+export -n PROMPT  # Linux starts no program with a variable or argument over 128 KB, and a prompt can be larger
 DECLARE_FILES=()
 DECLARE_GLOBS=()
 RESOLVED_FILES=()
@@ -168,19 +169,20 @@ for pattern in "${DECLARE_GLOBS[@]:-}"; do
 done
 
 # Build request body with python3
-export PROMPT
+# The prompt goes to python on file descriptor 3: never in the environment (size limit) and never in a file on disk.
 export MODEL
 export RESOLVED_FILES_JSON
 export SCRIPT_DIR
 RESOLVED_FILES_JSON=$(printf '%s\n' "${RESOLVED_FILES[@]}" | python3 -c "import sys, json; print(json.dumps([line.rstrip() for line in sys.stdin]))")
 
 # Python script to build body and check size
-BODY_OUTPUT=$(python3 << 'PYTHON'
+BODY_OUTPUT=$(python3 3< <(printf '%s' "$PROMPT") << 'PYTHON'
 import json
 import os
 import sys
 
-prompt = os.environ.get('PROMPT', '')
+with open(3, encoding="utf-8", errors="replace", newline="") as f:
+    prompt = f.read()
 model = os.environ.get('MODEL', '')
 files_json = os.environ.get('RESOLVED_FILES_JSON', '[]')
 
@@ -268,11 +270,7 @@ BODY_JSON=$(echo "$BODY_OUTPUT" | jq -c '.body')
 TOTAL_SIZE=$(echo "$BODY_OUTPUT" | jq -r '.size')
 
 # POST to Gemini API
-# Use temp file for body to avoid ARG_MAX overflow on large blobs
-BODY_FILE=$(mktemp ${TMPDIR:+"$TMPDIR/gask.XXXXXX"})
-GASK_CLEANUP_FILES+=("$BODY_FILE")
-echo -n "$BODY_JSON" > "$BODY_FILE"
-chmod 600 "$BODY_FILE"
+# The body goes in on stdin to avoid ARG_MAX overflow on large blobs
 
 ENDPOINT="https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
 
@@ -283,14 +281,15 @@ GASK_CLEANUP_FILES+=("$RESPONSE_FILE" "$HTTP_CODE_FILE")
 
 GASK_ATTEMPTED=true
 set +e
+# The key goes in on a pipe: every local user can read the arguments of a running program.
 curl -s -o "$RESPONSE_FILE" -w '%{http_code}' \
   -H "Content-Type: application/json" \
-  -H "x-goog-api-key: $KEY" \
+  -H @<(printf 'x-goog-api-key: %s\n' "$KEY") \
   --connect-timeout "$GASK_CONNECT_TIMEOUT" \
   --max-time "$GASK_TIMEOUT" \
   -X POST \
-  --data-binary @"$BODY_FILE" \
-  "$ENDPOINT" > "$HTTP_CODE_FILE" 2>&1
+  --data-binary @- \
+  "$ENDPOINT" > "$HTTP_CODE_FILE" 2>&1 < <(printf '%s' "$BODY_JSON")
 CURL_STATUS=$?
 set -e
 

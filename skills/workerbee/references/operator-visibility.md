@@ -18,7 +18,7 @@ What IS achievable, and is therefore required:
    MCP tool instead for real-time transcript return. `--wait` remains the default
    for gemini/mistral/openrouter backends.
 2. **Async submit → emit the watch line in the same turn, unasked.** Print
-   `scripts/watch.sh ~/.codex-bridge/jobs/<id>/stdout.log` immediately. The
+   `skills/codex-bridge/scripts/watch.sh ~/.codex-bridge/jobs/<id>/stdout.log` immediately. The
    operator's live view is a pane, not the transcript — it costs zero
    context and is the only true live signal that exists.
 3. **Checkpoint with `poll.sh --once`, not a continuous poller in context.**

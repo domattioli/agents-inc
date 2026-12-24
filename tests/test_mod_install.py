@@ -62,6 +62,7 @@ class ModInstallTest(unittest.TestCase):
         self.assertEqual(self._install().returncode, 0)
         current = self.home / ".local/share/agents-inc/current"
         self.assertTrue((current / "mods/agents-inc/.claude-plugin/plugin.json").is_file())
+        self.assertTrue((current / "mods/agents-inc/.codex-plugin/plugin.json").is_file())
 
     def test_bundle_carries_the_luna_type(self):
         """Spec 028 FR-019: the bundle holds luna.ts, and the one module hooks.json lists is the entry that loads it."""

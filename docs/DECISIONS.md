@@ -287,6 +287,7 @@ Amended by D83 (2026-12-01 back-note: the Rung definition says what a rung decid
 - Codex: `low|medium|high|xhigh|max|ultra` per `workerbee` Step 1c. `ultra` is Codex-only, self-delegates, opt-in only, never default.
 - Agent-tool transport: no per-dispatch effort parameter available. Prompt states `effort control unavailable on this transport; intended level = medium (or <operator-named level>)` so the delegate self-calibrates depth. Never silently omitted.
 - Source: CLAUDE.md "Delegation prompt contract" element (9), operator ruling 2026-09-06.
+- Back-note 2026-12-23: the Agent tool takes an `effort` input since Claude Code 2.1.292, so a native call passes the stated level there. The fallback sentence is only for a transport or an older host without that input.
 
 ## D30 — Edit hygiene (2026-09-06)
 
@@ -674,6 +675,8 @@ Amended by D67 (2026-12-01 back-note: a gate that writes is red (since retired b
 
 Amended by D70 (2026-12-01 back-note: slots file schema `dispatch_record.v1`).
 
+Amended by D84 (2026-12-23 back-note: gate rows carry `state`, `reason` and `last_line`; `gate-missing` is retired).
+
 Amended by D103 (2026-12-16 back-note, proposed: gates get a fixed environment; no `env` key stays, set values with `argv: ["env", "NAME=value", ...]`).
 
 ## D59 — Sub-delegation only via agents-inc dispatch (2026-10-15, status: accepted, amends D46.3)
@@ -765,17 +768,23 @@ Amended by D65 (2026-12-01 back-note: dispatch refuses a sandboxed caller).
 
 Amended by D84 (2026-12-01 back-note: a measured verdict: `unverified` exits 4).
 
+Amended by D116 (2026-12-23 back-note, proposed: "model is at capacity" before a finished reply is no quota pause).
+
 ## D65 — Dispatch refuses a sandboxed caller; broker Workers turn off the nested Bash sandbox (2026-10-20, status: accepted, amends D64)
 
 Issues #94 and #95. A dispatch started inside the Claude Code Bash sandbox (`SANDBOX_RUNTIME` set) or a Codex sandbox (`CODEX_SANDBOX` set) cannot reach the provider API: the sandbox proxy denies `api.anthropic.com:443` and the child hangs or fails with no clear cause. `launch()` now checks first and raises before any child starts. The run ends red `blocked`, `detail=caller-sandboxed:...` names the signal and the fix, and `agents-inc dispatch` exits 69 on a new run and on `--resume`. The fix text says to rerun outside the sandbox (`sandbox.excludedCommands` with `"agents-inc *"`, or `dangerouslyDisableSandbox`) and not to retry unchanged. `AGENTS_INC_ALLOW_SANDBOXED=1` turns the check off, for tests and for a sandbox whose network allows the provider. A broker Worker skips the check: the broker wraps it in its own `sandbox-exec` profile on purpose. That Worker still read the user's `~/.claude/settings.json`, so a `sandbox.enabled: true` there made its Bash tool nest a second `sandbox-exec`, which fails with rc 71 (`sandbox_apply: Operation not permitted`). Broker Claude Workers now get `--settings '{"sandbox": {"enabled": false}}'`; the broker profile stays the boundary. With its own sandbox off, Claude Code writes its shell cwd file to `/tmp/claude-<hex>-cwd`, so the profile allows writes to that one name (`^/private/tmp/claude-[0-9a-f]+-cwd$`) and nothing else under `/private/tmp`. A live haiku Worker under the profile failed every Bash call without that hole and ran `git status` with it. Without `--settings`, the same Worker failed `printenv` with `sandbox-exec: sandbox_apply: Operation not permitted`, which reproduces the CHILmesh report; only commands Claude Code runs outside its sandbox, such as `git status`, worked. Accepted risks, from the fable review: the hole matches every session's cwd file, so a Worker can rewrite another session's `/tmp/claude-<hex>-cwd` while that command runs (the name is random per command and not known before launch); and the profile has no network rule, so Worker Bash egress is bounded only by its Bash grants. Before this fix such commands failed outright, so the old Worker had no working network filter either. The GRANTS section now says that Edit and Write under `--cwd` come from `PERMISSION_MODE acceptEdits`, so a delegate does not read their absence from ALLOWED as a missing grant. The credential-seeking slot screen matched `token` inside words such as "200k tokens"; it now matches `token` only as a whole word, and the `~/.claude` credential pattern no longer matches `~/.claude/skills/` paths (a `..` segment still matches). A credential-seeking refusal now carries `reason_detail` naming the slot and the matched text, in dispatch and in the broker result. Origin: operator, 2026-10-20, after a CHILmesh session hit the proxy denies. Amended by D71 (2026-11-06): the check now probes `api.anthropic.com` through the proxy; a Claude rung proceeds when it is reachable, and the fix text names two routes.
 
 Amended by D66 (2026-12-01 back-note: fix text names the route that works).
 
+Amended by D71 (2026-12-23 back-note: the check probes the API host through the proxy; a Claude rung proceeds when it is reachable).
+
 Amended by D98 (2026-12-01 back-note: the supported exclusion pattern is `agents-inc dispatch *`).
 
 ## D66 — Sandboxed-caller fix text names the route that works (2026-10-22, status: accepted, amends D65)
 
 D65's fix text offered `dangerouslyDisableSandbox` beside `sandbox.excludedCommands`. In an auto-mode session the permission classifier refuses `dangerouslyDisableSandbox` as a safety bypass, so the advice sent sessions to a dead end. A live check on 2026-10-22 found three facts. First, `agents-inc dispatch` started as one plain command runs outside the sandbox when `"agents-inc *"` is in `sandbox.excludedCommands`, and a luna ping returned pong that way. Second, an env prefix such as `AGENTS_INC_ALLOW_SANDBOXED=1`, a `cd`, or `&&` changes the command text, so the exclusion no longer matches. Third, a Codex delegate started inside the sandbox with `AGENTS_INC_ALLOW_SANDBOXED=1` fails with `sandbox-exec: sandbox_apply: Operation not permitted` (rc 71), because macOS refuses a nested sandbox. `SANDBOX_FIX`, QUICKREF and SKILL.md now name only the exclusion route and its plain-command condition. Open, not covered here: the check still keys on `SANDBOX_RUNTIME` instead of probing provider reachability, and `doctor` does not report a missing exclusion. Origin: operator, 2026-10-22, token bench session. Amended by D71 (2026-11-06): "names only the exclusion route" is replaced; the fix text, QUICKREF and the hook now name two routes (plain command, or `sandbox.network.allowedDomains`), and the "open" items above are built.
+
+Amended by D71 (2026-12-23 back-note: the fix text names two routes; D98 later retired the second one).
 
 Amended by D98 (2026-12-01 back-note: refusal and doctor name `agents-inc dispatch *`; the broad entry no longer counts).
 
@@ -942,6 +951,7 @@ Operator surface. `agents-inc doctor` prints one line per item with its effectiv
 
 Grunt writes. The operator ruled on 2026-11-11: "read by default but if the user wants they can write". Superseded by D95 (2026-11-17): the grunt default is write-when-authorized and `grunt_read_only: true` is the opt-in restriction. Original 2026-11-11 text: the grunt rung is read-only by default. The operator opted in to grunt writes in three ways: `grunt_read_only: false`, `--tools --write` for luna (D49.1 stays), or an authorized directory for a free guest agent (D76 stays).
 
+Superseded by D95 (2026-12-23 back-note: only the grunt read-only default; a grunt writes when the task authorizes it).
 Amended by D108 (2026-12-20 back-note, proposed: the `roles` object gains the item `read_delegate_model`).
 Amended by D115 (2026-12-23 back-note, proposed: the default of `executive_judgment_only` is `false`).
 
@@ -976,7 +986,7 @@ Amended by D97 (2026-12-01 back-note: the SUPERVISOR slot default and the parse-
 
 Amended by D107 (2026-12-20 back-note: task words are a third axis; more retired names).
 
-Superseded in part by D110 (2026-12-20 back-note: items 1, 8 and 11 now use the rung names Principal, Senior, Associate and Junior; the other items stand).
+Superseded by D110 (2026-12-20 back-note, in part: items 1, 8 and 11 now use the rung names Principal, Senior, Associate and Junior; the other items stand).
 
 ## D84 — Measured verdicts: a run reports passed, failed or not checked, and `unverified` exits 4 (2026-11-15, status: accepted by the operator 2026-11-16, amends D64, D67 Q7, D58 and the D70 2026-11-09 amendment; spec 042)
 
@@ -1280,6 +1290,7 @@ Amends D67
 1. Rule. The Codex profile is `<home>/.codex`. The model catalog cache, the doctor and the runtime resolve it through one function and do not follow `CODEX_HOME`. When the variable is set, `agents-inc doctor` warns `CODEX_HOME_IGNORED` and names the profile in use, never the value of the variable. The `codex` CLI itself still follows the variable for `bridge.py` and `codex_agent_mcp.py`.
 2. Secret denies. The D93 secret wall stays. A `CODEX_HOME` outside `~/.codex` that holds `auth.json` is still denied to a Codex delegate, so setting the variable never opens a secret file.
 3. Container note. A killed process group can stay as zombies in a container without an init process; cancel then reports `cancel-unknown`. Run such a container with `--init`.
+Back-note 2026-12-23: on Linux a group of zombies now counts as gone, so `--init` is no longer needed for an honest cancel; without a readable `/proc` cancel still reports `cancel-unknown`.
 
 ## D106 — Shorter pasted header; guest agents get a trimmed prompt; a free provider gets no main-session text (2026-12-17, status: proposed 2026-12-17; accepted when the operator merges the PR; amends D45, D69 and D77; spec 053)
 
@@ -1408,3 +1419,13 @@ D78 told the top rung to delegate all writing. The operator's own rule lets the 
 3. Scope. The rule is the same in every repository.
 4. Unchanged. An author never grades their own work (D46.10). Who commits and pushes (D46.10c) and the three-call gate for native edits (D78.3, D89) also stay.
 5. Cost. Edits on the top rung cost more per token. The operator accepted that.
+
+## D116 — "Model is at capacity" before a finished reply is no quota pause (2026-12-23, status: proposed 2026-12-23; accepted when the operator merges the PR; amends D64; issue #253)
+
+D64 counts a Codex `ERROR:` line with "model is at capacity" as a quota pause on every run. Codex also prints that text for a try that it repeats, then finishes its reply and exits 0. Run `20261203T084402Z-astra-0b6553` replied and still ended `quota-paused`, exit 75 (issue #253).
+
+1. Finished reply. A Codex run is finished when it exits 0 with a reply. On a finished run "model is at capacity" alone no longer counts as quota, in `run_codex` and in `agents-inc dispatch`. The normal checks then judge the run: scope, gates and report.
+2. No finished reply. With an empty reply or a non-zero exit, "model is at capacity" stays `quota-paused`, exit 75, as D64 says.
+3. Unchanged. Every other quota text keeps its D64 rule on a finished run too: a Codex `ERROR:` line with a usage limit, a rate limit or a 429, the limit line of `run_codex`, and a Claude CLI limit sentence.
+
+Evidence: the public Codex source (`openai/codex`, `main`, read 2026-12-23) repeats an overloaded request, prints `Reconnecting... 1/5 (Selected model is at capacity. Please try a different model.)` as an error event for the repeat, and exits 1 only when an error was not repeated or the turn failed. Tests: `tests/test_capacity_not_a_pause.py`.

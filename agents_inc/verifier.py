@@ -15,6 +15,27 @@ class Report:
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip().lower()
 
+def _quote_pattern(quote: str) -> str:
+    """Pattern for a normalized quote that is not cut out of a longer word or number.
+
+    \\b matches only at a word/non-word transition, so a quote that starts or ends with punctuation (for
+    example "(p3)") would fail to anchor. (?<!\\w) and (?!\\w) require no adjacent word character and work
+    for any first or last character of the quote. They do not see a hyphenated word, "can't" or a number
+    such as 1,500, where the cut quote ("binding", "can", "500") says something else than the source.
+    """
+    before, after = r"(?<!\w)", r"(?!\w)"
+    if re.match(r"\w", quote[0]):
+        before += r"(?<!\w[-‐‑])"  # hyphen-minus, hyphen, non-breaking hyphen
+    if re.match(r"(?:t|s|re|ve|ll|d|m)\b", quote):
+        before += r"(?<!\w['’])"  # the end of can't, they're
+    if quote[0].isdigit():
+        before += r"(?<!\d[.,:/–])(?<![-−])(?<! \.)"  # 1,500  1.3  1/2  10–20  -5  .5
+    if re.match(r"\w", quote[-1]):
+        after += r"(?![-‐‑]\w)(?!['’]t\b)"
+    if quote[-1].isdigit():
+        after += r"(?![.,:/–]\d)"
+    return before + re.escape(quote) + after
+
 def paragraphs(text: str) -> list[str]:
     return [p for p in re.split(r"\n\s*\n", text) if p.strip()]
 
@@ -28,13 +49,8 @@ def verify(source_text: str, source_id: str, claims: list[dict]) -> Report:
             rep.failures.append({"claim": i, "reason": "bad_anchor", "anchor": c.get("anchor")})
             continue
         quote_norm = _norm(c.get("quote", ""))
-        if quote_norm:
-            # Match the quote only where it is not inside a longer word. \b matches only at a
-            # word/non-word transition, so a quote that starts or ends with punctuation (for
-            # example "(p3)") would fail to anchor. (?<!\w) and (?!\w) require no adjacent
-            # word character and work for any first or last character of the quote.
-            pattern = r"(?<!\w)" + re.escape(quote_norm) + r"(?!\w)"
-            if re.search(pattern, _norm(paras[int(m["n"]) - 1])):
+        if re.search(r"\w", quote_norm):  # punctuation alone is no evidence
+            if re.search(_quote_pattern(quote_norm), _norm(paras[int(m["n"]) - 1])):
                 rep.matched += 1
             else:
                 rep.failures.append({"claim": i, "reason": "quote_not_in_anchor", "anchor": c["anchor"]})
@@ -55,9 +71,18 @@ def check_draft(draft: str, anchored: set[str]) -> dict:
     Returns:
         Dict with: sentences (int), cited (int), uncited_sentences (list), bad_citations (list)
     """
-    # Split sentences on .!? followed by space
-    sentences = re.split(r"(?<=[.!?])\s+", draft.strip())
-    sentences = [s for s in sentences if s.strip()]
+    # Split before each list item, then on .!? followed by space: an item often has no end punctuation, and would
+    # hide behind the citation of the next one. A line ending in ":" stays with the item it leads in: any item for
+    # plain text, only a deeper one for a list item.
+    blocks: list[str] = []
+    for block in re.split(r"\s*\n(?=[ \t]*[-*+•]\s)", draft.strip("\n")):
+        items = re.findall(r"^([ \t]*)[-*+•]\s", blocks[-1], re.M) if blocks else []
+        indent = len(block) - len(block.lstrip())
+        if blocks and blocks[-1].rstrip().endswith(":") and (not items or indent > len(items[-1])):
+            blocks[-1] += "\n" + block
+        else:
+            blocks.append(block)
+    sentences = [s.strip() for b in blocks for s in re.split(r"(?<=[.!?])\s+", b) if s.strip()]
 
     uncited = []
     bad_cites = set()

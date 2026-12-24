@@ -32,8 +32,12 @@ class Store:
             self.conn = sqlite3.connect(str(conn_or_path))
             self.owns_conn = True
 
-        schema.init(self.conn)
-        self.conn.execute("PRAGMA foreign_keys = ON")
+        try:
+            schema.init(self.conn)
+            self.conn.execute("PRAGMA foreign_keys = ON")
+        except BaseException:
+            self.close()  # an open connection keeps an unusable file locked on Windows
+            raise
 
     def close(self) -> None:
         """Close conn if owned."""

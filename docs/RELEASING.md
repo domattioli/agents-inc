@@ -70,7 +70,7 @@ Before cleaning the local `.scratch` directory, run `python3 scripts/clear_scrat
    - Nothing else is open.
    - The date in `CHANGELOG.md` and `CITATION.cff` equals the tag day. If not, fix both before tagging.
    - `grep -c TODO-operator CITATION.cff .zenodo.json` prints 0 for both files.
-3. Check that `CHANGELOG.md` has a dated `[0.10.0]` section and that `agents_inc.__version__` is `0.10.0`. The mod's `mods/agents-inc/.claude-plugin/plugin.json` carries the same version (a test checks it); without a new version, `claude plugin update` keeps the old mod.
+3. Check that `CHANGELOG.md` has a dated `[0.10.0]` section and that `agents_inc.__version__` is `0.10.0`. The mod's `mods/agents-inc/.claude-plugin/plugin.json` and `mods/agents-inc/.codex-plugin/plugin.json` carry the same version (a test checks it); without a new version, `claude plugin update` keeps the old mod.
 4. Merge `development` into `main` by pull request.
 5. On `main`, create the tag: `git tag -a v0.10.0 -m "agents-inc 0.10.0"`.
 6. Push the tag: `git push origin v0.10.0`.

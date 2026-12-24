@@ -4,6 +4,7 @@
 import { itemEntries, newItems } from './board-items'
 import type { ItemStore } from './board-items'
 import type { Reply } from './board-reply'
+import type { Detail } from './board-run'
 import { teamEntries } from './board-teams'
 import type { TeamRec } from './board-teams'
 
@@ -13,9 +14,13 @@ export type AgentRec = { id: string; type: string; description: string; status: 
 export type RunRec = {
   id: string
   model: string
+  // `free`: a free model runs inside dispatch itself, with no process group of its own to cancel.
+  kind: string
   task: string
   outcome: string
   reason: string
+  // Why the run ended as it did, as run.json records it, on one line. Empty when nothing is recorded.
+  why: string
   resetAt?: number
   startedAt: number
   newest: number
@@ -64,6 +69,10 @@ export type Mem = {
   items: ItemStore
   // The open reply region and the reply waiting for the operator's own Enter (spec 050 T026, T027).
   reply?: Reply
+  // The open run region, the runs a stop is under way for, and the one line the last action answered with.
+  detail?: Detail
+  stopping: Record<string, true>
+  said: string
   // Replies the operator submitted, newest last, shown as the last messages sent to the target.
   sent: string[]
   // Spec 050 Phase 3: this session's id and Team name, and the other Teams read from the store at the last poll.
@@ -93,6 +102,7 @@ export const emptyBoard = (): Board => ({ needs: [], fyi: [], trouble: [], worki
 export const newMem = (): Mem => ({
   start: 0, agents: {}, steps: {}, holds: {}, runs: {}, dismissed: {}, selected: undefined, opened: false, closedByPerson: false,
   busy: false, board: emptyBoard(), sig: '', notice: '', items: newItems(), reply: undefined, sent: [],
+  detail: undefined, stopping: {}, said: '',
   sessionId: '', teamName: '', teams: [], fillHint: false, pollGen: 0, stop: undefined, endedId: '',
 })
 export const board: Mem = newMem()
@@ -243,26 +253,38 @@ function resetOf(run: Record<string, any>): number | undefined {
 }
 
 // Build one run from the files the tick read. `newest` is the newest file time of the run dir (undefined: unknown).
+// The reason word, then its detail: `reason_detail`, or for a check the command that did not pass and what it last said.
+function whyOf(run: Record<string, any>): string {
+  const reason = String(run.reason ?? '')
+  const gates: any[] = Array.isArray(run.gate_results) ? run.gate_results : []
+  const gate = reason.startsWith('gate') ? (gates.find(g => g?.state === 'failed') ?? gates.find(g => g?.state !== 'passed')) : undefined
+  const said = gate && (gate.last_line || gate.error || (gate.rc == null ? '' : `exit ${gate.rc}`))
+  const detail = run.reason_detail || (gate ? [Array.isArray(gate.argv) ? gate.argv.join(' ') : '', said].filter(Boolean).join(': ') : '')
+  return [reason, String(detail)].filter(Boolean).join(': ').replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim()
+}
+
 export function runFrom(name: string, f: { runJson?: string; slotsJson?: string; events?: string }, newest: number | undefined): RunRec {
   const run = parseObj(f.runJson)
   const slots = parseObj(f.slotsJson)
-  let outcome = run.outcome == null ? '' : String(run.outcome)
+  // A resumed run keeps its older outcome while `active_turn` is set: it is running, not ended.
+  let outcome = run.outcome == null || run.active_turn ? '' : String(run.outcome)
+  let kind = run.kind == null ? '' : String(run.kind)
   if (!outcome && f.events) {
     for (const line of f.events.split('\n').reverse()) {
       const ev = parseObj(line.trim()).event
-      if (ev && ev.type === 'run.end') {
-        outcome = String(ev.outcome ?? 'done')
-        break
-      }
+      if (ev && ev.type === 'run.start') kind = kind || String(ev.kind ?? '')
+      if (ev && ev.type === 'run.end' && !outcome) outcome = String(ev.outcome ?? 'done')
     }
   }
   const started = dirTime(name) ?? 0
   return {
     id: name,
     model: String(run.model ?? slots.MODEL ?? name.split('-')[1] ?? '?'),
+    kind,
     task: String(slots.TASK ?? '').split('\n')[0]!.slice(0, 80),
     outcome,
     reason: run.reason == null ? '' : String(run.reason),
+    why: whyOf(run),
     resetAt: resetOf(run),
     startedAt: started,
     newest: newest ?? started,
@@ -325,22 +347,24 @@ export function buildBoard(m: Mem, now: number): Board {
   for (const r of Object.values(m.runs)) {
     const name = alias(r.model)
     const c = runCondition(r)
+    // An unfinished run can be stopped, a lost one too: its process may still be there.
+    const live: Action[] = r.kind === 'free' ? ['open'] : ['open', 'stop']
     if (c.section === 'hidden') continue
     if (c.section === 'needs') {
       const key = `n:${r.id}@${r.newest}`
       if (!hidden(key)) {
         const reset = r.resetAt ? `, resets ${hhmm(r.resetAt)}` : ''
-        b.needs.push({ key, section: 'needs', glyph: '!', alias: name, task: r.task, note: `${name} paused: quota${reset}`, runId: r.id, since: r.newest, actions: ['dismiss'] })
+        b.needs.push({ key, section: 'needs', glyph: '!', alias: name, task: r.task, note: `${name} paused: quota${reset}`, runId: r.id, since: r.newest, actions: ['open', 'dismiss'] })
       }
     } else if (c.section === 'trouble') {
       const key = `t:${r.id}:${c.cond}@${r.newest}`
-      if (!hidden(key)) b.trouble.push({ key, section: 'trouble', glyph: '▲', alias: name, task: r.task, note: COND_AGO.has(c.cond) ? `${c.cond} ${ago(now - r.newest)} ago` : c.cond, runId: r.id, since: r.newest, actions: ['dismiss'] })
+      if (!hidden(key)) b.trouble.push({ key, section: 'trouble', glyph: '▲', alias: name, task: r.task, note: COND_AGO.has(c.cond) ? `${c.cond} ${ago(now - r.newest)} ago` : c.cond, runId: r.id, since: r.newest, actions: ['open', 'dismiss'] })
     } else if (now - r.newest >= LOST_MS) {
       const key = `t:${r.id}:lost@${r.newest}`
-      if (!hidden(key)) b.trouble.push({ key, section: 'trouble', glyph: '▲', alias: name, task: r.task, note: `lost, no update ${ago(now - r.newest)}`, runId: r.id, since: r.newest, actions: ['dismiss'] })
+      if (!hidden(key)) b.trouble.push({ key, section: 'trouble', glyph: '▲', alias: name, task: r.task, note: `lost, no update ${ago(now - r.newest)}`, runId: r.id, since: r.newest, actions: [...live, 'dismiss'] })
     } else {
       const active = now - r.newest < QUIET_MS
-      b.working.push({ key: `w:${r.id}`, section: 'working', glyph: active ? '●' : '◌', alias: name, task: r.task, note: active ? 'running' : quietNote(now - r.newest), runId: r.id, since: r.startedAt, actions: [] })
+      b.working.push({ key: `w:${r.id}`, section: 'working', glyph: active ? '●' : '◌', alias: name, task: r.task, note: active ? 'running' : quietNote(now - r.newest), runId: r.id, since: r.startedAt, actions: live })
     }
   }
   const it = itemEntries(m.items, m.dismissed)

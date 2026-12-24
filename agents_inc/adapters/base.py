@@ -1,10 +1,11 @@
 # agents_inc/adapters/base.py
 """Run one tool-free stdin worker. Exit 0 means Returned, never Verified."""
 from __future__ import annotations
-import os, re, subprocess
+import os, re, signal, subprocess
 from dataclasses import dataclass
 
-_QUOTA = re.compile(r"rate.?limit|quota|usage limit|429|too many requests", re.I)
+# "hit your session limit" and "5-hour limit reached" are Claude Code texts. \b keeps "line 14291" out of 429.
+_QUOTA = re.compile(r"rate.?limit|quota|usage limit|\b429\b|too many requests|hit your (?:\S+ )?limit|(?:hour|weekly) limit reached", re.I)
 
 @dataclass
 class WorkerResult:
@@ -14,12 +15,32 @@ class WorkerResult:
     exit_code: int
     truncated: bool = False
 
+def _run(cmd: list[str], stdin_text: str, timeout: int, cwd: str | None) -> subprocess.CompletedProcess:
+    """subprocess.run, but a timeout or Ctrl-C stops the whole process group: a CLI can be a wrapper whose child
+    would go on using the subscription."""
+    with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                          errors="replace",
+                          cwd=cwd, start_new_session=True,
+                          env={k: v for k, v in os.environ.items() if k != "CODEX_HOME"}) as p:  # D105: no inherited Codex profile
+        try:
+            stdout, stderr = p.communicate(stdin_text, timeout=timeout)
+        except BaseException:
+            if hasattr(os, "killpg"):  # not on Windows
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            p.kill()
+            raise
+    return subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
+
 def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | None = None, max_output_bytes: int = 1_000_000) -> WorkerResult:
     try:
-        p = subprocess.run(cmd, input=stdin_text, text=True, capture_output=True, timeout=timeout, cwd=cwd, check=False, encoding="utf-8",
-                           env={k: v for k, v in os.environ.items() if k != "CODEX_HOME"})  # D105: no inherited Codex profile
+        p = _run(cmd, stdin_text, timeout, cwd)
     except FileNotFoundError as e:
         return WorkerResult("failed", "", f"WB_CLI_NOT_FOUND: {e}", 127)
+    except OSError as e:  # no execute permission, wrong binary format, too many open files
+        return WorkerResult("failed", "", f"WB_CLI_NOT_STARTED: {e}", 126)
     except subprocess.TimeoutExpired:
         return WorkerResult("failed", "", "timeout", 124)
 
@@ -34,6 +55,6 @@ def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | N
 
     if p.returncode == 0:
         return WorkerResult("returned", stdout, stderr, 0, truncated)
-    if _QUOTA.search(stderr or stdout or ""):
+    if _QUOTA.search(f"{stdout}\n{stderr}"):  # claude prints its limit on stdout, codex on stderr
         return WorkerResult("paused", stdout, stderr, p.returncode, truncated)
     return WorkerResult("failed", stdout, stderr, p.returncode, truncated)
