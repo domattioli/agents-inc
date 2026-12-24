@@ -138,9 +138,10 @@ shape / worth it). Text-only recon -> free model (OpenRouter free, gemini
 cheap/digest, mistral cheap, gpt-5.4-mini). Recon needs tools (walk repo,
 read tree, run cmd) -> Junior rung only: haiku or luna; free models have no
 tools. Never associate+ as scout -> if it needs sonnet/terra it is the
-work, dispatch it properly. One exception (D102.7): a granted scout request
-may go to a higher rung when the question needs judgment, never to a
-same-rung peer. Scout writes nothing, returns finding only,
+work, dispatch it properly. Two exceptions: a Lead assignment with a recorded
+gate reason (D28), and a granted scout request, which may go to a higher rung
+when the question needs judgment, never to a same-rung peer (D102.7). Scout
+writes nothing, returns finding only,
 report unverified -> re-derive before acting. Ledger: node with edge_type
 `probes`, no lineage row -> never a spawn ancestor. Canon: CONTEXT.md
 Scout rows + DECISIONS D28.
@@ -518,8 +519,11 @@ then reported "no files outside scope touched".
    edits. Nested delegation: commit/push authority stays w/ Chief of Staff
    only, never inherited downward — delegate w/ own children integrates
    their output in-tree + reports, does not commit.
-   **The allowlist is a hard lock and is opt-in** — it binds only when the
-   dispatch actually carries one. An operator naming a model without an
+   **The allowlist is a hard lock and is opt-in** — Under `agents-inc
+   dispatch`, a delegate whose allowlist is blank or `none` spawns none
+   (header, D102.3; default budget 0, D113). An operator naming a model at top
+   level is an assignment, not an allowlist, and stays allowed. Native nested
+   calls follow the host and the agent gate (D102.2). An operator naming a model without an
    allowlist is a top-level assignment (downward within Claude is free),
    not an implied allowlist; do not read the format below as the general
    case for every named model.
