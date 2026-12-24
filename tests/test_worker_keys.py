@@ -274,7 +274,7 @@ class LaunchRouteTest(unittest.TestCase):
         path.write_text(
             f"#!{sys.executable}\nimport os, sys\n"
             f"got = ' '.join(n for n in {WATCH!r} if n in os.environ)\n"
-            f"open({str(self.seen)!r}, 'w').write(got)\n"
+            f"open({str(self.seen)!r} + ('.help' if '--help' in sys.argv else ''), 'w').write(got)\n"
             f"if '-o' in sys.argv:\n    open(sys.argv[sys.argv.index('-o') + 1], 'w').write({say!r})\n"
             f"print({say!r})\nsys.exit({rc})\n", encoding="utf-8")
         path.chmod(0o755)
@@ -305,7 +305,7 @@ class LaunchRouteTest(unittest.TestCase):
             self.assertNotIn(value, text)
 
     def shell(self, script, *args):
-        done = subprocess.run(["bash", str(script), *args], capture_output=True, text=True, cwd=str(REPO),
+        done = subprocess.run(["bash", str(script), *args], capture_output=True, text=True, encoding="utf-8", cwd=str(REPO),
                               stdin=subprocess.DEVNULL, timeout=60)
         self.no_values(done.stdout + done.stderr)
         return done
@@ -374,6 +374,8 @@ class LaunchRouteTest(unittest.TestCase):
             rc, err = self.run_codex()
         self.assertEqual(rc, 126)
         self.assertIn(NOTE, err)
+        # a dispatch status line shows the first line only, so a refused start leads with the reason
+        self.assertTrue(worker_keys.add_note(err).startswith(NOTE))
         self.assertEqual(self.seen.read_text(encoding="utf-8"), "not started")
 
     def test_bridge_server_calls(self):
@@ -475,6 +477,8 @@ class LaunchRouteTest(unittest.TestCase):
         script = SCRIPTS / "quota_probe.sh"
         self.check("codex", lambda: (self.shell(script), self.got())[1])
         self.opt_in()
+        self.shell(script)
+        self.assertEqual(Path(f"{self.seen}.help").read_text(encoding="utf-8").split(), ALWAYS)  # the help calls too
         self.stub("codex", rc=1, say="Not logged in")
         self.assertIn(NOTE, self.shell(script).stderr)
 
@@ -534,7 +538,9 @@ class LaunchRouteTest(unittest.TestCase):
                 self.assertIsNotNone(line)
                 for name in VALUES:
                     self.assertIn(f"{name} {state}", line.detail)
-                self.no_values(line.detail)
+                printed = install_doctor.item_line(line)
+                self.assertIn(line.detail, printed)
+                self.no_values(printed)
                 self.assertEqual(probed, [CODEX_NAMES if listed else []])
 
 

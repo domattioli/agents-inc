@@ -15,14 +15,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Step (a): Check help output for usage/limits/status subcommands
-if command -v codex &>/dev/null; then
-  {
-    codex --help 2>&1 || true
-    codex exec --help 2>&1 || true
-  } | grep -qiE 'usage|limits?|status' 2>/dev/null || true
-fi
-
 # API keys reach Codex only when the settings file lists them (agents_inc/worker_keys.py, run by path).
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KEYS="$SELF_DIR/../../../agents_inc/worker_keys.py"
@@ -37,6 +29,14 @@ elif [[ $KEY_STATUS -ne 0 ]]; then
   KEY_DROP="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
 fi
 for name in $KEY_DROP; do unset "$name"; done
+
+# Step (a): Check help output for usage/limits/status subcommands
+if command -v codex &>/dev/null; then
+  {
+    codex --help 2>&1 || true
+    codex exec --help 2>&1 || true
+  } | grep -qiE 'usage|limits?|status' 2>/dev/null || true
+fi
 
 # Step (b): Send minimal probe to check quota status
 output=$(echo "reply PONG" | codex exec -m "$MODEL" -s read-only --skip-git-repo-check - 2>&1 || true)

@@ -121,7 +121,8 @@ def add_note(stderr: str, line: str = "", reply: str = "") -> str:
     rest = "\n".join(kept).strip("\n")
     if not rest.strip():
         return f"{line}\n"
-    return f"{line}\n{rest}\n" if _SIGN_IN.search(f"{rest}\n{reply}") else f"{rest}\n{line}\n"
+    lead = "Not started:" in line or _SIGN_IN.search(f"{rest}\n{reply}")  # a refused start has no other reason
+    return f"{line}\n{rest}\n" if lead else f"{rest}\n{line}\n"
 
 
 def main(argv: list) -> int:
