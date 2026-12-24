@@ -34,7 +34,8 @@ def _write_json_file(path: Path, data: dict) -> None:
     """Write one JSON object and a newline, mode 0600 even when the file already exists."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        os.fchmod(fh.fileno(), 0o600)
+        if hasattr(os, "fchmod"):  # Windows has none before Python 3.13
+            os.fchmod(fh.fileno(), 0o600)
         fh.write(json.dumps(data) + "\n")
 
 
@@ -149,10 +150,12 @@ def run_bare(paths, args, stdin=None, out=None, err=None, env=None) -> int:
         _, source = native.effective_authorization(paths, provider, cwd)
         if source == "workspace-deny":
             return refuse(f"a native deny record covers {cwd} for {provider}; nothing was sent", EXIT_NOT_OFFERED)
+        if source == native.DAMAGED:
+            return refuse(f"{native.damaged_text(paths)}; nothing was sent", EXIT_NOT_OFFERED)
         if classification == "confidential" and not (policy.is_authorized(Path(cwd)) or native.authorization(paths, provider, cwd)):
             return refuse(f"--classification confidential needs a workspace grant for {provider} in {cwd}; nothing was sent. "
                           f"Record one: agents-inc native allow {provider} --workspace {cwd} "
-                          f"(or {cwd}/.workerbees/authorization.json with optional_providers)", EXIT_NOT_OFFERED)
+                          f"(or {cwd}/.workerbees/authorization.json with \"optional_providers\": true)", EXIT_NOT_OFFERED)
 
     # 4. The run directory.
     try:

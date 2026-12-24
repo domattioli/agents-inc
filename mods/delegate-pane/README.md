@@ -1,8 +1,8 @@
 # delegate-pane
 
-One pane for the agents-inc delegates of the current session.
+The earlier pane for the agents-inc delegates of the current session. The Board (`mods/agents-inc`, `/board`) replaced it (spec 050).
 
-The pane opens at session start; `/delegate-pane` reopens it.
+Since version 0.8.0 the pane does not open at session start and `/delegate-pane` is not registered, so a session has no way to open it. The code stays in the repository. The rest of this file says what the pane does when it is open.
 
 ## Delegation tree
 
@@ -21,7 +21,11 @@ Under the feed, the pane lists who delegates to whom. It replaces the retired `a
 
 ## One poll
 
-One poll a second feeds the tree, the map, the status line and the feed. It lists the run root once and reads files only for runs that are not final. A session start clears everything the pane remembers.
+One poll a second feeds the tree, the map, the status line, the feed and the run panes. It lists the run root once and reads files only for runs that are not final. A session start clears everything the pane remembers.
+
+The poll runs only while this pane or one of its run panes is open. Nothing else needs it: the status line named here is a line in the pane, and neither `scripts/statusline.sh` nor the Board reads this pane's rows. When the last of these panes closes, the poll stops within a second. When the pane opens, one poll runs at once.
+
+Nothing is watched while the panes are closed, and the next opening cannot report what came and went in between. A subagent that the engine no longer lists by then is missing from the map. A subagent that failed, was acknowledged, resumed and failed again while the panes were closed still counts as acknowledged.
 
 ## Mission map
 
@@ -64,7 +68,7 @@ Under the map, on every surface:
 
 - One line: `Nothing is running.`, or the newest running delegate and its task, with `and N more`.
 - Then one row per delegate, newest first: bullet, name, task, and `running` or how long it took. Running rows are highlighted, failed rows are red with `✗`, finished rows are dim. The feed shows up to a third of the pane's height (3 to 10 rows).
-- Times are what the pane saw: a subagent starts when the pane first lists it. With no known times the row shows `—`.
+- Times are what the pane saw: a subagent starts when the pane first lists it, which for one that began while the pane was closed is the next opening. With no known times the row shows `—`.
 
 ### Limits
 

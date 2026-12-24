@@ -113,6 +113,18 @@ Dispatch reads the file before each launch. If the file changes between the laun
 
 Consent is a label. It makes the outcome line honest. It is not a barrier against code that runs as you. The gate environment filter does not restrict file access.
 
+### API keys and workers
+
+Workers do not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them instead of a subscription login, list it in `~/.config/agents-inc/settings.json`. Merge it into the existing content.
+
+```json
+{"worker_api_keys": ["ANTHROPIC_API_KEY"]}
+```
+
+A Claude worker can get only the two `ANTHROPIC_` names, and a Codex worker only the two others. Use of a listed key can be billed. `CLAUDE_CODE_OAUTH_TOKEN` is a subscription login and still passes. There is no environment switch. The setting covers only the inherited environment: a key that the tool loads from its own settings (the `env` block, `apiKeyHelper`) is not covered. A worker that fails while a name was withheld from it prints `WB_API_KEY_NOT_PASSED` with that name. When `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` is set and the worker would get none of the names you have set for it, it is not started, because its subscription login would go to that address. A wrong value or an unknown name in `worker_api_keys` is reported in the same message, a list entry by its position. The handling of `ANTHROPIC_AUTH_TOKEN` and `CODEX_API_KEY` is tested with stub programs only, not against the real CLIs.
+
+This covers `agents-inc dispatch` (the Lead too) and `agents-inc run`, the free-provider wrappers, the brief pipeline, reviewer, gateway, the bench in `agents_inc/bench.py`, and the codex-bridge server, job runner, agent scripts and probes. `agents-inc doctor` says which of the four names are set and whether each is passed or withheld. A session that you or your host start yourself gets your environment unchanged, and so do `tools/delegation_bench.py`, `tools/demo/opus_demo.py` and `docker/luna_stress.sh`. For an `@@` alias with a Claude model, the printed start command unsets the withheld names, but your host runs it. A listed name reaches only its own vendor, so a Claude worker cannot get `OPENAI_API_KEY`, for example for tests that need it. A key from a tool's own login is not covered either. Broker Workers cannot sign in with a key, even when it is listed, so a user with only a key cannot use them. An isolated Codex run also needs the file login of `codex login`. The free providers' own keys are not affected.
+
 ### Hooks this installs
 
 `agents-inc install` adds these hooks to `~/.claude/settings.json`, plus `"agents-inc dispatch *"` (the only pattern) under `sandbox.excludedCommands` so a sandboxed Bash can start a dispatch (a broker Claude Worker runs under `sandbox-exec`; a direct Claude delegate runs without a wrapper and is limited by its tool permissions; a Codex delegate uses the Codex sandbox; on macOS each gate runs under `sandbox-exec`, and on Linux and Windows gates run without one). It prints the entries first and asks before writing; `--yes` skips the question, and with no terminal and no `--yes` it writes nothing and prints the command to run. `--no-sandbox-exclude` leaves the exclusion out. `install` and `repair` replace an older `"agents-inc *"` entry and the dropped `run`, `repair` and `install` entries with that one. `agents-inc run`, `repair` and `install` are run by the operator in a terminal; from a sandboxed session they refuse (exit 69) and print the command line to run. `agents-inc unwire` removes only these entries.
@@ -146,8 +158,13 @@ describes what each host records.
 **Claude agent gate.** The default `advisory` mode allows host-permitted
 Claude Agent calls. `off` also leaves these calls to the host. `enforce`
 allows the foreground types `Explore`, `Plan`, `claude-code-guide`, and
-`statusline-setup`, plus the registered agents-inc types. All modes retain
-the persona guard. Check the effective mode with `agents-inc doctor` and
+`statusline-setup`, plus the registered agents-inc types. `Explore` may also
+run in the background, unless a user or project agent file redefines that
+name, the call sets another field such as `isolation`, or the gate cannot check:
+the call names no working folder, or an agent file or folder cannot be read or
+checked in time. An `Explore` call counts as background unless it sets
+`run_in_background` to `false`. The gate checks user and project agent files
+only. All modes retain the persona guard. Check the effective mode with `agents-inc doctor` and
 configure it with `agents-inc repair --agent-gate enforce|advisory|off`.
 
 The relay type, `mcp__agents-inc__run` and `@alias` are optional legacy routes.

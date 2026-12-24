@@ -24,21 +24,23 @@ class StagedBundle:
     path: Path
     digest: str
 
-def _files(root: Path):
+def _files(root: Path, tick=lambda: None):
+    """tick runs between files; a caller with a time budget raises from it."""
     for path in sorted(root.rglob("*")):
+        tick()
         if path.name == "manifest.json" or any(part in EXCLUDED or part.endswith((".bak", ".orig")) or ".bak." in part for part in path.relative_to(root).parts): continue
         if path.is_symlink(): raise ValueError(f"symlink payload rejected: {path}")
         if path.is_file(): yield path
         elif not path.is_dir(): raise ValueError(f"non-regular payload rejected: {path}")
 
-def _manifest(root: Path) -> list[dict[str, object]]:
+def _manifest(root: Path, tick=lambda: None) -> list[dict[str, object]]:
     result = []
-    for path in _files(root):
+    for path in _files(root, tick):
         payload = path.read_bytes()
         result.append({"path": str(path.relative_to(root)), "size": len(payload), "mode": stat.S_IMODE(path.stat().st_mode), "sha256": hashlib.sha256(payload).hexdigest()})
     return result
 
-def stage_bundle(source: Path, paths: InstallPaths) -> StagedBundle:
+def stage_bundle(source: Path, paths: InstallPaths, tick=lambda: None) -> StagedBundle:
     source = source.resolve()
     if not source.is_dir(): raise ValueError("source checkout does not exist")
     stage_parent = paths.releases.parent; stage_parent.mkdir(parents=True, exist_ok=True)
@@ -51,7 +53,7 @@ def stage_bundle(source: Path, paths: InstallPaths) -> StagedBundle:
                     continue
                 raise ValueError(f"missing required bundle payload: {item}")
             destination = temp / item
-            for file in _files(origin):
+            for file in _files(origin, tick):
                 target = destination / file.relative_to(origin); target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(file, target)
                 if target.name == "SKILL.md":
@@ -73,7 +75,7 @@ def stage_bundle(source: Path, paths: InstallPaths) -> StagedBundle:
             "raise SystemExit(main())\n", encoding="utf-8"
         )
         launcher.chmod(0o700)
-        manifest = _manifest(temp)
+        manifest = _manifest(temp, tick)
         (temp / "manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         digest = hashlib.sha256((temp / "manifest.json").read_bytes()).hexdigest()
         final = paths.releases / digest
@@ -85,10 +87,10 @@ def stage_bundle(source: Path, paths: InstallPaths) -> StagedBundle:
         if temp.exists(): shutil.rmtree(temp)
         raise
 
-def verify_bundle(path: Path) -> bool:
+def verify_bundle(path: Path, tick=lambda: None) -> bool:
     try:
         expected = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
-        actual = _manifest(path)
+        actual = _manifest(path, tick)
         return expected == actual
     except (OSError, ValueError, json.JSONDecodeError): return False
 

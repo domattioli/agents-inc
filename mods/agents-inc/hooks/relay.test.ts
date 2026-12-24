@@ -152,7 +152,7 @@ test('happy path: rows reach the subagent and the verdict comes back', async ($,
 })
 
 const STAT = (_$: unknown, e: { path: string }) => ({
-  value: { kind: 'file', size: 0, mtimeMs: 0, isLink: false, realPath: e.path },
+  value: { kind: /\.(json|md)$/.test(e.path) ? 'file' : 'dir', size: 0, mtimeMs: 0, isLink: false, realPath: e.path },
 })
 
 // Claude-rung rows, as `fixtures/live-events/claude.rows.txt` renders them.
@@ -227,6 +227,118 @@ test('secrets: a planted key reaches no notice and no result unless redact let i
   const out = await $.tool.call({ tool: TOOL, model: 'sonnet', slots: '/work/s.md', agentId: 'a1' })
   expect(JSON.stringify(out)).not.toContain(SECRET)
   expect(JSON.stringify(session.appended())).not.toContain(SECRET)
+})
+
+// The host makes a relative path absolute from the directory the call works in before any handler sees it, and
+// the dispatch child resolves it from its own start directory. So the relay must hand the child absolute paths.
+// These fakes stand for a session in /work: a path that the test host resolved from its own directory is moved there.
+const RELATIVE = ['.scratch/t/slots.json', 'my slots/a b.json', 'gone.json', 'my repo', 'repo']
+const fromWork = (path: string) => {
+  if (path === '/work' || path.startsWith('/work/') || path.startsWith('/home/op/')) return path
+  const tail = RELATIVE.find(r => path.endsWith(`/${r}`))
+  return tail ? `/work/${tail}` : path
+}
+
+// Where a link in the session folder lands.
+const LANDS: Record<string, string> = { '/work/alias': '/work/repo', '/work/alias.json': '/work/s.json' }
+
+type Child = { dir: string; slots: string; cwd: string }
+
+// Records where each dispatch child starts and which paths it is given. `folder` is the call's working directory.
+async function dispatched($: Dollar, on: On, input: { slots: string; cwd?: string }, folder = '/work') {
+  const children: Child[] = []
+  on('process.spawn', async function* (_$, e) {
+    if (e.argv.includes('dispatch')) {
+      const arg = (flag: string) => String(e.argv[e.argv.indexOf(flag) + 1])
+      const dir = String((e as { init?: { cwd?: string } }).init?.cwd ?? (e as { cwd?: string }).cwd)
+      children.push({ dir, slots: arg('--slots'), cwd: arg('--cwd') })
+    }
+    return { value: { code: 0, signal: null } }
+  })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '' } }))
+  on('fs.stat', (_$, e) => {
+    const path = fromWork(e.path)
+    if (path.endsWith('gone.json') || path.endsWith('/gone')) return { deny: 'ENOENT' }
+    if (path.endsWith('locked.json')) return { deny: 'EACCES' }
+    const realPath = LANDS[path] ?? path
+    const kind = /\.(json|md)$/.test(realPath) ? 'file' : 'dir'
+    return { value: { kind, size: 0, mtimeMs: 0, isLink: realPath !== path, realPath } }
+  })
+  on('session.cwd', () => ({ value: folder }))
+  on('env.get', () => ({ value: '/home/op' }))
+  mock.clock(on)
+  mock.session(on)
+  await start($, on)
+  const out = await $.tool.call({ tool: TOOL, model: 'sonnet', agentId: 'a1', ...input })
+  return { out, children }
+}
+
+test('relative slots and cwd: dispatch is given the absolute paths', async ($, on) => {
+  const { children } = await dispatched($, on, { slots: '.scratch/t/slots.json', cwd: 'repo' })
+  expect(children).toEqual([{ dir: '/work/repo', slots: '/work/.scratch/t/slots.json', cwd: '/work/repo' }])
+})
+
+test('relative slots without cwd: dispatch is given the absolute slots path', async ($, on) => {
+  const { children } = await dispatched($, on, { slots: '.scratch/t/slots.json' })
+  expect(children).toEqual([{ dir: '/work', slots: '/work/.scratch/t/slots.json', cwd: '/work' }])
+})
+
+test('relative cwd with absolute slots: dispatch is given the absolute cwd', async ($, on) => {
+  const { children } = await dispatched($, on, { slots: '/work/s.md', cwd: 'repo' })
+  expect(children).toEqual([{ dir: '/work/repo', slots: '/work/s.md', cwd: '/work/repo' }])
+})
+
+test('absolute slots and cwd reach dispatch unchanged', async ($, on) => {
+  const { children } = await dispatched($, on, { slots: '/work/s.md', cwd: '/work/repo' })
+  expect(children).toEqual([{ dir: '/work/repo', slots: '/work/s.md', cwd: '/work/repo' }])
+})
+
+test('a relative path starts at the working directory of the call', async ($, on) => {
+  const { children } = await dispatched($, on, { slots: '.scratch/t/slots.json' }, '/work/sub')
+  expect(children[0]?.slots).toBe('/work/sub/.scratch/t/slots.json')
+})
+
+test('paths with spaces stay one argument each', async ($, on) => {
+  const { children } = await dispatched($, on, { slots: 'my slots/a b.json', cwd: 'my repo' })
+  expect(children).toEqual([{ dir: '/work/my repo', slots: '/work/my slots/a b.json', cwd: '/work/my repo' }])
+})
+
+test('~ is the home directory, and a path outside the session root is still refused', async ($, on) => {
+  const { out, children } = await dispatched($, on, { slots: '~/s.json' })
+  expect(out.deny).toContain('value: /home/op/s.json')
+  expect(out.deny).toContain('slots-outside-repo')
+  expect(children).toEqual([])
+})
+
+test('a slots file that does not exist is refused by name', async ($, on) => {
+  const { out, children } = await dispatched($, on, { slots: 'gone.json' })
+  expect(out.deny).toContain('slots file not found: /work/gone.json')
+  expect(out.deny).toContain('refused: slots-unreadable')
+  expect(children).toEqual([])
+})
+
+test('dispatch is given the resolved paths that were checked', async ($, on) => {
+  const { children } = await dispatched($, on, { slots: 'alias.json', cwd: 'alias' })
+  expect(children).toEqual([{ dir: '/work/repo', slots: '/work/s.json', cwd: '/work/repo' }])
+})
+
+test('a cwd that does not exist is refused with its value', async ($, on) => {
+  const { out, children } = await dispatched($, on, { slots: '/work/s.md', cwd: 'gone' })
+  expect(out.deny).toContain('cwd does not exist: /work/gone')
+  expect(children).toEqual([])
+})
+
+test('a cwd that is a file is refused with its value', async ($, on) => {
+  const { out, children } = await dispatched($, on, { slots: '/work/s.md', cwd: '/work/s.md' })
+  expect(out.deny).toContain('cwd is not a directory: /work/s.md')
+  expect(children).toEqual([])
+})
+
+test('a slots file that cannot be read is not reported as missing', async ($, on) => {
+  const { out, children } = await dispatched($, on, { slots: '/work/locked.json' })
+  expect(out.deny).toContain('slots file cannot be read: /work/locked.json')
+  expect(out.deny).not.toContain('not found')
+  expect(children).toEqual([])
 })
 
 // The host cuts the child's output where the child's write ended, so a line may span two pieces.

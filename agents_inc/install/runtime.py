@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 from .paths import codex_home
-from .live_events import _stream_run
+from .live_events import STDERR_NOTES, _stream_run
 from .read_denylist import DENY_PATHS_ENV, SECRET_READ_GLOBS, encode_deny_paths, override_deny_paths
 
 import json
@@ -141,9 +141,13 @@ def tools_for(model: str, no_tools: bool = False, tools: bool = False) -> bool:
 
 
 def _toml_key(path) -> str:
+    """Profile key of one exact path. Codex reads a key with * ? [ ] as a glob, so a "none" on a folder named `[id]`
+    would deny nothing, and it takes no "read" or "write" on a glob at all; such a path is refused like one that TOML
+    cannot hold. In such an exact key, braces and `!` are read as part of the name; in a key that already is a glob,
+    `{a,b}` means either name (seen with codex-cli 0.179.0 on macOS)."""
     text = os.path.realpath(str(path))
-    if any(ch in text for ch in ('"', "\\", "\n")):
-        raise ValueError(f"path not expressible in permission profile: {text!r}")
+    if any(ch in text for ch in ('"', "\\", "\n", "*", "?", "[", "]")):
+        raise ValueError(f'path not expressible in permission profile (no quote, backslash, newline or * ? [ ]): {text!r}')
     return f'"{text}"'
 
 
@@ -160,6 +164,7 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     D51: with write_dir (the Lead's run directory), write goes to write_dir/inbox only; write_dir and cwd stay
     read, so run.json, workers/ and results are broker-owned. Without it, --write grants cwd (legacy)."""
     home = Path(home or Path.home())
+    _toml_key(home)  # the deny keys under home are built from it
     grants ={'":minimal"': "read", _toml_key("/opt/homebrew"): "read", _toml_key("/tmp"): "read",
               _toml_key("/private/tmp"): "read",
               _toml_key("/System/Library/Perl"): "read",  # /usr/bin/shasum and other perl tools need libperl
@@ -168,6 +173,8 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
         grants[_toml_key("/")] = "read"
         real_home = Path(os.path.realpath(home))
         for name in PARITY_HOME_DENY:
+            if name.endswith("*") and "{" in str(real_home):  # in a glob key, braces are alternatives
+                raise ValueError(f"path not expressible in permission profile (no {{ in the home path): {str(real_home)!r}")
             grants[f'"{real_home}/{name}"' if name.endswith("*") else _toml_key(real_home / name)] = "none"
         # A CODEX_HOME outside ~/.codex holds auth.json too; deny it unless it is cwd or a granted folder (sol D93 review).
         custom = os.environ.get("CODEX_HOME")
@@ -706,20 +713,23 @@ def kill_and_reap(proc) -> None:
         pass
 
 
-def _run_with_deadline(argv, prompt, env, timeout_s, extra, on_line=None, on_start=None) -> subprocess.CompletedProcess:
+def _run_with_deadline(argv, prompt, env, timeout_s, extra, on_line=None, on_start=None, on_end=None,
+                       every_line=False) -> subprocess.CompletedProcess:
     """Run argv in its own session; on expiry kill the whole group and return rc 124. Any other exception during
     the run (KeyboardInterrupt included) kills the group and reaps the child before it propagates.
     on_line (spec 027): called with each stdout line as it arrives; the returned stdout is still the full text.
-    on_start(pid): told the child's pid (the process group leader) once it runs."""
+    on_start(pid): told the child's pid (the process group leader) once it runs. on_end() and every_line: see
+    _stream_run."""
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                            env=env, start_new_session=True, **extra)
-    rc, out, err = _stream_run(proc, prompt, timeout_s, on_line, on_start=on_start)  # kills and reaps on any exception
+                            errors="replace", env=env, start_new_session=True, **extra)
+    rc, out, err = _stream_run(proc, prompt, timeout_s, on_line, on_start=on_start, on_end=on_end,
+                               every_line=every_line)  # kills and reaps on any exception
     return subprocess.CompletedProcess(argv, rc, out or "", err)
 
 
-def _run_streaming(argv, prompt, env, extra, on_line, on_start=None) -> subprocess.CompletedProcess:
+def _run_streaming(argv, prompt, env, extra, on_line, on_start=None, **hooks) -> subprocess.CompletedProcess:
     """The no-deadline run with a line callback (spec 027)."""
-    return _run_with_deadline(argv, prompt, env, None, extra, on_line, on_start)
+    return _run_with_deadline(argv, prompt, env, None, extra, on_line, on_start, **hooks)
 
 
 # Opt-in subscription billing boundary (run_codex subscription_only=True). The keys go into the isolated home's
@@ -740,8 +750,9 @@ def chatgpt_login_refusal(executable: Path, env: dict, cwd: Path, timeout_s: flo
         sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: `codex login status` timed out; no prompt sent\n")
         return 124
     lines = [line.strip() for line in f"{result.stdout}\n{result.stderr or ''}".splitlines() if line.strip()]
-    # Codex warns on stderr for a CODEX_HOME under the temp directory; warnings are the only other lines accepted.
-    said = [line for line in lines if not line.startswith("WARNING:")]
+    # Codex warns on stderr for a CODEX_HOME under the temp directory; warnings are the only other lines accepted
+    # from it. The runner's own notes are not Codex's words.
+    said = [line for line in lines if not line.startswith("WARNING:") and line not in STDERR_NOTES]
     if result.returncode != 0 or said != [CHATGPT_LOGIN_LINE]:
         sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: Codex did not confirm a ChatGPT login; no prompt sent\n")
         return 3
@@ -769,7 +780,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
               resume_thread: str | None = None, worker: tuple | None = None, extra_read: tuple = (),
               network: bool = False, timeout_s: float | None = None, on_line=None, host_tools: bool = False,
               on_start=None, no_extensions: bool = False, read_parity: bool = False,
-              subscription_only: bool = False) -> int:
+              subscription_only: bool = False, on_end=None, every_line: bool = False) -> int:
     """subscription_only: run in an isolated home forced to the ChatGPT login and the openai provider, with a scrubbed
     env, and send no prompt unless `codex login status` confirms that login (exit 3 otherwise).
     timeout_s: kill the child's process group after that many seconds and return 124 (None: no deadline).
@@ -878,6 +889,14 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             refusal = chatgpt_login_refusal(executable, env, cwd, timeout_s)
             if refusal is not None:
                 return refusal  # the finally block removes the isolated home
+        from .. import worker_keys  # API keys reach Codex only when the settings file lists them
+        key_base = os.environ if env is None else env
+        if stop := worker_keys.blocked("codex", key_base):
+            sys.stderr.write(worker_keys.blocked_message("codex", stop) + "\n")
+            return 126
+        withheld_keys = worker_keys.withheld("codex", key_base)
+        if any(name in key_base for name in worker_keys.WITHHELD):  # else None still means "inherit"
+            env = worker_keys.env_for("codex", key_base)
         prompt = prompt_stream.read()  # text, never the stream: StringIO has no fileno
         extra = {}
         if resume_thread is not None:
@@ -898,9 +917,10 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             argv[-1:-1] = SUBSCRIPTION_ARGS  # before the "-" or PROMPT positional, on start and resume alike
         line_cb = on_line if json_mode else None  # Lead runs (no --json) get lifecycle events only
         if timeout_s:
-            result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start)
+            result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start, on_end=on_end,
+                                        every_line=every_line)
         elif line_cb is not None:
-            result = _run_streaming(argv, prompt, env, extra, line_cb, on_start)
+            result = _run_streaming(argv, prompt, env, extra, line_cb, on_start, on_end=on_end, every_line=every_line)
         else:
             result = subprocess.run(
                 argv,
@@ -950,6 +970,8 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     sys.stderr.write(result.stderr)
     if json_errors:
         sys.stderr.write("\n".join(json_errors) + "\n")
+    if withheld_keys and (result.returncode != 0 or not stdout.strip()):
+        sys.stderr.write(worker_keys.note(withheld_keys) + "\n")
     sys.stderr.flush()
 
     # Check for usage/rate limit errors only in ERROR lines
@@ -1142,10 +1164,16 @@ class BurnWatch:
         self._buf = b""
         self._path = None
         self._done = threading.Event()
+        self._signal = threading.Lock()  # the pid is not cleared between its check and its use
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
     def on_start(self, pid: int) -> None:
         self.pid = pid
+
+    def ended(self) -> None:
+        """The process was reaped: its number may be reused, so it is never signalled again."""
+        with self._signal:
+            self.pid = None
 
     def on_line(self, line: str) -> None:
         if self.tid is None:
@@ -1193,13 +1221,14 @@ class BurnWatch:
                     self.feed(data)
                 except OSError:
                     pass
-        if self.tripped is not None and self.pid is not None:
-            try:
-                os.killpg(self.pid, signal.SIGKILL)
-                self.killed = True
-            except (ProcessLookupError, PermissionError):
-                pass
-            return True
+        with self._signal:
+            if self.tripped is not None and self.pid is not None:
+                try:
+                    os.killpg(self.pid, signal.SIGKILL)
+                    self.killed = True
+                except (ProcessLookupError, PermissionError):
+                    pass
+                return True
         return False
 
     def _loop(self) -> None:
@@ -1234,11 +1263,11 @@ def run_codex_thread(thread_file: Path, *args, **kwargs) -> int:
         if watch is not None: watch.on_line(line)
 
     if watch is not None:
-        kwargs["on_start"] = watch.on_start
+        kwargs["on_start"], kwargs["on_end"] = watch.on_start, watch.ended
         watch.start()
     try:
         rc = run_codex(*args, thread_out=None if known else thread_out, resume_thread=known or None,
-                       on_line=on_line, **kwargs)
+                       on_line=on_line, every_line=True, **kwargs)  # the reader of the events needs each one
     finally:
         if watch is not None: watch.stop()
     if watch is not None and watch.killed:

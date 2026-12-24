@@ -112,6 +112,11 @@ The fixed part of a Codex guest prompt (everything but the brief) is measured on
 
 Stopping the relay aborts the tool call, and the mod runs `agents-inc dispatch --cancel <run dir>`. You can run that command yourself. It acts only while the run has no final outcome and the recorded process group leader is still the process dispatch started. Otherwise it prints `nothing to cancel`.
 
+## Board limits
+
+- The Board lists dispatch runs from `<session folder>/.scratch/agents-inc-runs` only. It does not read runs kept elsewhere: a session folder where git does not ignore `.scratch` (the Board shows one line saying so, when git answers within 2 seconds; after a failed call it asks again 5 minutes later), a run started with a `cwd` in a subfolder or another folder, or a run given its own `--run-dir`.
+- Stop on a delegate row is offered while the agent is `running` or `waiting`. An `idle` or `pending` agent has no stop, because a message would wake an idle one.
+
 ## Checks
 
 ```

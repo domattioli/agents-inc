@@ -32,11 +32,15 @@ export function classifyHttp(nick: string, code: number | null, stderr: string, 
   }
   if (code === 3 && stderr.includes('WB_NATIVE_NEEDS_AUTHORIZATION')) {
     // Nothing was sent. The parent asks the operator once, and the allow command stores the record (D76).
-    let ask: { provider?: string; workspace?: string; sends?: string; write_dirs?: string[]; allow?: string } = {}
+    let ask: { provider?: string; workspace?: string; sends?: string; write_dirs?: string[]; allow?: string; reason?: string; repair?: string } = {}
     try {
       ask = JSON.parse(after(stderr, 'WB_NATIVE_NEEDS_AUTHORIZATION'))
     } catch {
       // keep the generic text
+    }
+    if (ask.reason === 'records-damaged') {
+      return fail(`failed: needs-authorization: Nothing was sent. ${ask.repair ?? 'records-damaged: the workspace record file cannot be read.'} ` +
+        'Do not run the allow command; ask the operator to repair the file.')
     }
     return fail(`failed: needs-authorization: ${ask.provider ?? 'this provider'} is not authorized for ${ask.workspace ?? 'this workspace'}. ` +
       `Nothing was sent. A ${nick} agent sends ${ask.sends ?? 'the whole conversation'} to ${ask.provider ?? 'the provider'}, and may write only in ` +

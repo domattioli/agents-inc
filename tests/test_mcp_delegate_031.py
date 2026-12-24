@@ -31,7 +31,7 @@ class StdioTests(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"
         self.home.mkdir()
         (self.home / ".codex").mkdir()
-        (self.home / ".codex/auth.json").write_text("{}")
+        (self.home / ".codex/auth.json").write_text("{}", encoding="utf-8")
         self.log = Path(self.tmp.name) / "codex.log"
         self._id = 0
 

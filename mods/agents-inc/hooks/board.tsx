@@ -2,9 +2,9 @@
 // Host loader rule: `$` appears only as `$.noun.event(...)` at call sites; never passed, bound or read as a value, and
 // every event name is a literal. The poll that feeds it starts in mod.ts's session.start (one registration per event).
 import type { Register } from 'claude-code'
-import { alias, board, buildBoard, clearHold, clip, noteHold, RUNS, STOP_TEXT } from './board-model'
+import { alias, board, buildBoard, clearHold, clip, noteHold, RUNS, STOP_TEXT, STOPPABLE } from './board-model'
 import { extractMainTurnAnswer, ingestTurn, itemKey } from './board-items'
-import { keyAction, renderBoard } from './board-render'
+import { keyAction, printable, renderBoard } from './board-render'
 import { afterFill, closesOnSubmit, regionLines, replyText } from './board-reply'
 import { cancelArgv, eventLines, refuseStop, rowName, runRegion, stopAnswer, STOP_TIMEOUT_MS, TAIL_BYTES } from './board-run'
 import type { Detail } from './board-run'
@@ -258,7 +258,23 @@ export const register: Register = on => {
         else timer?.cancel?.()
       })
     } else if (r.act === 'stop' && r.entry?.agentId) {
-      await $.session.send({ to: { agentId: r.entry.agentId }, text: STOP_TEXT })
+      // A message to a finished agent resumes it, and the row can be one poll old: ask again before sending.
+      const { agentId } = r.entry
+      const name = rowName(r.entry)
+      const session = board.stopping // a new session says nothing about an old row
+      let said: string
+      try {
+        const listed = ((await $.agent.list()) as Array<{ id: string; status: string }>) ?? []
+        const status = listed.find(a => a.id === agentId)?.status
+        if (!status || !STOPPABLE.has(status)) said = `not stopped: ${name}: ${status ? `worker is ${status}` : 'worker finished'}`
+        else {
+          const sent = (await $.session.send({ to: { agentId }, text: STOP_TEXT })) as { isDelivered?: boolean; reason?: string } | undefined
+          said = sent?.isDelivered === true ? `stop requested: ${name}` : `not stopped: ${name}: ${sent?.reason ?? 'no reason given'}`
+        }
+      } catch (err) {
+        said = `not stopped: ${name}: ${String((err as Error)?.message ?? err)}`
+      }
+      if (board.stopping === session) board.said = said
     } else if (r.act === 'stop' && r.entry?.runId) {
       // The run id is taken from the row now. A refresh while this waits moves rows, never this target.
       const runId = r.entry.runId
@@ -327,7 +343,7 @@ export const register: Register = on => {
       ) : (
         <Text key={key}>
           {line.map((s, i) => (
-            <Text key={i} color={s.color} dimColor={s.dim}>{s.t}</Text>
+            <Text key={i} color={s.color} dimColor={s.dim}>{printable(s.t)}</Text>
           ))}
         </Text>
       )
@@ -336,7 +352,8 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {r.lines.map((l, i) => spans(l, 'l' + i))}
         {region.map((l, i) => spans(l, 'r' + i))}
-        {board.said && !r.narrow ? <Text key="said">{board.said}</Text> : null}
+        {board.runsNote ? spans([{ t: clip(board.runsNote, columns), dim: true }], 'runs') : null}
+        {board.said && !r.narrow ? spans([{ t: board.said }], 'said') : null}
         {footer ? <Text key="gap"> </Text> : null}
         {footer && Client ? <Client key="footer" module="./board-footer.tsx" props={{ keys: footer, hint: r.hint }} height={1} /> : null}
         {footer && !Client ? <Text key="footer" dimColor>{footer}</Text> : null}

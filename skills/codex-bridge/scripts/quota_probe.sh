@@ -15,6 +15,29 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# API keys reach Codex only when the settings file lists them (agents_inc/worker_keys.py, run by path).
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+KEYS="$SELF_DIR/../../../agents_inc/worker_keys.py"
+[[ -f "$KEYS" ]] || KEYS="$SELF_DIR/../../../worker_keys.py"  # pip install
+KEY_NOTE="$(python3 -I "$KEYS" why codex 2>/dev/null || true)"
+KEY_STATUS=0
+KEY_DROP="$(python3 -I "$KEYS" drop codex)" || KEY_STATUS=$?
+if [[ $KEY_STATUS -eq 126 ]]; then
+  echo "QUOTA_UNKNOWN worker not started"
+  exit 1
+elif [[ $KEY_STATUS -ne 0 ]]; then
+  KEY_DROP="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
+fi
+stop_probe() { echo "QUOTA_UNKNOWN worker not started"; exit 1; }
+for name in $KEY_DROP; do
+  name=${name%$'\r'}  # a Windows Python ends lines with CRLF
+  case $name in  # bash 5 accepts `unset` of an invalid name, so its exit code proves nothing
+    ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|OPENAI_API_KEY|CODEX_API_KEY) unset "$name" ;;
+    *) stop_probe ;;
+  esac
+  [[ -z "${!name+x}" ]] || stop_probe
+done
+
 # Step (a): Check help output for usage/limits/status subcommands
 if command -v codex &>/dev/null; then
   {
@@ -41,6 +64,7 @@ if echo "$output" | grep -q "PONG"; then
 fi
 
 # Unknown response
+if [[ -n "$KEY_NOTE" ]]; then echo "$KEY_NOTE" >&2; fi
 last_line=$(echo "$output" | tail -1)
 echo "QUOTA_UNKNOWN $last_line"
 exit 1

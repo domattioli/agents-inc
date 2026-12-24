@@ -7,7 +7,7 @@ from .adapters import claude, codex, ollama
 from .adapters.base import run_worker
 from .keys import ENV_PATH, available_providers, REQUIRED
 from .router import _TABLE, _CATALOG
-from . import ledger
+from . import ledger, worker_keys
 from .datafiles import repo_file
 
 _OR_PROMPT = "Reply with exactly two lines: PONG\\nPOSITIVE\\nClassify this text as POSITIVE or NEGATIVE: I enjoyed the clear answer."
@@ -44,6 +44,8 @@ def probe_cli(provider: str, runner=run_worker, workspace: Path | None = None, r
         if probe_node_id and workspace and run_id:
             elapsed = time.monotonic() - start_time
             text = (res.output or "") + (res.stderr or "")
+            if getattr(res, "note", ""):
+                text = text.replace(res.note, "")
             status_str = ("failed" if (res.exit_code == 127 or "WB_CLI_NOT_FOUND" in text)
                          else "paused" if res.status == "paused"
                          else "returned" if "PONG" in res.output
@@ -76,17 +78,20 @@ def probe_cli(provider: str, runner=run_worker, workspace: Path | None = None, r
         res = result.worker_result
 
     text = (res.output or "") + (res.stderr or "")
+    note = getattr(res, "note", "")
+    own = text.replace(note, "") if note else text  # classify the worker's own words, not the added note
     if res.exit_code == 127 or "WB_CLI_NOT_FOUND" in text:
         status = "WB_CLI_NOT_FOUND"
     elif res.status == "paused":
         status = "WB_QUOTA_EXHAUSTED"
     elif "PONG" in res.output:
         status = "ok"
-    elif _AUTH.search(text):
+    elif _AUTH.search(own):
         status = "WB_AUTH_REQUIRED"
     else:
         status = "WB_CLI_UNSUPPORTED"
-    return {"provider": provider, "status": status, "detail": text[-300:], "at": _now()}
+    detail = f"{own[-300:]}\n{note}" if note else text[-300:]  # the added note is never cut
+    return {"provider": provider, "status": status, "detail": detail, "at": _now()}
 
 def run(workspace: Path, providers=("claude", "codex"), runner=run_worker, *,
         governance_mode: str | None = None, gateway=None, registry=None,
@@ -150,7 +155,7 @@ def probe_openrouter_models(workspace: Path, runner=subprocess.run) -> dict:
     for model, profile in _CATALOG.items():
         if profile.get("provider") != "openrouter":
             continue
-        env = os.environ.copy()
+        env = worker_keys.env_for(None)
         env["MODEL"] = model
         started = time.monotonic()
         try:

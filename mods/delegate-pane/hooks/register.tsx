@@ -10,7 +10,7 @@ import { controlsView, renderRun } from './controls'
 import { applyRunLines } from './controls'
 import { poll } from './poll'
 import { EMPTY, compose, newState, shortModel, normalizeView, resetState, RUN_PANE } from './tree'
-import type { View } from './tree'
+import type { PaneState, View } from './tree'
 
 export { mergeAgents } from './poll'
 export { normalizeView } from './tree'
@@ -120,6 +120,52 @@ function startMotion($: any): void {
   })
 }
 
+// One poll feeds the tree, the map, the status line, the feed and the run panes. Nothing outside these panes reads what
+// it finds, so it runs only while one of them is open. `polling.timer` is the only timer.
+const polling: { timer?: { cancel: () => void } } = {}
+function stopPolling(): void {
+  polling.timer?.cancel()
+  polling.timer = undefined
+}
+// Whether the engine lists this pane or one of its run panes; `unknown` is the answer when it cannot say.
+async function isAnyPaneOpen($: any, unknown: boolean): Promise<boolean> {
+  try {
+    return ((await $.ui.panes()) as Array<{ id: string }>).some(p => p.id === PANE || p.id.startsWith(RUN_PANE))
+  } catch {
+    return unknown
+  }
+}
+async function pollOnce($: any, st: PaneState): Promise<void> {
+  try {
+    const v = normalizeView(await read($, view))
+    const now = Number(await $.clock.now())
+    const r = await poll($, st, v, now)
+    const treeRows = compose(st)
+    const sig = JSON.stringify([treeRows, st.summary, r.delegates, r.mapNote, r.model, r.runLines])
+    if (sig !== st.lastSig || v.note.startsWith('poll error: ')) {
+      st.lastSig = sig
+      const alertsMoved = JSON.stringify(r.alertAt) !== JSON.stringify(v.alertAt)
+      const next1 = await update($, view, x => {
+        const n = normalizeView(x)
+        return { ...n, treeRows, summary: r.summary, delegates: r.delegates, finalRuns: r.finalRuns, lostRuns: r.lostRuns, alertAt: r.alertAt, mapNote: r.mapNote, model: r.model, seen: r.seen, note: n.note.startsWith('poll error: ') ? '' : n.note }
+      })
+      if (alertsMoved) await save($, normalizeView(next1 as PaneView))
+      await applyRunLines($, r.runLines)
+    }
+  } catch (err) {
+    await update($, view, v => ({ ...normalizeView(v), note: `poll error: ${String((err as Error)?.message ?? err)}` }))
+  }
+}
+function startPolling($: any, st: PaneState): void {
+  stopPolling()
+  const timer = $.clock.every(POLL_MS, async () => {
+    if (await isAnyPaneOpen($, true)) return pollOnce($, st)
+    // Closed. When an open came in while this waited, `polling.timer` is a newer one and keeps running.
+    if (polling.timer === timer) stopPolling()
+  })
+  polling.timer = timer
+}
+
 // The agent.spawn hook: records the model of every agent that starts, whoever spawns it. It changes neither the event nor
 // the result and never throws into the spawn. AgentSpawnResult.model and .agentId: plugin-authoring types/claude-code.d.ts.
 export const recordSpawn = async (st: { models: Map<string, string> }, e: unknown, next: (e: any) => any) => {
@@ -155,28 +201,9 @@ export const register: Register = on => {
     })
     await save($, normalizeView(started as PaneView))
 
-    // One poll a second feeds the tree, the map, the status line and the feed.
-    $.clock.every(POLL_MS, async () => {
-      try {
-        const v = normalizeView(await read($, view))
-        const now = Number(await $.clock.now())
-        const r = await poll($, st, v, now)
-        const treeRows = compose(st)
-        const sig = JSON.stringify([treeRows, st.summary, r.delegates, r.mapNote, r.model, r.runLines])
-        if (sig !== st.lastSig || v.note.startsWith('poll error: ')) {
-          st.lastSig = sig
-          const alertsMoved = JSON.stringify(r.alertAt) !== JSON.stringify(v.alertAt)
-          const next1 = await update($, view, x => {
-            const n = normalizeView(x)
-            return { ...n, treeRows, summary: r.summary, delegates: r.delegates, finalRuns: r.finalRuns, lostRuns: r.lostRuns, alertAt: r.alertAt, mapNote: r.mapNote, model: r.model, seen: r.seen, note: n.note.startsWith('poll error: ') ? '' : n.note }
-          })
-          if (alertsMoved) await save($, normalizeView(next1 as PaneView))
-          await applyRunLines($, r.runLines)
-        }
-      } catch (err) {
-        await update($, view, v => ({ ...normalizeView(v), note: `poll error: ${String((err as Error)?.message ?? err)}` }))
-      }
-    })
+    // A pane can outlive its module: after a reload the engine still lists it, and it needs its rows again.
+    if (await isAnyPaneOpen($, false)) startPolling($, st)
+    else stopPolling()
     motion.off = false
     return next(e)
   })
@@ -189,7 +216,9 @@ export const register: Register = on => {
 
   on('command.run', { command: 'delegate-pane' }, async $ => {
     motion.off = false
+    await pollOnce($, st) // the pane opens with the rows of now, not of the last time it was open
     await $.ui.open({ id: PANE, title: TITLE })
+    startPolling($, st)
     return { text: 'agents-inc pane opened.' }
   })
 

@@ -10,11 +10,10 @@ contract existed. This repo cannot reach into another repo's session and
 force a read; no such enforcement mechanism exists here (no hook, no CI
 gate that runs against external repos). The only thing achievable from
 this side: make the contract self-contained and say plainly, in the
-canonical source (`AGENTS.md` § Delegation prompt contract), that any
+canonical source (Step 11 of `SKILL.md`), that any
 session — this repo or another — dispatching work that touches an
-agents-inc issue/task MUST fetch and apply this section first. Paste-and-
-tick block above is written to be copy-pasted whole into a dispatch prompt
-from anywhere, needing no other agents-inc file open. **This does not
+agents-inc issue/task MUST fetch and apply this section first. The 14
+elements in Step 11 of `SKILL.md` apply to a governed dispatch from any repo. **This does not
 close the gap for a session that never thinks to look** — that half of
 incident B stays open; a real fix would need the *dispatching* repo (the
 upstream private governance repo, or whichever originates the call) to add its own check, which is out of this
