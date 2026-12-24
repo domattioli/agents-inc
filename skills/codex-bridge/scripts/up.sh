@@ -60,45 +60,50 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Is PID $1 still the tunnel started for local port $2? A recorded PID can be
-# handed to another program, so the command line must be a cloudflared quick
-# tunnel to that port. `ps -ww -o command=` behaves the same on macOS and Linux.
-# Returns 0: our tunnel. 1: gone or another program. 2: cannot tell.
-tunnel_check() {
-  local cmd
-  [[ "$1" =~ ^[0-9]+$ && "$1" -gt 1 ]] || return 1
-  kill -0 "$1" 2>/dev/null || return 1
-  cmd=$(ps -ww -o command= -p "$1" 2>/dev/null) || return 2
-  [[ -n "$cmd" ]] || return 2
-  case "$cmd " in
-    *cloudflared*" tunnel --url http://localhost:$2 "*) return 0 ;;
-  esac
-  return 1
-}
+# Refuse bad numbers before anything starts. The stored form has no leading zeros,
+# so later command-line checks match it.
+if ! [[ "$PORT" =~ ^0*[0-9]{1,5}$ ]] || (( 10#$PORT < 1 || 10#$PORT > 65535 )); then
+  echo "error: --port must be a whole number from 1 to 65535" >&2
+  exit 1
+fi
+if ! [[ "$TIMEOUT" =~ ^[0-9]{1,9}$ ]] || (( 10#$TIMEOUT < 1 )); then
+  echo "error: --timeout must be a whole number of seconds, 1 or more" >&2
+  exit 1
+fi
+PORT=$((10#$PORT))
+TIMEOUT=$((10#$TIMEOUT))
 
-stop_tunnel() {
-  kill -TERM "$1" 2>/dev/null || true
-  sleep 1
-  if tunnel_check "$1" "$2"; then
-    kill -KILL "$1" 2>/dev/null || true
+# A tunnel that no record names cannot be stopped by down.sh, so stop it here
+# if this script ends before the first record is written.
+UNRECORDED=false
+PRIOR_BG=""
+# Bash 3.2 treats an unset $! as an error under `set -u`, in any spelling.
+last_job() {
+  set +u
+  LAST_JOB=$!
+  set -u
+}
+on_exit() {
+  local code=$? pid
+  last_job
+  pid="$LAST_JOB"
+  trap - EXIT
+  trap '' INT TERM HUP
+  if [[ "$UNRECORDED" == true && -n "$pid" && "$pid" != "$PRIOR_BG" ]]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    sleep 1
+    kill -KILL "$pid" 2>/dev/null || true
+    echo "stopped the new tunnel (PID $pid): it was not recorded" >&2
   fi
+  exit "$code"
 }
+trap on_exit EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# One up.sh or down.sh at a time. The kernel releases the lock when the shell
-# exits, so it cannot go stale. Long-lived children must not inherit fd 9.
-lock_state() {
-  exec 9>>"$STATE_DIR/lock"
-  python3 -c '
-import fcntl, sys, time
-for _ in range(600):
-    try:
-        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        sys.exit(0)
-    except OSError:
-        time.sleep(0.1)
-sys.exit("error: another codex-bridge start or stop still holds the lock")
-'
-}
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Create state dir
 mkdir -p "$STATE_DIR"
@@ -116,7 +121,18 @@ if [[ -f "$STATE_FILE" ]]; then
 fi
 OLD_TUNNEL=1
 if [[ -n "$OLD_TUNNEL_PID" ]]; then
-  tunnel_check "$OLD_TUNNEL_PID" "$OLD_PORT" && OLD_TUNNEL=0 || OLD_TUNNEL=$?
+  # A record without a port can only be confirmed against the default port.
+  tunnel_check "$OLD_TUNNEL_PID" "${OLD_PORT:-8787}" && OLD_TUNNEL=0 || OLD_TUNNEL=$?
+  if [[ -z "$OLD_PORT" ]]; then
+    if [[ "$OLD_TUNNEL" == 0 ]]; then
+      OLD_PORT=8787
+    elif pid_state "$OLD_TUNNEL_PID"; then
+      OLD_TUNNEL=2
+    fi
+  fi
+  if [[ "$OLD_TUNNEL" == 1 ]] && pid_state "$OLD_TUNNEL_PID"; then
+    echo "tunnel PID $OLD_TUNNEL_PID is no longer our tunnel; dropped from the record"
+  fi
 fi
 if [[ "$OLD_TUNNEL" == 2 && "$OLD_PORT" != "$PORT" ]]; then
   echo "error: cannot verify the recorded tunnel (PID $OLD_TUNNEL_PID, port $OLD_PORT); stop it before changing ports" >&2
@@ -127,8 +143,9 @@ fi
 if [[ -f "$STATE_FILE" && "$FORCE" != true ]]; then
   RECORDED_PORT=$(jq -r '.port // empty' "$STATE_FILE" 2>/dev/null || echo "")
   RECORDED_PID=$(jq -r '.pid // empty' "$STATE_FILE" 2>/dev/null || echo "")
-  if [[ -n "$RECORDED_PORT" && "$RECORDED_PORT" != "$PORT" && "$RECORDED_PID" =~ ^[0-9]+$ ]] && \
-     kill -0 "$RECORDED_PID" 2>/dev/null; then
+  RECORDED_STATE=0
+  pid_state "$RECORDED_PID" || RECORDED_STATE=$?
+  if [[ -n "$RECORDED_PORT" && "$RECORDED_PORT" != "$PORT" && "$RECORDED_STATE" != 1 ]]; then
     echo "error: bridge on port $RECORDED_PORT (PID $RECORDED_PID) is still running; refusing to replace shared state.json (use --force to override)" >&2
     exit 1
   fi
@@ -140,7 +157,19 @@ if [[ ! -f "$TOKEN_FILE" ]]; then
   chmod 600 "$TOKEN_FILE"
 fi
 
+# The PID of a running bridge for exactly this port, or nothing.
+find_bridge() {
+  local pid
+  for pid in $(pgrep -f "bridge\.py .*--port $PORT( |\$)" 2>/dev/null || true); do
+    if bridge_check "$pid" "$PORT"; then
+      echo "$pid"
+      return 0
+    fi
+  done
+}
+
 # Check if bridge is already running
+BRIDGE_PID=""
 BRIDGE_RUNNING=false
 OLD_WORKDIR=""
 OLD_SANDBOX=""
@@ -191,8 +220,25 @@ else
   BRIDGE_RUNNING=true
 fi
 
-# Get current bridge PID
-BRIDGE_PID=$(pgrep -f "bridge.py.*--port $PORT" | head -1 || echo "")
+# A bridge started above is already known by its PID.
+if [[ -z "$BRIDGE_PID" ]]; then
+  BRIDGE_PID=$(find_bridge)
+fi
+# Something answers on the port; open it to the internet only if it is our bridge.
+if [[ "$TUNNEL" == true && -z "$BRIDGE_PID" ]]; then
+  echo "error: the server on port $PORT is not a bridge this script can identify; no tunnel started" >&2
+  exit 1
+fi
+# A recorded bridge that cannot be checked stays on record.
+if [[ -z "$BRIDGE_PID" && "$OLD_PORT" == "$PORT" && -f "$STATE_FILE" ]]; then
+  KEPT_PID=$(jq -r '.pid // empty' "$STATE_FILE" 2>/dev/null || echo "")
+  KEPT=0
+  bridge_check "$KEPT_PID" "$PORT" || KEPT=$?
+  if [[ "$KEPT" == 2 ]]; then
+    BRIDGE_PID="$KEPT_PID"
+    echo "warn: cannot verify the recorded bridge (PID $BRIDGE_PID); keeping its record" >&2
+  fi
+fi
 
 # Tunnel setup
 TUNNEL_PID=""
@@ -209,7 +255,10 @@ if [[ "$OLD_TUNNEL" != 1 ]]; then
     fi
   else
     # It forwards to a port that state.json is about to stop describing.
-    stop_tunnel "$OLD_TUNNEL_PID" "$OLD_PORT"
+    if ! stop_checked tunnel_check "$OLD_TUNNEL_PID" "$OLD_PORT"; then
+      echo "error: could not stop the tunnel (PID $OLD_TUNNEL_PID) for old port $OLD_PORT; its record is kept" >&2
+      exit 1
+    fi
     echo "stopped tunnel (PID $OLD_TUNNEL_PID) for old port $OLD_PORT"
   fi
 fi
@@ -246,10 +295,12 @@ state = {
 }
 print(json.dumps(state, indent=2))
 PYTHON
-)
+) || return 1
 
-(umask 077 && echo "$STATE_JSON" > "$STATE_FILE.tmp")
-mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+# Explicit returns: Bash 3.2 does not stop on a failed subshell, and mv would
+# then move whatever sits at the temporary path.
+(umask 077 && echo "$STATE_JSON" > "$STATE_FILE.tmp") || return 1
+mv -f "$STATE_FILE.tmp" "$STATE_FILE" || return 1
 }
 
 if [[ "$TUNNEL" == true && -z "$TUNNEL_PID" ]]; then
@@ -263,32 +314,35 @@ if [[ "$TUNNEL" == true && -z "$TUNNEL_PID" ]]; then
     fi
 
     # Start tunnel
-    nohup cloudflared tunnel --url "http://localhost:$PORT" >> "$TUNNEL_LOG" 2>&1 9>&- &
+    last_job
+    PRIOR_BG="$LAST_JOB"
+    UNRECORDED=true
+    nohup cloudflared tunnel --url "http://localhost:$PORT" --no-autoupdate >> "$TUNNEL_LOG" 2>&1 9>&- &
     TUNNEL_PID=$!
     # Record it now, in case this script is interrupted during the wait.
-    write_state
+    write_state || { echo "error: cannot write $STATE_FILE" >&2; exit 1; }
+    UNRECORDED=false
 
     # Poll for tunnel URL (up to 30s)
     for i in {1..60}; do
-      TUNNEL_URL=$(tail -c +$((LOG_SIZE + 1)) "$TUNNEL_LOG" 2>/dev/null | grep -o "https://[a-z0-9-]*\.trycloudflare\.com" | head -1 || true)
+      TUNNEL_URL=$(tail -c +$((LOG_SIZE + 1)) "$TUNNEL_LOG" 2>/dev/null | grep -o "https://[a-z0-9-]*\.trycloudflare\.com" | grep -v "^https://api\." | head -1 || true)
       if [[ -n "$TUNNEL_URL" ]] || ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
         break
       fi
       sleep 0.5
     done
 
-    if [[ -z "$TUNNEL_URL" ]]; then
-      if kill -0 "$TUNNEL_PID" 2>/dev/null; then
-        echo "tunnel started but URL not found after 30s (PID $TUNNEL_PID, see $TUNNEL_LOG)"
-      else
-        echo "tunnel exited before reporting a URL (see $TUNNEL_LOG)"
-        TUNNEL_PID=""
-      fi
+    if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+      echo "tunnel exited during start (see $TUNNEL_LOG)"
+      TUNNEL_PID=""
+      TUNNEL_URL=""
+    elif [[ -z "$TUNNEL_URL" ]]; then
+      echo "tunnel started but URL not found after 30s (PID $TUNNEL_PID, see $TUNNEL_LOG)"
     fi
   fi
 fi
 
-write_state
+write_state || { echo "error: cannot write $STATE_FILE" >&2; exit 1; }
 
 # Self-check: verify state.json is valid and non-null pid
 if ! echo "$STATE_JSON" | jq . >/dev/null 2>&1; then

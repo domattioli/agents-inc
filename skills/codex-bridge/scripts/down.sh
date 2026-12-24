@@ -9,45 +9,8 @@ command -v jq >/dev/null || { echo "error: jq required (brew install jq)" >&2; e
 STATE_DIR="$HOME/.codex-bridge"
 STATE_FILE="$STATE_DIR/state.json"
 
-# Is PID $1 still the tunnel started for local port $2? A recorded PID can be
-# handed to another program, so the command line must be a cloudflared quick
-# tunnel to that port. `ps -ww -o command=` behaves the same on macOS and Linux.
-# Returns 0: our tunnel. 1: gone or another program. 2: cannot tell.
-tunnel_check() {
-  local cmd
-  [[ "$1" =~ ^[0-9]+$ && "$1" -gt 1 ]] || return 1
-  kill -0 "$1" 2>/dev/null || return 1
-  cmd=$(ps -ww -o command= -p "$1" 2>/dev/null) || return 2
-  [[ -n "$cmd" ]] || return 2
-  case "$cmd " in
-    *cloudflared*" tunnel --url http://localhost:$2 "*) return 0 ;;
-  esac
-  return 1
-}
-
-stop_tunnel() {
-  kill -TERM "$1" 2>/dev/null || true
-  sleep 1
-  if tunnel_check "$1" "$2"; then
-    kill -KILL "$1" 2>/dev/null || true
-  fi
-}
-
-# One up.sh or down.sh at a time. The kernel releases the lock when the shell
-# exits, so it cannot go stale. Long-lived children must not inherit fd 9.
-lock_state() {
-  exec 9>>"$STATE_DIR/lock"
-  python3 -c '
-import fcntl, sys, time
-for _ in range(600):
-    try:
-        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        sys.exit(0)
-    except OSError:
-        time.sleep(0.1)
-sys.exit("error: another codex-bridge start or stop still holds the lock")
-'
-}
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 if [[ -d "$STATE_DIR" ]]; then
   lock_state
@@ -58,48 +21,81 @@ if [[ ! -f "$STATE_FILE" ]]; then
   exit 0
 fi
 
+# An unreadable record may still name running programs, so keep it.
+if ! jq -es 'length == 1 and (.[0] | type) == "object"' "$STATE_FILE" >/dev/null 2>&1; then
+  echo "warn: cannot read $STATE_FILE; nothing was stopped, file kept. Check for a running bridge or tunnel, then delete the file." >&2
+  exit 1
+fi
+
 # Read state
 BRIDGE_PID=$(jq -r '.pid // empty' "$STATE_FILE" 2>/dev/null || echo "")
 TUNNEL_PID=$(jq -r '.tunnel_pid // empty' "$STATE_FILE" 2>/dev/null || echo "")
-PORT=$(jq -r '.port // empty' "$STATE_FILE" 2>/dev/null || echo "8787")
-TUNNEL_URL=$(jq -r '.tunnel_url // empty' "$STATE_FILE" 2>/dev/null || echo "")
+PORT=$(jq -r '.port // empty' "$STATE_FILE" 2>/dev/null || echo "")
+
+# A record without a port can only be confirmed against the default port.
+NO_PORT=false
+if [[ -z "$PORT" ]]; then
+  NO_PORT=true
+  PORT=8787
+fi
 
 STOPPED=()
-
-# Kill bridge
-if [[ -n "$BRIDGE_PID" ]] && kill -0 "$BRIDGE_PID" 2>/dev/null; then
-  kill -TERM "$BRIDGE_PID" 2>/dev/null || true
-  sleep 1
-  if kill -0 "$BRIDGE_PID" 2>/dev/null; then
-    kill -KILL "$BRIDGE_PID" 2>/dev/null || true
-  fi
-  STOPPED+=("bridge (PID $BRIDGE_PID)")
-fi
-
-# Kill tunnel
 KEEP_STATE=false
-if [[ -n "$TUNNEL_PID" ]]; then
-  tunnel_check "$TUNNEL_PID" "$PORT" && TUNNEL=0 || TUNNEL=$?
-  if [[ "$TUNNEL" == 0 ]]; then
-    stop_tunnel "$TUNNEL_PID" "$PORT"
-    STOPPED+=("tunnel (PID $TUNNEL_PID)")
-  elif [[ "$TUNNEL" == 2 ]]; then
-    echo "warn: cannot verify tunnel PID $TUNNEL_PID; not stopped, record kept in $STATE_FILE" >&2
-    KEEP_STATE=true
-  else
-    echo "tunnel PID $TUNNEL_PID is no longer our tunnel; left alone"
+BRIDGE_GONE=false
+TUNNEL_GONE=false
+
+# Stop one recorded process. $1: bridge or tunnel. $2: its recorded PID.
+stop_recorded() {
+  local kind="$1" pid="$2" check="$1_check" state=0
+  "$check" "$pid" "$PORT" || state=$?
+  if [[ "$state" == 1 && "$NO_PORT" == true ]] && pid_state "$pid"; then
+    state=2
   fi
+  if [[ "$state" == 0 ]]; then
+    if stop_checked "$check" "$pid" "$PORT"; then
+      STOPPED+=("$kind (PID $pid)")
+      return 0
+    fi
+    echo "warn: could not stop $kind PID $pid; record kept in $STATE_FILE" >&2
+  elif [[ "$state" == 2 ]]; then
+    echo "warn: cannot verify $kind PID $pid; not stopped, record kept in $STATE_FILE" >&2
+  else
+    if pid_state "$pid"; then
+      echo "$kind PID $pid is no longer our $kind; left alone"
+    fi
+    return 0
+  fi
+  KEEP_STATE=true
+  return 1
+}
+
+if [[ -n "$BRIDGE_PID" ]] && stop_recorded bridge "$BRIDGE_PID"; then
+  BRIDGE_GONE=true
+fi
+if [[ -n "$TUNNEL_PID" ]] && stop_recorded tunnel "$TUNNEL_PID"; then
+  TUNNEL_GONE=true
 fi
 
-# Clean up state file
+# Remove the record only when nothing in it still needs attention.
 if [[ "$KEEP_STATE" != true ]]; then
   rm -f "$STATE_FILE"
+else
+  # Forget what is gone, so a later run does not aim at a reused PID.
+  FILTER="."
+  if [[ "$BRIDGE_GONE" == true ]]; then
+    FILTER="$FILTER | .pid = null"
+  fi
+  if [[ "$TUNNEL_GONE" == true ]]; then
+    FILTER="$FILTER | .tunnel_pid = null | .tunnel_url = null"
+  fi
+  (umask 077 && jq "$FILTER" "$STATE_FILE" > "$STATE_FILE.tmp") && mv -f "$STATE_FILE.tmp" "$STATE_FILE" ||
+    echo "warn: cannot update $STATE_FILE" >&2
 fi
 
-if [[ ${#STOPPED[@]} -eq 0 ]]; then
-  echo "nothing to stop"
-else
+if [[ ${#STOPPED[@]} -gt 0 ]]; then
   echo "stopped: ${STOPPED[*]}"
+elif [[ "$KEEP_STATE" != true ]]; then
+  echo "nothing to stop"
 fi
 
 if [[ "$KEEP_STATE" == true ]]; then
