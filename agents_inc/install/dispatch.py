@@ -1471,23 +1471,46 @@ def _snapshot_verify(spec: dict, run_dir: Path) -> tuple[int, str, str]:
     return src, slog, snap
 
 
+# The only notes that may follow the count: `(none)`, or model names with counts. Every repeat is bounded.
+_WORKER_NAME = (r"(?:(?:(?:claude|gpt)-)?(?:fable|opus|sonnet|haiku|astra|sol|terra|luna)(?:[-.]\d{1,3}){0,3}"
+                r"|[\w./:-]{0,60}(?:gemini|gemma|codestral|ministral|mistral|nemotron|dots)[\w./:-]{0,60})")
+_WORKER_ITEM = r"(?:\d{1,4}\s{0,3}[x×]?\s{0,3})?" + _WORKER_NAME + r"(?:\s{0,3}[x×:=]?\s{0,3}\d{1,4})?"
+_WORKER_NOTE = (r"\(\s{0,3}(?:none|" + _WORKER_ITEM + r"(?:\s{0,3}(?:[,;+]|and\b)\s{0,3}" + _WORKER_ITEM
+                + r"){0,20})\s{0,3}\)")
 WORKERS_SPAWNED_RE = re.compile(  # reads the same lines as WORKERS_LINE_RE in check_dispatch_prompt.py
-    r"""^[^\w>"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*(\d+)[*_`]*"""
-    r"(?:\s+this turn\b.*|(?:\s*\([^()]*\))?(?:\s*\[(?:verified|inferred|assumed)\])?)[^\w?+~/-]*$", re.IGNORECASE)
+    r"""^[^\w>"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*(\d+)(?:[*_`]{1,3}(?![*_`]))?"""
+    r"(?:\s+this turn\b.*|(?:\s*" + _WORKER_NOTE + r")?(?:\s*\[(?:verified|inferred|assumed)\])?)[^\w?+~/-]*$", re.IGNORECASE)
+
+
+_FENCE = r"\s*(`{3,}|~{3,})(.*)$"
+_FENCE_OPEN = r"\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)?(`{3,}|~{3,})(.*)$"  # a fence may open inside a list item
+
+
+def _closes(line: str, fence: str) -> bool:
+    mark = re.match(_FENCE, line)
+    return bool(mark and mark[1].startswith(fence) and not mark[2].strip())
 
 
 def _unfenced_lines(text: str):
-    """The lines of `text` outside fenced code blocks: a line inside one quotes the report format."""
-    fence = ""
-    for line in text.splitlines():
-        mark = re.match(r"\s*(`{3,}|~{3,})(.*)$", line)
+    """The lines of `text` outside fenced code blocks: a line inside one quotes the report format. A fence that never
+    closes hides nothing, and one fence around the whole report is only its wrapping."""
+    lines = text.strip().splitlines()
+    whole = re.match(_FENCE_OPEN, lines[0]) if len(lines) > 1 else None
+    if whole and _closes(lines[-1], whole[1]) and not any(_closes(line, whole[1]) for line in lines[1:-1]):
+        lines = lines[1:-1]
+    fence, held = "", []
+    for line in lines:
         if fence:
-            if mark and mark[1].startswith(fence) and not mark[2].strip():
-                fence = ""
-        elif mark and not (mark[1][0] == "`" and "`" in mark[2]):
-            fence = mark[1]
+            held.append(line)
+            if _closes(line, fence):
+                fence, held = "", []
+            continue
+        mark = re.match(_FENCE_OPEN, line)
+        if mark and not (mark[1][0] == "`" and "`" in mark[2]):
+            fence, held = mark[1], [line]
         else:
             yield line
+    yield from held
 
 
 def parse_workers_spawned(text: str) -> int | None:
