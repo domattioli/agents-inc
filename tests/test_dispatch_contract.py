@@ -252,7 +252,7 @@ class TestFanOutAndReport(unittest.TestCase):
         self.assertEqual(cdp.check_report(self.REPORT + "- WORKERS SPAWNED: 0\n"), [])
         self.assertIn("workers-spawned", cdp.check_report(self.REPORT + "[verified] WORKERS SPAWNED: unknown\n"))
         self.assertIn("workers-spawned",
-                      cdp.check_report(self.REPORT + "WORKERS SPAWNED: 0\nWORKERS SPAWNED: 1\n"))
+                      cdp.check_report(self.REPORT + "WORKERS SPAWNED: 1\nWORKERS SPAWNED: 0\n"))
 
     def test_resume_turn_workers_line(self):
         self.assertEqual(cdp.check_report(self.REPORT + "WORKERS SPAWNED: 0 this turn (1 total for the run)\n"), [])
@@ -395,7 +395,7 @@ class TestFanOutAndReport(unittest.TestCase):
                 self._read_alike(self.REPORT + line + "\n", None)
 
     def test_every_line_that_names_the_count_must_give_the_same_one(self):
-        for lines, count in (("Format asked for:\nWORKERS SPAWNED: 0\n\nWORKERS SPAWNED: 2 (two scouts)", None),
+        for lines, count in (("Format asked for:\nWORKERS SPAWNED: 0\n\nWORKERS SPAWNED: 2 (two scouts)", 2),
                              ("WORKERS SPAWNED: 0\nCorrection: WORKERS SPAWNED: 3", None),
                              ("WORKERS SPAWNED: 0 this turn\nWORKERS SPAWNED: 3 in total", None),
                              ("- `WORKERS SPAWNED: 0`\nWORKERS SPAWNED: 2 (haiku, luna) - both done", None),
@@ -455,7 +455,7 @@ class TestFanOutAndReport(unittest.TestCase):
         line, fence = "WORKERS SPAWNED", "```"
         report = self.REPORT
         table = (
-            (f"{report}{line}: 0\n", 0), (f"{report}{line}: 0\n{line}: 0\n", 0), (f"{report}{line}: 0\n{line}: 1\n", None),
+            (f"{report}{line}: 0\n", 0), (f"{report}{line}: 0\n{line}: 0\n", 0), (f"{report}{line}: 0\n{line}: 1\n", 1),
             (f"{report}{line}: 0\nCorrection: {line}: 3\n", None), (f"{report}> {line}: 8\n{line}: 1\n", 1),
             (f"{fence}\n{report}{line}: 1\n{fence}\n", 1), (f"Here:\n{fence}\n{report}{line}: 1\n{fence}\nDone.\n", 1),
             (f"{report}{fence}\n{line}: 0\n{fence}\n", None), (f"Here:\n{fence}diff\n{report}{line}: 0\n{fence}\n", None),
@@ -474,11 +474,27 @@ class TestFanOutAndReport(unittest.TestCase):
             (f"{report}`workers spawned:\\s*(\\d+)` in dispatch.py:1474\n{line}: 0\n", 0),
             (f"{report}## {line}:\n{line}: 1\n", 1), (f"{report}| {line}: n | contract line |\n{line}: 0\n", 0),
             (f"The format is `{line}: n`.\n{fence}\n{report}{line}: 1\n{fence}\n", 1),
-            # a line with a number that is not the count line must agree with the one that is
+            # only a count of 0 is spoiled by another number above 0 in prose or in a fenced report
+            (f"{report}{line}: 1\n{fence}\n{report}{line}: 0\n{fence}\n", 1),
+            (f"{report}{line}: 1\nhaiku: done, {line}: 0\n", 1),
+            (f"{report}{line}: 1\nThe Senior's own report says {line}: 3.\n", 1),
+            (f"{report}{line}: 1\n{fence}\n{report}{line}: 3\n{fence}\n", 1),
+            (f"{report}{line}: 0\nhaiku: done, {line}: 0\n{fence}\n{report}{line}: 0\n{fence}\n", 0),
+            (f"{report}{line}: 0\n{fence}\n{report}{line}: 2\n{fence}\n", None),
+            (f"{report}{line}: 1\n{line}: 0\n", None),
+            # the Lead's own count after what Workers reported
+            (f"{fence}\n{report}{line}: 0\n{fence}\n{line}: 2\n", 2),
+            (f"{report}luna reported {line}: 0.\n{line}: 2\n", 2), (f"{report}- haiku: {line}: 0\n{line}: 2\n", 2),
+            (f"{report}- {line}: 0 (haiku report)\n{line}: 2\n", 2), (f"{report}- {line}: 0\n{line}: 2\n", 2),
+            # a count line of 0 after it, or two counts above 0, give none
+            (f"{report}{line}: 2\n- {line}: 0 (haiku report)\n", None), (f"{report}{line}: 2\n- {line}: 0\n", None),
+            (f"{report}{line}: 0\n{line}: 3\n", 3), (f"{report}{line}: 3\n{line}: 2\n", None),
+            (f"{report}{line}: 1\n{line}: 0\n{line}: 2\n", None),
+            (f"{report}{line}: 2 (was {line}: 3)\n{line}: 2\n", 2),
             (f"{report}The Senior's own report says {line}: 1.\n{line}: 1\n", 1),
             (f"{report}The Senior's own report says {line}: 1.\n{line}: 0\n", None),
             (f"{report}The Senior's own report says {line}: 1.\n", None),
-            (f"{report}{line}: 2 (was {line}: 3)\n", None), (f"{report}{line}: {'1' * 4301} seen.\n{line}: 1\n", None),
+            (f"{report}{line}: 2 (was {line}: 3)\n", None), (f"{report}{line}: {'1' * 4301} seen.\n{line}: 0\n", None),
             # an example outside and a fenced report with another count
             (f"Format:\n{line}: 0\n\n{fence}\n{report}{line}: 2\n{fence}\n", None),
             (f"{line}: 2\n\n{fence}\n{report}{line}: 2\n{fence}\n", 2),

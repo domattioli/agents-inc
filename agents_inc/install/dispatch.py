@@ -1542,10 +1542,10 @@ def _unfenced_lines(text: str, fenced: list | None = None):
 
 
 def _workers_count(text: str) -> int | None:
-    """The count of the readable WORKERS SPAWNED lines, else None; quoted `>` lines are not asked. Every number that
-    follows the words must equal it, also on a line that is not readable, and so must the numbers in a fenced block that
-    holds the report's required parts. When no line outside fences names a count, the one line of the one fenced block
-    that names it counts, if that block is such a report."""
+    """The count of the last readable WORKERS SPAWNED line, else None; quoted `>` lines are not asked. Only a count of 0
+    may stand before a higher one. A count of 0 also needs every other number after the words to be 0: on lines that are not readable and in a fenced block that holds
+    the report's required parts. When no line outside fences names a count, the one line of the one fenced block that
+    names it counts, if that block is such a report."""
     def numbers(line):
         # a line names the count only when a number follows the words; other mentions are prose
         return re.findall(r"workers spawned[\s*_`]*(?:[:=][\s*_`]*)?(\d+)", line, re.IGNORECASE)
@@ -1571,13 +1571,19 @@ def _workers_count(text: str) -> int | None:
         if len(blocks) != 1 or len(naming(blocks[0])) != 1 or blocks[0] not in reports:
             return None
         lines = naming(blocks[0])
-    counts = {_line_count(line) for line in lines} - {None}
-    if len(counts) != 1:
+    # lines written as the count line, with one number; the last readable one gives the count
+    shaped = [(line, int(m["count"])) for line in lines
+              if (m := WORKERS_SPAWNED_RE.match(line.strip())) and len(set(numbers(line))) == 1]
+    good = [(at, value) for at, (line, value) in enumerate(shaped) if _line_count(line) is not None]
+    if not good:
         return None
-    count = counts.pop()
-    # compared as text: int() refuses a very long run of digits
-    same = all((digits.lstrip("0") or "0") == str(count) for line in lines + others for digits in numbers(line))
-    return count if same else None
+    last, count = good[-1]
+    if any(value not in (0, count) for _, value in good) or (count and any(not v for _, v in shaped[last + 1:])):
+        return None
+    # only a false 0 does harm; digits are stripped as text because int() refuses a very long run of them
+    if count == 0 and any(digits.lstrip("0") for line in lines + others for digits in numbers(line)):
+        return None
+    return count
 
 
 def parse_workers_spawned(text: str) -> int | None:
