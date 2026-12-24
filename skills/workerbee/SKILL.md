@@ -616,28 +616,9 @@ explicit N/A line; a missing element is non-compliant either way.
 that can be satisfied by an explicit-N/A line instead of real content.**
 Root cause closed (upstream incident B) — a cross-repo dispatch used none of the 14,
 bare task description only, from a session with no local reason to know
-this contract existed. Paste-and-tick before sending ANY dispatch prompt,
-any delegate/rung/vendor, this repo or a session dispatching into it:
-
-```
-[ ] 1 caveman ultra: Claude subagent + caveman installed -> Skill-tool invoke instructed + confirm-in-report REQUIRED; caveman not installed -> line `caveman NOT installed -> checked by hand` (no bare N/A out). Non-Claude vendor (codex/gemini/mistral/openrouter, genuinely no Skill tool) -> explicit no-Skill-tool statement only
-[ ] 2 success gate stated, falsifiable
-[ ] 3 failure gate stated, separate from success
-[ ] 4 grill clause present
-[ ] 5 training opt-out line verbatim
-[ ] 6 evidence-citation instruction present
-[ ] 7 scope boilerplate + (if sub-delegating) free-tier allowlist
-[ ] 8 confidentiality/classification tag present
-[ ] 9 effort level stated explicitly
-[ ] 10 second-opinion justification OR explicit N/A
-[ ] 11 plan contract OR explicit N/A
-[ ] 12 report-shape instruction (scope-left-out, assumptions, files created)
-[ ] 13 edit-hygiene instruction present
-[ ] 14 lesson-candidate handling instruction present
-```
-
-Any unticked box (other than 10/11 with a stated N/A) → prompt is
-non-compliant, do not send it.
+this contract existed. Check the 14 before sending ANY dispatch prompt, any
+delegate/rung/vendor, this repo or a session dispatching into it. A missing
+element (other than 10/11 with a stated N/A) means do not send it.
 
 **Header and slots (spec 016).** Do not reword the fixed elements per
 dispatch. Fill the slots in `skills/workerbee/slots.md`, then append
@@ -655,7 +636,7 @@ comment; pasted text starts at CAVEMAN line. Reference mode is the fallback
 when `agents-inc dispatch` is unavailable.
 
 **Mechanical gate, both directions (D41, 2026-09-17; conditional per D42).**
-Tick-list = human check. Run the in-repo linter (mandatory), prompt saved to
+The check above is a human one. Run the in-repo linter (mandatory), prompt saved to
 file first, plus the optional third-party `handoff-lint` tool:
 
 ```
