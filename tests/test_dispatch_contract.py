@@ -469,6 +469,21 @@ class TestFanOutAndReport(unittest.TestCase):
             (f"{report}## Workers spawned\n{line}: 1\n", 1),
             (f"{report}Fixed the `{line}` reader in dispatch.py:1474.\n{line}: 0\n", 0),
             (f"{report}{line} = 3\n{line}: 0\n", None), (f"{report}**Workers spawned** 3\n{line}: 0\n", None),
+            # a mention with no number after the words is prose
+            (f"{report}[verified] header.md:17 now asks for `{line}: n`.\n{line}: 0\n", 0),
+            (f"{report}`workers spawned:\\s*(\\d+)` in dispatch.py:1474\n{line}: 0\n", 0),
+            (f"{report}## {line}:\n{line}: 1\n", 1), (f"{report}| {line}: n | contract line |\n{line}: 0\n", 0),
+            (f"The format is `{line}: n`.\n{fence}\n{report}{line}: 1\n{fence}\n", 1),
+            # a line with a number that is not the count line must agree with the one that is
+            (f"{report}The Senior's own report says {line}: 1.\n{line}: 1\n", 1),
+            (f"{report}The Senior's own report says {line}: 1.\n{line}: 0\n", None),
+            (f"{report}The Senior's own report says {line}: 1.\n", None),
+            (f"{report}{line}: 2 (was {line}: 3)\n", None), (f"{report}{line}: {'1' * 4301} seen.\n{line}: 1\n", None),
+            # an example outside and a fenced report with another count
+            (f"Format:\n{line}: 0\n\n{fence}\n{report}{line}: 2\n{fence}\n", None),
+            (f"{line}: 2\n\n{fence}\n{report}{line}: 2\n{fence}\n", 2),
+            # a count line without a number outside still keeps the fenced one from counting
+            (f"{line}: unknown\n\n{fence}\n{report}{line}: 0\n{fence}\n", None),
             (f"Here:\n{fence}\n{report}No workers spawned here.\n{line}: 1\n{fence}\n", 1),
         )
         for text, count in table:

@@ -1542,27 +1542,41 @@ def _unfenced_lines(text: str, fenced: list | None = None):
 
 
 def _workers_count(text: str) -> int | None:
-    """The count every line that names WORKERS SPAWNED agrees on, else None; quoted `>` lines are not asked. When no
-    line outside fences names it, the one line of the one fenced block that names it counts, if that block holds the
-    report's required parts too."""
+    """The count of the readable WORKERS SPAWNED lines, else None; quoted `>` lines are not asked. Every number that
+    follows the words must equal it, also on a line that is not readable, and so must the numbers in a fenced block that
+    holds the report's required parts. When no line outside fences names a count, the one line of the one fenced block
+    that names it counts, if that block is such a report."""
+    def numbers(line):
+        # a line names the count only when a number follows the words; other mentions are prose
+        return re.findall(r"workers spawned[\s*_`]*(?:[:=][\s*_`]*)?(\d+)", line, re.IGNORECASE)
+
     def naming(lines):
-        # a line names the count when a colon, `=` or digit follows the words; other mentions are prose
-        return [line for line in lines if re.search(r"workers spawned[\s*_`]*(?:[:=]|\d)", line, re.IGNORECASE)]
+        return [line for line in lines if numbers(line)]
 
     fenced: list = []
-    found = naming(_unfenced_lines(text, fenced))
+    outside = list(_unfenced_lines(text, fenced))
+    reports = [block for block in fenced
+               if all(any(word in "\n".join(block).lower() for word in words) for words in _REPORT_PARTS.values())]
+    found, others = naming(outside), []
     if found:
         lines = [line for line in found if not line.lstrip().startswith(">")]
+        others = [line for block in reports for line in naming(block)]
     else:
-        blocks = [block for block in fenced if naming(block)]
-        if len(blocks) != 1 or len(naming(blocks[0])) != 1:
+        # a line that opens as the count line but holds no number stands outside all the same
+        if any(re.match(r"""[^\w>"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*\s*[:=]""",
+                        line.strip(), re.IGNORECASE) for line in outside):
             return None
-        body = "\n".join(blocks[0]).lower()
-        if not all(any(word in body for word in words) for words in _REPORT_PARTS.values()):
+        blocks = [block for block in fenced if naming(block)]
+        if len(blocks) != 1 or len(naming(blocks[0])) != 1 or blocks[0] not in reports:
             return None
         lines = naming(blocks[0])
-    counts = {_line_count(line) for line in lines}
-    return counts.pop() if len(counts) == 1 else None
+    counts = {_line_count(line) for line in lines} - {None}
+    if len(counts) != 1:
+        return None
+    count = counts.pop()
+    # compared as text: int() refuses a very long run of digits
+    same = all((digits.lstrip("0") or "0") == str(count) for line in lines + others for digits in numbers(line))
+    return count if same else None
 
 
 def parse_workers_spawned(text: str) -> int | None:
