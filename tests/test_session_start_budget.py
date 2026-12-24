@@ -244,6 +244,26 @@ class SlowChecksTest(unittest.TestCase):
         self.assertRegex(text, r"Not tested at session start: [^.]*dispatch-path")
         self.assertRegex(text, r"Not tested at session start: (?:[^.]*, )?install,")
 
+    def session_text(self, changed):
+        """A whole session start in which nothing runs out of time; `changed` stands for the git comparison."""
+        def run(argv, **kw): return subprocess.CompletedProcess(argv, 0, "{}", "")
+        with mock.patch.object(hook, "Budget", lambda seconds: budget.Budget(seconds, run=run)), \
+                mock.patch.object(doctor, "dispatch_path_probe", return_value=True), \
+                mock.patch("agents_inc.install.dispatch.sandbox_available", return_value=True), \
+                mock.patch.object(doctor.source_git, "bundle_changed_since", **changed), \
+                mock.patch.object(doctor.source_git, "source_state", return_value={"head": "a", "clean": True}):
+            return hook.session_start(self.paths, "codex")
+
+    def test_a_session_with_nothing_skipped_names_no_skipped_check(self):
+        self.assertNotIn("Not tested at session start", self.session_text({"return_value": False}))
+
+    def test_a_git_failure_is_named_only_with_a_source_checkout(self):
+        failed = {"side_effect": RuntimeError("git rev-parse failed (128)")}
+        self.assertRegex(self.session_text(failed), r"Not tested at session start: [^.]*install-match, ?[^.]*mcp-duplicates|"
+                                                    r"Not tested at session start: [^.]*mcp-duplicates, ?[^.]*install-match")
+        (self.paths.state / "source-checkout").unlink()
+        self.assertNotIn("Not tested at session start", self.session_text(failed))
+
     def test_an_unfinished_staging_leaves_no_folder(self):
         self.record(ROOT, None)  # no git record: the check stages the checkout to compare
         temp = Path(tempfile.mkdtemp()).resolve(); self.addCleanup(shutil.rmtree, temp, ignore_errors=True)

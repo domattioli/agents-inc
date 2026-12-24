@@ -5,7 +5,7 @@ from datetime import datetime
 from .. import role_defaults
 from .. import native_names
 from .budget import Budget
-from .doctor import NOT_RUN, OUT_OF_TIME, check_install, format_age
+from .doctor import GIT_FAILED, NOT_RUN, OUT_OF_TIME,check_install, format_age
 from . import rules
 from .paths import InstallPaths
 
@@ -72,8 +72,9 @@ def session_start(paths: InstallPaths, host: str) -> str:
         if item.tested == "record":
             text += f" {item.name}: {item.result} was read from a stored record, not verified now, {format_age(item.age or 0)}."
     # A skipped required check is named in the sentence above, except beside a failure: then it is named here.
-    not_run = [item.name for item in report.items
-               if (not item.required or report.codes) and item.detail in (NOT_RUN, OUT_OF_TIME)]
+    skipped = [item for item in report.items if item.detail in (NOT_RUN, OUT_OF_TIME, GIT_FAILED)]
+    if all(item.detail == NOT_RUN for item in skipped): skipped = []  # left out by design: every session would say it
+    not_run = [item.name for item in skipped if not item.required or report.codes]
     if not_run: text += f" Not tested at session start: {', '.join(not_run)}; `agents-inc doctor` tests them."
     for warning in report.warnings:
         # An install made --without-codex reports WB_CLI_NOT_FOUND as a warning; say what it means so a session

@@ -24,7 +24,7 @@ def _run(source: Path, *argv: str, run=None) -> subprocess.CompletedProcess:
     """git in source with no inherited GIT_* variable that redirects the repo (GIT_DIR, GIT_INDEX_FILE, ...); only the
     config-file selectors in KEEP_ENV pass through. Launch failure is RuntimeError. run: the runner of a time budget."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in KEEP_ENV}
-    try: return (run or subprocess.run)(["git","--no-optional-locks", "-C", str(source), *argv], env=env, capture_output=True,
+    try: return (run or subprocess.run)(["git", "--no-optional-locks", "-C", str(source), *argv], env=env, capture_output=True,
                                text=True, timeout=60, stdin=subprocess.DEVNULL, check=False, encoding="utf-8")
     except (OSError, subprocess.SubprocessError) as exc: raise RuntimeError(f"git {argv[0]}: {exc}") from exc
 

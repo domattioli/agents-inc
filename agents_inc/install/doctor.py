@@ -22,6 +22,7 @@ from .runtime import MODEL_ALIASES, build_codex_argv, is_temp_or_shim_path
 PROBE_TIMEOUT = 2.0
 OUT_OF_TIME = "ran out of time at session start"
 NOT_RUN = "not run at session start"
+GIT_FAILED = "git could not compare the recorded source checkout"
 
 @dataclass(frozen=True)
 class DoctorItem:
@@ -204,8 +205,9 @@ def _stale_checkout(paths: InstallPaths, release_hash: str) -> Path | None:
 
 def _stale_basis(paths: InstallPaths, release_hash: str, run=None, tick=lambda: None) -> tuple[Path | None, str]:
     """D52: is the checkout recorded at install time now a different release. run and tick: a time budget.
-(source or None, basis): basis is `record` when the answer came from the stored source-git.json (D82), `measured` when
-    the checkout was staged and compared now, `unknown` when no comparison could be made. The recorded source checkout when it would now stage to a different release hash, else None. Staging goes to
+    (source or None, basis): basis is `record` when the answer came from the stored source-git.json (D82), `measured` when
+    the checkout was staged and compared now, `git-failed` when the recorded git checkout could not be read by git,
+    `unknown` when no comparison could be made. The recorded source checkout when it would now stage to a different release hash, else None. Staging goes to
     a temp dir so nothing is written under ~/.local; any failure (no record, packaged install, unreadable) is None.
     #174: while the active release is a clean git install, stale means HEAD's bundle paths differ from the installed
     commit; work in progress is not stale. A record for another release, or a missing commit, uses the digest compare."""
@@ -216,7 +218,7 @@ def _stale_basis(paths: InstallPaths, release_hash: str, run=None, tick=lambda: 
         git = source_git.load_record(paths.state)
         if git is not None and git["clean"] and git["release"] == release_hash and source_git.is_git_checkout(source):
             try: changed = source_git.bundle_changed_since(source, git["head"], run)
-            except RuntimeError: return None, "unknown"  # git cannot run or read HEAD
+            except RuntimeError: return None, "git-failed"  # git cannot run or read HEAD
             if changed is not None: return (source if changed else None), "record"
         tmp = Path(tempfile.mkdtemp(prefix="agents-inc-stale-"))
         try:
@@ -231,6 +233,7 @@ def install_match_item(paths: InstallPaths, release_hash: str) -> DoctorItem:
     return _match_item(paths, *_stale_basis(paths, release_hash))
 
 def _match_item(paths: InstallPaths, source: Path | None, basis: str) -> DoctorItem:
+    if basis == "git-failed": return DoctorItem("install-match", False, "not-tested", "could-not-test", GIT_FAILED)
     if basis == "unknown": return DoctorItem("install-match", False, "not-tested", "could-not-test", "no comparable source checkout")
     if basis == "record":
         try: age = max(0.0, time.time() - (paths.state / source_git.RECORD).stat().st_mtime)
