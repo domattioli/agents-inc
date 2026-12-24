@@ -3,9 +3,11 @@ nothing."""
 import contextlib
 import io
 import json
+import os
 import shutil
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -148,6 +150,47 @@ class NativeRecordTest(unittest.TestCase):
             native.allow(self.paths, PROVIDER, str(other))
         started[0].join()
         self.assertEqual(self.granted(), (False, "workspace-deny", False))
+
+    @contextlib.contextmanager
+    def windows_lock(self, busy=0):
+        """A system without fcntl whose msvcrt refuses the lock `busy` times. Yields the (mode, position, size) calls."""
+        calls = []
+
+        def locking(fd, mode, size):
+            calls.append((mode, os.lseek(fd, 0, os.SEEK_CUR), size))
+            if mode == "lock" and len(calls) <= busy:
+                raise OSError("locked")
+
+        fake = types.SimpleNamespace(LK_NBLCK="lock", LK_UNLCK="unlock", locking=locking)
+        with mock.patch.dict("sys.modules", {"fcntl": None, "msvcrt": fake}):
+            yield calls
+
+    def test_without_fcntl_a_write_waits_for_the_lock_and_releases_it(self):
+        with self.windows_lock(busy=3) as calls:
+            native.deny(self.paths, PROVIDER, str(self.ws))
+        self.assertEqual(calls, [("lock", 0, 1)] * 4 + [("unlock", 0, 1)])
+        self.assertEqual(self.granted(), (False, "workspace-deny", False))
+
+    def test_without_fcntl_a_failed_write_releases_the_lock(self):
+        with self.windows_lock() as calls, \
+                mock.patch.object(native, "_write_json", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            native.deny(self.paths, PROVIDER, str(self.ws))
+        self.assertEqual(calls, [("lock", 0, 1), ("unlock", 0, 1)])
+
+    def test_a_lock_that_stays_held_writes_nothing_and_reports_no_deny(self):
+        args = types.SimpleNamespace(verb="deny", target=PROVIDER, provider=None, workspace=str(self.ws), cwd=str(self.ws))
+        out, err = io.StringIO(), io.StringIO()
+        with self.windows_lock(busy=10 ** 9) as calls, mock.patch.object(native, "_LOCK_WAIT_S", 0.1, create=True), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = native.run_cli(self.paths, args)
+        self.assertEqual((code, out.getvalue(), self.file.exists()), (2, "", False))
+        self.assertIn("nothing was written", err.getvalue())
+        self.assertNotIn("unlock", [mode for mode, _, _ in calls])
+
+    def test_without_any_lock_module_nothing_is_written(self):
+        with mock.patch.dict("sys.modules", {"fcntl": None, "msvcrt": None}), self.assertRaises(RuntimeError):
+            native.deny(self.paths, PROVIDER, str(self.ws))
+        self.assertFalse(self.file.exists())
 
     def test_writers_do_not_share_a_temp_name(self):
         target = self.home / "x.json"

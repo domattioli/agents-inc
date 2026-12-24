@@ -237,19 +237,48 @@ def damaged_text(paths: InstallPaths) -> str:
             "Removing it drops every deny, so then record each deny again")
 
 
+_LOCK_WAIT_S = 10.0  # Windows: how long a write waits for the other writer before it gives up
+
+
 @contextlib.contextmanager
 def _records_lock(paths: InstallPaths):
-    """One writer at a time for the read-change-write of the record file. Without fcntl (Windows) there is no lock;
-    each write is still atomic."""
+    """One writer at a time for the read-change-write of the record file: flock, or on Windows a lock on the first byte
+    of the lock file. Without the lock nothing is written: RuntimeError."""
     paths.state.mkdir(parents=True, exist_ok=True)
+    path = paths.state / (ALLOW_FILE + ".lock")
     try:
         import fcntl
     except ImportError:
-        yield
+        with _msvcrt_lock(path):
+            yield
         return
-    with open(paths.state / (ALLOW_FILE + ".lock"), "a", encoding="utf-8") as fh:
+    with open(path, "a", encoding="utf-8") as fh:
         fcntl.flock(fh.fileno(), fcntl.LOCK_EX)  # released when the file closes
         yield
+
+
+@contextlib.contextmanager
+def _msvcrt_lock(path: Path):
+    try:
+        import msvcrt
+    except ImportError:
+        raise RuntimeError("this system has no file lock, so nothing was written") from None
+    with open(path, "a+b") as fh:
+        deadline = time.monotonic() + _LOCK_WAIT_S
+        while True:
+            fh.seek(0)
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f"another write holds {path}, so nothing was written; try again") from None
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def _put_record(paths: InstallPaths, record: dict) -> None:
