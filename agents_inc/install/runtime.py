@@ -142,10 +142,12 @@ def tools_for(model: str, no_tools: bool = False, tools: bool = False) -> bool:
 
 def _toml_key(path) -> str:
     """Profile key of one exact path. Codex reads a key with * ? [ ] as a glob, so a "none" on a folder named `[id]`
-    would deny nothing; such a path is refused like one that TOML cannot hold."""
+    would deny nothing, and it takes no "read" or "write" on a glob at all; such a path is refused like one that TOML
+    cannot hold. Braces and `!` are read as part of the name (seen with codex-cli 0.179.0 on macOS)."""
     text = os.path.realpath(str(path))
     if any(ch in text for ch in ('"', "\\", "\n", "*", "?", "[", "]")):
-        raise ValueError(f"path not expressible in permission profile: {text!r}")
+        raise ValueError(f"path not expressible in permission profile: {text!r}; Codex cannot hold a quote, "
+                         "a backslash, a newline or * ? [ ] in a profile path")
     return f'"{text}"'
 
 

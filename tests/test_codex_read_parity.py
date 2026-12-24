@@ -181,6 +181,22 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
                             self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
                         permission_profile(Path(d), False, home=Path(d) / 'h', read_parity=True)
 
+    def test_working_folder_with_a_glob_character_is_refused(self):
+        # Codex takes a glob key with "deny" only, so it cannot grant read or write on such a folder either.
+        with tempfile.TemporaryDirectory() as d:
+            for write in (False, True):
+                with self.subTest(write=write), self.assertRaisesRegex(ValueError, r'\* \? \[ \]'):
+                    permission_profile(Path(d) / '[slug]', write, home=Path(d) / 'h')
+
+    def test_braces_and_other_punctuation_stay_exact_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('{a,b}', '!x', '(group)', '@slot'):
+                with self.subTest(name=name):
+                    folder = Path(d) / name
+                    profile = permission_profile(folder, True, home=Path(d) / 'h', extra_deny=(folder / 'run',))
+                    self.assertEqual(profile[f'"{os.path.realpath(folder)}"'], 'write')
+                    self.assertEqual(profile[f'"{os.path.realpath(folder / "run")}"'], 'none')
+
     def test_carried_deny_paths_denied_without_override_vars(self):
         # A scrubbed broker env has no override variable; the resolved paths ride in AGENTS_INC_DENY_PATHS.
         with tempfile.TemporaryDirectory() as d:
