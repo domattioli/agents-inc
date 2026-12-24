@@ -1443,4 +1443,4 @@ Evidence: the public Codex source (`openai/codex`, `main`, read 2026-12-23) repe
 3. Base URL. When the vendor's base URL is set and the worker would get none of the set keys, it is not started.
 4. Failed worker. A failed worker names the withheld variable and the setting, never a value.
 5. Reason. A key in the environment can bill a paid account in place of a subscription login. Other users sign in only with a key, so each name can be switched back on.
-6. Limits. Broker Workers get a minimal environment and cannot use a key. Sessions the user or host starts, and `tools/delegation_bench.py`, are not covered.
+6. Limits. Broker Workers get a minimal environment and cannot use a key. Not covered: a key that the tool loads from its own settings or login, sessions that the user or host starts, `tools/delegation_bench.py`, `tools/demo/opus_demo.py` and `docker/luna_stress.sh`. The effect of `CODEX_API_KEY` and `ANTHROPIC_AUTH_TOKEN` rests on documentation and code, not on a live run.
