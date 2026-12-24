@@ -85,6 +85,16 @@ test('needs-authorization tells the parent to ask the operator and names the all
   expect(out?.fail).toContain('`agents-inc native allow gemini --workspace /w`')
 })
 
+test('a damaged record file gives the repair text and never the allow command', () => {
+  const ask = { provider: 'gemini', workspace: '/w', reason: 'records-damaged', repair: 'records-damaged: /s/native-allow.json (row 2); record each deny again' }
+  const out = classifyHttp('gemini-flash', 3, `WB_NATIVE_NEEDS_AUTHORIZATION: ${JSON.stringify(ask)}`, 'why', 60)
+  expect(out?.retry).toBe(false)
+  expect(out?.fail).toContain('Nothing was sent')
+  expect(out?.fail).toContain(ask.repair)
+  expect(out?.fail).not.toContain('native allow <')
+  expect(out?.fail).not.toContain('on a yes run')
+})
+
 function fake$(out: string, code = 0) {
   const spawns: string[][] = []
   const registered: unknown[] = []

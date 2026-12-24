@@ -68,6 +68,12 @@ class Registry:
         hasher.update((base / "routing.json").read_bytes())
         snapshot_hash = hasher.hexdigest()
 
+        def flag(data, key: str, default: bool, entry: str) -> bool:
+            value = data.get(key, default)
+            if not isinstance(value, bool):
+                raise RegistryError(f"governance.json: {entry}: {key} must be true or false")
+            return value
+
         caps: Dict[str, Capability] = {}
         for cap_name in gov.get("capabilities", []):
             if cap_name in caps:
@@ -109,7 +115,7 @@ class Registry:
                 name=a_data.get("name", ""),
                 type=a_data.get("type", ""),
                 capabilities=agent_caps,
-                enabled=bool(a_data.get("enabled", True)),
+                enabled=flag(a_data, "enabled", True, f"agent {aid}"),
                 created_date=date_str,
                 clearance=clearance,
                 max_delegation_depth=a_data.get("max_delegation_depth"),
@@ -134,7 +140,7 @@ class Registry:
                 target_id=dst,
                 type=rel_type,
                 max_delegation_depth=r_data.get("max_delegation_depth"),
-                requires_approval=bool(r_data.get("requires_approval", False))
+                requires_approval=flag(r_data, "requires_approval", False, f"relationship {src} -> {dst}")
             ))
 
         return cls(
