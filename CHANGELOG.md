@@ -41,7 +41,11 @@ All notable changes to this project are recorded here. The format follows
 
 - Gates no longer get the full environment. They get a fixed list of names and never a name with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A gate that needs a parent variable fails until you set it with `argv: ["env", "NAME=value", ...]` (D103, #274).
 - A machine without `sandbox-exec` (Linux, Windows) ends `unverified` with reason `gates-unsandboxed` (exit 4) until you store consent: `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Consent labels the outcome line; it does not restrict code that runs as you (D103, #274).
-- In `enforce` mode the agent gate now also lets the built-in `Explore` scout run in the background. `Explore` has Bash; it lacks Edit, Write and NotebookEdit. This can stop a call that passed before: an `Explore` call without `run_in_background` now counts as background, so it is refused when it sets another field (such as `isolation`), when a user or project agent file may redefine `Explore`, or when the gate cannot check that (the call names no working folder, or an agent file or folder cannot be read or checked in time). The gate checks user and project agent files only. With `run_in_background: false` it passes as before.
+- In `enforce` mode the agent gate now also lets the built-in `Explore` scout run in the background. `Explore` has Bash; it lacks Edit, Write and NotebookEdit. This can stop a call that passed before: an `Explore` call without `run_in_background` now counts as background, so it is refused when it sets another field (such as `isolation`), when a user or project agent file may redefine `Explore`, or when the gate cannot check that (the call names no working folder, or an agent file or folder cannot be read or checked in time). The gate checks user and project agent files only. Set `run_in_background: false` to run it as before.
+- A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Any other value, or a file that cannot be read, means no grant.
+- Workspace records for free providers are read more strictly. A workspace record file (`native-allow.json`) that cannot be read as valid records grants nothing, also under the `all` default, until it is repaired. Native runs on Gemini, Mistral or OpenRouter, and `agents-inc run` on a free model with `--classification`, stop with `records-damaged`. The yes/no flags in `governance.json` must be JSON `true` or `false`.
+- A Codex run is refused when a path in its permission profile holds `*`, `?`, `[` or `]`, which Codex reads as a pattern. The message names the characters.
+- The `WORKERS SPAWNED` line is read more strictly. `0 this turn; 1 total`, `0 this turn, 1 total for the run` and two count lines that differ are not read any more, and the run ends with `workers-spawned-missing`. `0 this turn (1 total)` is read. Quoted lines starting with `>` do not count.
 
 ### Changed
 
@@ -78,7 +82,6 @@ All notable changes to this project are recorded here. The format follows
 - The price file charges `claude-sonnet-5-5` cache reads at $0.10 per million tokens instead of $0.20.
 - Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
 - The speckit pipeline preflight finds skills through `SPECKIT_SKILL_ROOTS`.
-- A Codex run is refused when a path in its permission profile holds a character that Codex reads as a pattern, such as `*` or `[`. The message names the characters.
 - On macOS and Linux, a free run that times out or is stopped with Ctrl-C now also stops its provider call.
 - The Windows test job now fails the workflow run, and text files are read as UTF-8 on Windows (#138).
 - The `up.sh` and `down.sh` scripts of `codex-bridge` keep the tunnel record across restarts, stop only processes they can identify, report "stopped" only when the process is gone, and keep a record they cannot read.
@@ -88,7 +91,7 @@ All notable changes to this project are recorded here. The format follows
 - The relay tool `mcp__agents-inc__run` gives `agents-inc dispatch` the full `slots` and `cwd` paths that it checked, and names a bad one.
 - The old delegate pane, which a session can no longer open, reads the agent list and run files only while open. Before, it did so every second of every session (#192).
 - When a delegate ends but another process keeps its output pipe open, the turn now ends within about 15 seconds, with the delegate's own exit code and the output read so far. A slow live view no longer holds up reading. Notes in the run's stderr name output cut at the time limit and live-view lines not shown. On macOS and Linux they also name a leftover process that was stopped.
-- The `WORKERS SPAWNED` line is read more exactly by dispatch and the report lint: a line names the count only when a colon, `=` or a digit follows the words, a note stands in parentheses, two lines that name the count must give the same count (quoted lines starting with `>` do not count), a count of 0 takes only a note that says none or a plain note after `this turn` (`0 this turn (1 total)` is read, while `0 this turn; 1 total` and `0 this turn, 1 total for the run` no longer are), a report inside a code fence is read only when that block holds the report itself, the report lint checks long lines fast, and the brief header says how to write the line.
+- The `WORKERS SPAWNED` line is read more exactly by dispatch and the report lint: a line names the count only when a colon, `=` or a digit follows the words, a note stands in parentheses, a count of 0 takes only a note that says none or a plain note after `this turn`, a report inside a code fence is read only when that block holds the report itself, the report lint checks long lines fast, and the brief header says how to write the line.
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
 - A brief draft with both a bad citation and an uncited sentence ends `returned`, not `needs-review`. The receipt still lists the uncited sentences (#255).
@@ -107,11 +110,6 @@ All notable changes to this project are recorded here. The format follows
 - Auto-mode refusals of guest agent writes: auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls outside the session scratchpad, so they are refused every time. The native loop now stops at the first refusal (it waited for three) and says it is not an outage. In auto mode a guest agent's prompt carries a note to do read and review work and return changes as a diff, and the Agent hook warns before such a spawn. One recorded stop reroutes Codex write dispatch to the Claude rung (terra to sonnet, sol and astra to opus, luna to haiku) for the rest of that session only; there is no time window and a new session starts clean. The stop hand-back still carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap).
 
 - The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
-
-### Security
-
-- A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Any other value, or a file that cannot be read, means no grant.
-- Workspace records for free providers are read more strictly. A record file that cannot be read as valid records grants nothing, also under the `all` default, until it is repaired. The yes/no flags in `governance.json` must be JSON `true` or `false`.
 
 ## [0.10.0] — 2026-12-09
 
