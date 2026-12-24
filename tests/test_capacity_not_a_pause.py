@@ -18,6 +18,7 @@ from tests.test_dispatch_snapshot_trust import DispatchBase
 CAPACITY = "Selected model is at capacity. Please try a different model."
 RETRY = f"Reconnecting... 1/5 ({CAPACITY})"  # the text Codex gives a try that it repeats
 SPENT = "You've hit your usage limit. Upgrade or try again at 5:00 PM."
+RATE_LINES = ("429 Too Many Requests", "Rate limit reached for requests. Retrying.", "too many requests")
 THREAD = {"type": "thread.started", "thread_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"}
 
 
@@ -88,6 +89,25 @@ class CapacityTest(DispatchBase):
                 self.assertEqual(got, (75, "red", "quota-paused"), self.out)
             for path in self.runs.iterdir():
                 path.rename(self.root / f"done-{rc}")
+
+    def test_rate_limit_line_before_a_finished_reply_is_no_pause(self):
+        for n, line in enumerate(RATE_LINES):
+            with self.subTest(line=line):
+                got = self.codex(error(line), {"type": "turn.completed"}, reply=GOOD_REPORT, stderr=f"ERROR: {line}\n")
+                self.assertEqual(got, (0, "green", None), self.out)
+                self.health.assert_not_called()
+            for path in self.runs.iterdir():
+                path.rename(self.root / f"rate-{n}")
+
+    def test_rate_limit_line_without_a_finished_reply_is_a_pause(self):
+        cases = {"empty reply": ("", 0), "no reply, failed": ("", 1), "cut-off reply": (GOOD_REPORT[:40], 1),
+                 "whole reply, failed": (GOOD_REPORT, 1)}
+        for n, (name, (reply, rc)) in enumerate(cases.items()):
+            with self.subTest(name=name):
+                got = self.codex(error(RATE_LINES[0]), reply=reply, rc=rc)
+                self.assertEqual(got, (75, "red", "quota-paused"), self.out)
+            for path in self.runs.iterdir():
+                path.rename(self.root / f"cut-{n}")
 
     def test_capacity_text_quoted_in_the_report_changes_nothing(self):
         report = GOOD_REPORT.replace("OUT OF SCOPE", f"The log said: ERROR: {CAPACITY} OUT OF SCOPE", 1)

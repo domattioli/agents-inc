@@ -62,7 +62,9 @@ class QuotaBlockedTest(DispatchBase):
         """fable F3: a bare 429 or "rate limit" on stderr of a clean, reported turn is noise."""
         shapes = {"traceback-line-429": 'Traceback (most recent call last):\n  File "x.py", line 429, in main\n',
                   "retried-429": "API Error (429 rate limit) · Retrying in 2 seconds... (attempt 1/10)\n",
-                  "retried-capacity": "ERROR: Selected model is at capacity. Please try again.\n"}  # D116
+                  "retried-capacity": "ERROR: Selected model is at capacity. Please try again.\n",  # D116
+                  "error-429": "ERROR: 429 Too Many Requests\n",
+                  "rate-limit-exceeded": "API Error: rate limit exceeded, retried\n"}
         for name, stderr in shapes.items():
             with self.subTest(name=name):
                 if self.runs.exists():
@@ -73,8 +75,7 @@ class QuotaBlockedTest(DispatchBase):
                 self.assertNotEqual(self.spec().get("reason"), "quota-paused")
 
     def test_green_turn_anchored_quota_lines_are_still_a_pause(self):
-        lines = ("ERROR: 429 Too Many Requests\n",
-                 "agents-inc run: codex terra hit a usage or rate limit; retry at unknown\n", QUOTA + "\n")
+        lines = ("agents-inc run: codex terra hit a usage or rate limit; retry at unknown\n", QUOTA + "\n")
         for stderr in lines:
             with self.subTest(stderr=stderr):
                 if self.runs.exists():
@@ -82,6 +83,23 @@ class QuotaBlockedTest(DispatchBase):
                     shutil.rmtree(self.runs)
                 rc, out, _ = self.dispatch(launch_result(GOOD_REPORT, rc=0, stderr="noise\n" + stderr))
                 self.assertEqual(rc, 75, out)
+
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
+    def test_rate_limit_before_a_finished_reply_without_a_count_names_its_own_fault(self):
+        self._check(launch_result("Done.\n", rc=0, stderr="ERROR: 429 Too Many Requests\n"), 1, "workers-spawned-missing")
+
+    @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
+    def test_rate_limit_with_an_error_result_or_a_failed_exit_is_still_a_pause(self):
+        line = "ERROR: 429 Too Many Requests\n"
+        cases = {"exit 0, error result": launch_result(GOOD_REPORT, rc=0, stderr=line, is_error=True),
+                 "non-zero exit after text": launch_result("Partial", rc=1, stderr=line),
+                 "empty reply": launch_result("", rc=0, stderr=line)}
+        for name, fake in cases.items():
+            with self.subTest(name=name):
+                if self.runs.exists():
+                    import shutil
+                    shutil.rmtree(self.runs)
+                self._check(fake, 75, "quota-paused")
 
     @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_failed_child_keeps_the_full_text_match(self):

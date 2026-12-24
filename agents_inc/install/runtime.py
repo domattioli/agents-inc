@@ -689,9 +689,11 @@ def build_codex_resume_argv(executable: Path, thread_id: str, message: str, mode
 LIMIT_PATTERN = r"usage limit|rate limit|too many requests|\b429\b"
 QUOTA_PATTERN = LIMIT_PATTERN + "|model is at capacity"
 QUOTA_RE = re.compile(QUOTA_PATTERN, re.IGNORECASE)
-# D116: Codex also prints "Selected model is at capacity" for a try that it repeats. After a finished reply (exit 0 and
-# some text) that line alone is no pause, so finished runs are matched against this pattern without it.
-LIMIT_RE = re.compile(LIMIT_PATTERN, re.IGNORECASE)
+# A CLI also prints a 429, a rate limit or "Selected model is at capacity" (D116) for a try that it repeats. After a
+# finished reply (exit 0 and some text) such a line is no pause, so a finished run is matched against a spent usage
+# limit only.
+SPENT_PATTERN = r"usage limit|hit a usage or rate limit"
+SPENT_RE = re.compile(SPENT_PATTERN, re.IGNORECASE)
 
 
 def kill_and_reap(proc) -> None:
@@ -954,7 +956,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
 
     # Check for usage/rate limit errors only in ERROR lines
     finished = result.returncode == 0 and bool(stdout.strip() or (host_tools and _said_something(result.stdout)))
-    limit_re = LIMIT_RE if finished else QUOTA_RE
+    limit_re = SPENT_RE if finished else QUOTA_RE
     for line in result.stderr.split('\n') + json_errors:
         stripped = line.lstrip()
         if stripped.startswith('ERROR:'):
