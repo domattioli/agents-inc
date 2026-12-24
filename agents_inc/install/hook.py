@@ -250,7 +250,7 @@ def _parse(s: str, i: int, mode: str):
         nonlocal word, delim, target, herestr
         if word is None: return
         if target:  # a redirection operand or heredoc delimiter: data, not a word of the command
-            target = False; _REDIR_TARGETS.append(word)
+            target = False; word.top = mode == ""; _REDIR_TARGETS.append(word)
             if delim is not None: pending.append((word.text, delim, word.quoted, cur)); delim = None
             elif herestr: _HEREDOC_BODIES.append((cur, word.text))
         else: cur.append(word)

@@ -169,9 +169,11 @@ export const register: Register = (on, options) => {
     const goesOn = (e as any).reason === 'clear' || (e as any).reason === 'resume'
     if (board.sessionId && ended === board.sessionId) {
       if (goesOn) {
-        const name = board.teamName
+        const { teamName, opened, closedByPerson } = board
         resetMem(board)
-        board.teamName = name
+        board.teamName = teamName
+        // The pane outlives a resume: one that the operator closed stays closed.
+        if ((e as any).reason === 'resume') Object.assign(board, { opened, closedByPerson })
         board.endedId = ended
         board.pollGen++
         $.ui.invalidate('ui.render')

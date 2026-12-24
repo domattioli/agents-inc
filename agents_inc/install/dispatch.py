@@ -1146,7 +1146,7 @@ def _denied_parts(command: str) -> tuple[list, list, list]:
     try: (cmds, ops, _), _ = hook._parse(command, 0, "")
     except ValueError: return [command.split()], [], []
     redirects = [op for op in ops if op in hook._REDIRECTS]
-    targets = [w.text for w in hook._REDIR_TARGETS[-len(redirects):]] if redirects else []
+    targets = [w.text for w in hook._REDIR_TARGETS if w.top]  # not those inside $( )
     writes = [t for op, t in zip(redirects, targets, strict=False)
               if op in (">", ">>", ">|", "&>", "&>>") and t != "/dev/null"]
     parts, assigned = [], []
@@ -1161,6 +1161,12 @@ def _denied_parts(command: str) -> tuple[list, list, list]:
             words = words[k:]
         if words and words[0]: parts.append(words)
     return parts, assigned, writes
+
+
+def _has_substitution(command: str) -> bool:
+    from . import hook
+    try: return bool(hook._parse(command, 0, "")[0][2])
+    except ValueError: return False
 
 
 def denied_bash_commands(payload) -> list[dict]:
@@ -1187,7 +1193,8 @@ def _denial_hint(command: str) -> str:
     for words in parts:
         prefix = _grant_prefix(words)
         if words[0] in _NEVER_A_PREFIX: continue
-        bad = rd.DANGER_RE.search(" ".join(words)) or rd.bash_allow_list([prefix])[1]
+        # `git -C` as a prefix would allow every git command, `git -C x push` too
+        bad = prefix.startswith("git -") or rd.DANGER_RE.search(" ".join(words)) or rd.bash_allow_list([prefix])[1]
         (refused if bad else prefixes).append(prefix)
     text = (f"to allow it add BASH_ALLOW {json.dumps(list(dict.fromkeys(prefixes)))} to the slots (the default allowlist does not change)"
             if prefixes else "no BASH_ALLOW entry can allow it")
@@ -1195,6 +1202,7 @@ def _denial_hint(command: str) -> str:
     if assigned: text += "; run it without " + " ".join(f"`{a}`" for a in assigned)
     if len(parts) > 1 or any(words[0] in _NEVER_A_PREFIX for words in parts):
         text += "; the delegate must send one plain command per Bash call, without cd (it starts in --cwd)"
+    if _has_substitution(command): text += "; the command inside $( ) or backticks is judged too: the delegate must run it as a call of its own"
     if writes:
         text += ("; BASH_ALLOW does not cover the redirect to " + ", ".join(f"`{w}`" for w in writes)
                  + ": that needs PERMISSION_MODE acceptEdits and a file under --cwd")

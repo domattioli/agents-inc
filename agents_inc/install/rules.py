@@ -79,7 +79,7 @@ RULES: dict[str, dict] = {
                       "remove the web promise and inline the fetched text in INPUTS, or dispatch to a Claude or Codex rung"),
     "free-run-precheck": _r("capability", "a free run passes its precheck before any provider call", "fix the named input or route and rerun"),
     "resume-refused": _r("capability", "a resume needs a recorded session and a --message", "agents-inc dispatch --resume <run-dir> --message <text>"),
-    "slots-unreadable": _r("render", "--slots names a readable JSON object", "write one JSON object to <repo>/.scratch/<task>/slots.json; agents-inc dispatch --print-template shows a valid file"),
+    "slots-unreadable": _r("render", "--slots names a readable JSON object", "write one JSON object to <repo>/.scratch/<task>/slots.json, in a git-ignored .scratch; agents-inc dispatch --print-template shows a valid file"),
     "slot-missing": _r("render", "every required slot is present and non-empty", "agents-inc dispatch --print-template shows every slot"),
     "placeholder-unfilled": _r("render", "no {{NAME}} placeholder may remain after render", "fill the named slot in the slots file"),
     "schema-invalid": _r("render", "the slots file matches dispatch_record.v1 (types and allowed values)",

@@ -110,7 +110,7 @@ class LedgerFoundationTest(unittest.TestCase):
                 self.assertEqual(load(ws).warnings, ["Line 2: invalid JSON"])
 
     def test_load_keeps_the_good_rows_around_a_damaged_line(self):
-        for damaged in (b"null", b"[1]", b'"text"', b'{"id": "x\xff'):
+        for damaged in (b"null", b"[1]", b'"text"', b'{"id": "x\xff', b'{"id": ["a"]}', b'{"id": "a", "timestamp": 5}'):
             with self.subTest(damaged=damaged):
                 d = Path(tempfile.mkdtemp()) / ".workerbees"
                 d.mkdir()

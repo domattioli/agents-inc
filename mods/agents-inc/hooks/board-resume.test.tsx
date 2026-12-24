@@ -5,9 +5,9 @@ import { TEAM_PREFIX } from './board-teams'
 
 const T0 = Date.UTC(2026, 10, 23, 12, 0, 0)
 
-async function start($: any, on: any, id: () => string) {
+async function start($: any, on: any, id: () => string, agents: object[] = []) {
   const store: Record<string, unknown> = {}
-  const w = { store, sets: [] as string[] }
+  const w = { store, sets: [] as string[], opens: [] as string[] }
   on('agent.register', (_$: any, e: any) => ({ value: { agent: `agents-inc:${e.name}` } }))
   on('tool.register', () => ({ value: {} }))
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
@@ -15,10 +15,10 @@ async function start($: any, on: any, id: () => string) {
   on('session.end', (_$: any, e: any) => ({ sessionId: e.sessionId }))
   on('ui.log', () => ({ value: undefined }))
   on('command.register', () => ({ value: { command: 'board' } }))
-  on('agent.list', () => ({ value: [] }))
+  on('agent.list', () => ({ value: agents }))
   on('fs.list', () => { throw new Error('ENOENT') })
   on('ui.invalidate', () => ({ value: undefined }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.open', (_$: any, e: any) => (w.opens.push(String(e.id)), { value: { isPlaced: true } }))
   on('process.spawn', async function* () {
     yield { stream: 'stdout' as const, text: JSON.stringify({ offered: false, models: [] }) }
     return { value: { code: 0, signal: null } }
@@ -63,4 +63,18 @@ test('an exit still stops the poll', async ($: any, on: any) => {
   await w.clock.advance(6000)
   expect(w.sets).toEqual([])
   expect(Object.keys(w.store)).toEqual([])
+})
+
+test('/resume does not open the Board again; /clear does', async ($: any, on: any) => {
+  let id = 'first'
+  const w = await start($, on, () => id, [{ id: 'a1', type: 'general-purpose', status: 'running', description: 'read the log' }])
+  expect(w.opens).toHaveLength(1)
+  await end($, 'first', 'resume') // the operator may have closed the pane by now
+  id = 'second'
+  await w.clock.advance(4100)
+  expect(w.opens).toHaveLength(1)
+  await end($, 'second', 'clear')
+  id = 'third'
+  await w.clock.advance(4100)
+  expect(w.opens).toHaveLength(2)
 })

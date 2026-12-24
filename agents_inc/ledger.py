@@ -506,7 +506,7 @@ def load(workspace: Path) -> Ledger:
                                     **_new_fields(data, existing)
                                 )
                                 nodes[node_id] = node
-                    except ValueError:  # JSONDecodeError is a ValueError
+                    except (ValueError, TypeError):  # not JSON, or a field of a type that no ledger row has
                         warnings.append(f"Line {line_num}: invalid JSON")
         except OSError as e:
             warnings.append(f"Failed to read ledger file: {e}")

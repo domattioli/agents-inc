@@ -500,8 +500,9 @@ def _dual_write_decision(workspace: Path, decision: Decision, run_id: str, node_
             store.insert_decision(decision.decision_id, node_id, decision.reason_code,
                                  reason=None, policy_version=decision.policy_version,
                                  created_at=now)
-        except sqlite3.IntegrityError:
-            pass
+        except sqlite3.IntegrityError:  # a run stopped after it was allowed: the row takes the new code, as in control.sqlite
+            store.conn.execute("UPDATE decision SET reason_code=?, policy_version=?, created_at=? WHERE decision_id=?",
+                               (decision.reason_code, decision.policy_version, now, decision.decision_id))
 
         for ordinal, rule in enumerate(rules):
             try:

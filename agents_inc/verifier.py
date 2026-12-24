@@ -26,6 +26,8 @@ def _quote_pattern(quote: str) -> str:
     before, after = r"(?<!\w)", r"(?!\w)"
     if re.match(r"\w", quote[0]):
         before += r"(?<!\w[-‐‑])"  # hyphen-minus, hyphen, non-breaking hyphen
+    if re.match(r"(?:t|s|re|ve|ll|d|m)\b", quote):
+        before += r"(?<!\w['’])"  # the end of can't, they're
     if quote[0].isdigit():
         before += r"(?<!\d[.,:/–])(?<![-−])(?<! \.)"  # 1,500  1.3  1/2  10–20  -5  .5
     if re.match(r"\w", quote[-1]):
@@ -69,11 +71,18 @@ def check_draft(draft: str, anchored: set[str]) -> dict:
     Returns:
         Dict with: sentences (int), cited (int), uncited_sentences (list), bad_citations (list)
     """
-    # Split sentences on .!? followed by space, and before each list item: an item often has no end
-    # punctuation, and would hide behind the citation of the next one. A lead-in line ending in ":" stays
-    # with its first item.
-    sentences = re.split(r"(?<=[.!?])\s+|(?<![:\s])\s*\n\s*(?=[-*+•]\s)", draft.strip())
-    sentences = [s for s in sentences if s.strip()]
+    # Split before each list item, then on .!? followed by space: an item often has no end punctuation, and would
+    # hide behind the citation of the next one. A line ending in ":" stays with the item it leads in: any item for
+    # plain text, only a deeper one for a list item.
+    blocks: list[str] = []
+    for block in re.split(r"\s*\n(?=[ \t]*[-*+•]\s)", draft.strip("\n")):
+        lead = re.match(r"([ \t]*)[-*+•]\s", blocks[-1]) if blocks else None
+        indent = len(block) - len(block.lstrip())
+        if blocks and blocks[-1].rstrip().endswith(":") and (lead is None or indent > len(lead[1])):
+            blocks[-1] += "\n" + block
+        else:
+            blocks.append(block)
+    sentences = [s.strip() for b in blocks for s in re.split(r"(?<=[.!?])\s+", b) if s.strip()]
 
     uncited = []
     bad_cites = set()

@@ -600,6 +600,10 @@ class GatewayTest(unittest.TestCase):
                 rows = {tuple(r) for r in conn.execute("SELECT allowed, reason_code FROM decisions WHERE run_id='run-1'")}
                 conn.close()
                 self.assertEqual(rows, {(0, code)})
+                copy = sqlite3.connect(Path(d) / ".workerbees" / "workerbees.db")
+                codes = {r[0] for r in copy.execute("SELECT reason_code FROM decision")}
+                copy.close()
+                self.assertEqual(codes, {code})  # the normalized copy never says ALLOWED either
         self.assertEqual(fake_runner.call_count, 0)
 
 

@@ -266,7 +266,8 @@ function whyOf(run: Record<string, any>): string {
 export function runFrom(name: string, f: { runJson?: string; slotsJson?: string; events?: string }, newest: number | undefined): RunRec {
   const run = parseObj(f.runJson)
   const slots = parseObj(f.slotsJson)
-  let outcome = run.outcome == null ? '' : String(run.outcome)
+  // A resumed run keeps its older outcome while `active_turn` is set: it is running, not ended.
+  let outcome = run.outcome == null || run.active_turn ? '' : String(run.outcome)
   let kind = run.kind == null ? '' : String(run.kind)
   if (!outcome && f.events) {
     for (const line of f.events.split('\n').reverse()) {

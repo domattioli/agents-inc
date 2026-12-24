@@ -2,7 +2,7 @@
 // Host loader rule: `$` appears only as `$.noun.event(...)` at call sites; never passed, bound or read as a value, and
 // every event name is a literal. The poll that feeds it starts in mod.ts's session.start (one registration per event).
 import type { Register } from 'claude-code'
-import { alias, board, buildBoard, clearHold, noteHold, RUNS, STOP_TEXT } from './board-model'
+import { alias, board, buildBoard, clearHold, clip, noteHold, RUNS, STOP_TEXT } from './board-model'
 import { extractMainTurnAnswer, ingestTurn, itemKey } from './board-items'
 import { keyAction, renderBoard } from './board-render'
 import { afterFill, closesOnSubmit, regionLines, replyText } from './board-reply'
@@ -320,7 +320,7 @@ export const register: Register = on => {
         : []
     // Host fact: no API returns the keys to the composer (ui.focus only moves the ring inside the pane; a re-open cannot
     // drop focus). After a fill the Board keeps the keys until the operator presses Escape.
-    const footer = board.fillHint ? 'Esc, then type' : item ? `1-${Math.max(3, item.options.length)} fill reply  x close` : run ? `${r.footer}  x close` : r.footer
+    const footer = board.fillHint ? 'Esc, then type' : item ? `1-${Math.max(3, item.options.length)} fill reply  x close` : run ? `${clip(r.footer, columns - 9)}  x close` : r.footer
     const spans = (line: Line, key: string) =>
       line.length === 0 ? (
         <Text key={key}> </Text>

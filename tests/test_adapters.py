@@ -105,6 +105,11 @@ class AdapterTest(unittest.TestCase):
                 with self.subTest(message=message, warning=warning):
                     self.assertEqual(self._failing_cli(message, warning), "paused")
 
+    def test_run_worker_does_not_pause_on_quota_words_of_an_answer(self):
+        for answer in ("The rate limit section is missing.", "see issue 429", "The docs say: you've hit your limit"):
+            with self.subTest(answer=answer):
+                self.assertEqual(self._failing_cli(answer, "Traceback: TypeError in parser"), "failed")
+
     def test_run_worker_reads_429_only_as_a_whole_number(self):
         self.assertEqual(self._failing_cli("", "API Error: 429"), "paused")
         self.assertEqual(self._failing_cli("", "TypeError at bundle.js line 14291"), "failed")

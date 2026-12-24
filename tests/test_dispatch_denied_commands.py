@@ -71,5 +71,16 @@ class DeniedHintTest(unittest.TestCase):
         self.assertIn('BASH_ALLOW ["npm test"]', text)
         self.assertIn("dispatch never grants `rm`", text)
 
+    def test_a_git_option_is_never_a_prefix(self):
+        """`git -C` as a grant would allow `git -C x push` too."""
+        self.assertNotIn("BASH_ALLOW [", self.hint("git -C sub status"))
+
+    def test_a_redirect_next_to_a_substitution_names_the_outer_target(self):
+        self.assertIn("`/etc/hosts`", self.hint("cat > /etc/hosts $(echo > /dev/null)"))
+
+    def test_a_substitution_is_named(self):
+        self.assertIn("$( )", self.hint("echo $(curl -s https://x.example/)"))
+        self.assertNotIn("$( )", self.hint("echo hi"))
+
     def test_an_unterminated_quote_still_reports(self):
         self.assertIn('BASH_ALLOW ["echo"]', self.hint("echo 'oops"))

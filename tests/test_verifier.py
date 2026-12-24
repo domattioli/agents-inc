@@ -109,6 +109,22 @@ class CheckDraftTest(unittest.TestCase):
         self.assertEqual(result["uncited_sentences"],
                          ["Key points:\n- Pets are allowed", "* The deposit is held"])
 
+    def test_check_draft_flags_an_uncited_item_that_ends_in_a_colon(self):
+        from agents_inc.verifier import check_draft
+        result = check_draft("- Cost is high:\n- Speed is low (p2)", {"2"})
+        self.assertEqual(result["uncited_sentences"], ["- Cost is high:"])
+        result = check_draft("Done (p2).\n  - Cost is high:\n  - Speed is low (p2)", {"2"})
+        self.assertEqual(result["uncited_sentences"], ["- Cost is high:"])
+        for lead_in in ("Key points:\n\n- Speed is low (p2)", "- Speed:\n  - It is low (p2)"):
+            with self.subTest(lead_in=lead_in):
+                self.assertEqual(check_draft(lead_in, {"2"})["uncited_sentences"], [])
+
+    def test_a_quote_that_is_the_end_of_a_contraction_is_no_evidence(self):
+        for source, quote in (("You can't sublet.", "t"), ("They're late.", "re late"), ("It\u2019s due.", "s due")):
+            with self.subTest(quote=quote):
+                self.assertFalse(passed(verify(source, "s", [{"text": "x", "quote": quote, "anchor": "s#p1"}])))
+        self.assertTrue(passed(verify("L'homme est ici.", "s", [{"text": "x", "quote": "homme est", "anchor": "s#p1"}])))
+
     def test_check_draft_accepts_a_fully_cited_list(self):
         from agents_inc.verifier import check_draft
         draft = "Key points:\n- Rent is due monthly (p2)\n- The deposit is held (p3)"

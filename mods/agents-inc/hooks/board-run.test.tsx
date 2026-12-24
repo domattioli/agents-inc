@@ -306,3 +306,25 @@ test('the recorded reason: detail, a check that did not start, a silent check, a
   expect(why({ outcome: 'cancelled' })).toBe('')
   expect(why({})).toBe('')
 })
+
+test('a resumed run is running, whatever its older outcome: a row in WORKING with stop', () => {
+  for (const outcome of ['green', 'red']) {
+    const m = newMem()
+    m.runs[A] = runFrom(A, { runJson: runFile(A, 'luna', { outcome, reason: 'timeout', active_turn: 2 }) }, T0)
+    const b = buildBoard(m, T0 + 1000)
+    expect(b.trouble).toEqual([])
+    expect(b.working.map(e => e.actions)).toEqual([['open', 'stop']])
+  }
+})
+
+test('with an open run region the footer of a lost run fits a pane of 34 columns', async ($, on) => {
+  const clock = await start($, on, world())
+  await clock.advance(6 * MIN) // lost: open, stop and dismiss
+  await pick($, 'luna')
+  await key($, 'o')
+  const ui = await mount($, 34)
+  const keys = String(((await ui.find({ type: 'Client' })) as any)?.props?.props?.keys)
+  await ui.unmount()
+  expect(keys).toContain('x close')
+  expect(keys.length).toBeLessThanOrEqual(34)
+})

@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agents_inc import ledger
 from agents_inc.control import Control
@@ -74,6 +75,18 @@ class AstraGroup3Tests(unittest.TestCase):
                 approval = control.request_approval("run1", "alice", "ship", "repo", "abc", "high", [], "2099-01-01T00:00:00Z")
                 self.assertTrue(control.decide_approval(approval, "bob", "approved", "2026-01-01T00:00:00Z"))
                 self.assertEqual(control.approval_status(approval), "approved")
+
+    def test_store_closes_an_unusable_database(self):
+        """An open connection keeps the file locked on Windows."""
+        opened, connect = [], sqlite3.connect
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "workerbees.db"
+            path.write_text("not a database", encoding="utf-8")
+            with mock.patch("sqlite3.connect", side_effect=lambda *a, **k: opened.append(connect(*a, **k)) or opened[-1]), \
+                    self.assertRaises(sqlite3.DatabaseError):
+                Store(path)
+            with self.assertRaisesRegex(sqlite3.ProgrammingError, "closed"):
+                opened[0].execute("SELECT 1")
 
     def test_row14_sqlite_mode_ignores_stale_jsonl(self):
         os.environ["WORKERBEES_STORE"] = "jsonl"
