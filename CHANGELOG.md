@@ -84,10 +84,10 @@ All notable changes to this project are recorded here. The format follows
 - The `up.sh` and `down.sh` scripts of `codex-bridge` keep the tunnel record across restarts, stop only processes they can identify, report "stopped" only when the process is gone, and keep a record they cannot read.
 - Session start stays inside its time budget: release verification and the stale-install check are bounded, a stale install is still reported when git is slow, and a skipped required check is named.
 - The check for duplicate MCP servers now runs only in `agents-inc doctor`, not at session start (#267).
-- Board: stop checks the agent again before sending and says what happened; a failed check is read from the reason code; a line says when dispatch runs are not visible.
+- Board: stop checks the agent again before sending and says what happened; a failed check is read from the reason code; a line says when dispatch runs are not visible; a control character in an agent description or a send answer no longer leaves the pane blank.
 - The DelegateAgent relay gives `agents-inc dispatch` the full `slots` and `cwd` paths that it checked, and names a bad one.
 - The old delegate pane, which a session can no longer open, reads the agent list and run files only while open. Before, it did so every second of every session (#192).
-- On macOS and Linux, a worker turn ends on time when another process keeps its pipes open, and the output already read is kept.
+- A turn with a slow live view or a pipe held open keeps the delegate's output, and says on stderr what was cut or stopped.
 - The `WORKERS SPAWNED` line is read more exactly by dispatch and the report lint: two lines that name the count must give the same count, a count of 0 takes only a `none` kind of note, a report inside a code fence is read only when that block holds the report itself, long notes are read fast, and the brief header says how to write the line.
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
