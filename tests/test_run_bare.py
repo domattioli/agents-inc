@@ -593,6 +593,18 @@ class Classification(RunBareBase):
         (self.ws / ".workerbees" / "authorization.json").write_text(json.dumps({"optional_providers": True}), encoding="utf-8")
         self.assertEqual(self.run_cls("confidential")[0], 0)
 
+    def test_the_refusal_names_the_grant_value(self):
+        _, err, _ = self.run_cls("confidential")
+        self.assertIn('with "optional_providers": true)', err)
+
+    def test_a_damaged_record_file_refuses_when_a_classification_is_given(self):
+        (self.paths.state / native.ALLOW_FILE).parent.mkdir(parents=True, exist_ok=True)
+        (self.paths.state / native.ALLOW_FILE).write_text("{", encoding="utf-8")
+        for value in ("public", "confidential"):
+            code, err, requests = self.run_cls(value)
+            self.assertEqual((code, requests), (3, []), value)
+            self.assertIn("records-damaged", err)
+
     def test_the_install_default_all_is_not_a_grant(self):
         native.write_default(self.paths, "mistral", "all")
         self.assertEqual(self.run_cls("confidential")[0], 3)

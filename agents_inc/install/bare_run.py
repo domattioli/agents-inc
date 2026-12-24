@@ -149,10 +149,12 @@ def run_bare(paths, args, stdin=None, out=None, err=None, env=None) -> int:
         _, source = native.effective_authorization(paths, provider, cwd)
         if source == "workspace-deny":
             return refuse(f"a native deny record covers {cwd} for {provider}; nothing was sent", EXIT_NOT_OFFERED)
+        if source == native.DAMAGED:
+            return refuse(f"{native.DAMAGED}: repair or remove {paths.state / native.ALLOW_FILE}; nothing was sent", EXIT_NOT_OFFERED)
         if classification == "confidential" and not (policy.is_authorized(Path(cwd)) or native.authorization(paths, provider, cwd)):
             return refuse(f"--classification confidential needs a workspace grant for {provider} in {cwd}; nothing was sent. "
                           f"Record one: agents-inc native allow {provider} --workspace {cwd} "
-                          f"(or {cwd}/.workerbees/authorization.json with optional_providers)", EXIT_NOT_OFFERED)
+                          f"(or {cwd}/.workerbees/authorization.json with \"optional_providers\": true)", EXIT_NOT_OFFERED)
 
     # 4. The run directory.
     try:
