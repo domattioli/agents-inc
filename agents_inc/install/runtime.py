@@ -955,7 +955,9 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     sys.stderr.flush()
 
     # Check for usage/rate limit errors only in ERROR lines
-    finished = result.returncode == 0 and bool(stdout.strip() or (host_tools and _said_something(result.stdout)))
+    turn_failed = json_mode and any(event.get("type") == "turn.failed" for event in _events(result.stdout))
+    finished = (result.returncode == 0 and not turn_failed
+                and bool(stdout.strip() or (host_tools and _said_something(result.stdout))))
     limit_re = SPENT_RE if finished else QUOTA_RE
     for line in result.stderr.split('\n') + json_errors:
         stripped = line.lstrip()

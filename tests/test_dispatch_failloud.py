@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import unittest
 from unittest import mock
@@ -104,6 +106,111 @@ class QuotaBlockedTest(DispatchBase):
     @unittest.skipIf(os.name == "nt", "dispatch pipeline requires POSIX process or sandbox support")
     def test_failed_child_keeps_the_full_text_match(self):
         self._check(launch_result("", rc=1, stderr="API Error (429 rate limit) giving up"), 75, "quota-paused")
+
+    def _claude(self, result=None, stderr="", rc=0, fields=None, after=""):
+        """One dispatch on a fake `claude`: an assistant line, then a `result` event when result or fields is given,
+        then `after` as written."""
+        events = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "working"}]}}]
+        if result is not None or fields is not None:
+            events.append({"type": "result", "result": result, "is_error": False, "session_id": "sess-1", **(fields or {})})
+        out, err, exe = self.root / "claude.out", self.root / "claude.err", self.root / "bin" / "claude"
+        out.write_text("".join(json.dumps(e) + "\n" for e in events) + after, encoding="utf-8")
+        err.write_text(stderr, encoding="utf-8")
+        exe.parent.mkdir(exist_ok=True)
+        exe.write_text(f'#!/bin/sh\ncat >/dev/null\ncat {shlex.quote(str(out))}\ncat {shlex.quote(str(err))} >&2\nexit {rc}\n',
+                       encoding="utf-8")
+        exe.chmod(0o755)
+        if self.runs.exists():
+            shutil.rmtree(self.runs)
+        with mock.patch.dict(os.environ, {"PATH": f"{exe.parent}{os.pathsep}{os.environ['PATH']}"}):
+            code, self.out, _ = self.main("--slots", str(self.slots()), "--model", "sonnet", "--cwd", str(self.repo),
+                                          "--run-dir", str(self.runs))
+        return code, self.spec().get("reason")
+
+    @unittest.skipIf(os.name == "nt", "a POSIX shell script stands for the claude CLI")
+    def test_claude_reply_that_did_not_finish_keeps_the_rate_limit_pause(self):
+        line = "ERROR: 429 Too Many Requests\n"
+        cases = {"no result event": {"stderr": line},
+                 "result is an API error": {"result": "API Error: 429 rate_limit_error"}}
+        for name, child in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(self._claude(**child), (75, "quota-paused"), self.out)
+
+    @unittest.skipIf(os.name == "nt", "a POSIX shell script stands for the claude CLI")
+    def test_claude_finished_reply_after_a_rate_limit_line_is_no_pause(self):
+        self.assertEqual(self._claude(GOOD_REPORT, "ERROR: 429 Too Many Requests\n"), (0, None), self.out)
+
+    @unittest.skipIf(os.name == "nt", "a POSIX shell script stands for the claude CLI")
+    def test_claude_report_that_talks_about_api_errors_is_finished(self):
+        line = "ERROR: 429 Too Many Requests\n"
+        for name, result in {"words": "API Error handling checked. Done.\nWORKERS SPAWNED: 0",
+                             "error form with a workers line": "API Error: 429 was retried.\nWORKERS SPAWNED: 0",
+                             "words only": "API Error handling checked. Done."}.items():
+            with self.subTest(name=name):
+                code, reason = self._claude(result, line)
+                self.assertNotEqual((code, reason), (75, "quota-paused"), self.out)
+
+    @unittest.skipIf(os.name == "nt", "a POSIX shell script stands for the claude CLI")
+    def test_claude_turn_without_a_successful_last_result_is_not_finished(self):
+        more = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "next"}]}})
+        cases = {"more events then cut": {"result": GOOD_REPORT, "after": more + '\n{"type": "assist'},
+                 "subtype error": {"result": GOOD_REPORT, "fields": {"subtype": "error_during_execution"}},
+                 "result null": {"fields": {"subtype": "success"}},
+                 "error form in brackets": {"result": "API Error (429 rate_limit_error)"}}
+        for name, child in cases.items():
+            with self.subTest(name=name):
+                got = self._claude(stderr="ERROR: 429 Too Many Requests\n", **child)
+                self.assertEqual(got, (75, "quota-paused"), self.out)
+
+    @unittest.skipIf(os.name == "nt", "a POSIX shell script stands for the claude CLI")
+    def test_claude_api_error_text_without_a_status_number_is_not_finished(self):
+        for result in ("API Error: Request rejected (429) · this may be a temporary capacity issue.",
+                       "API Error: Server error mid-response. The response above may be incomplete."):
+            with self.subTest(result=result):
+                got = self._claude(result, "ERROR: 429 Too Many Requests\n")
+                self.assertEqual(got, (75, "quota-paused"), self.out)
+
+    def test_longer_limit_notices_pause_a_finished_and_a_failed_run(self):
+        for notice in ("You've hit your weekly limit · resets Monday", "You've hit your Opus limit · resets 3pm",
+                       "You've hit your monthly spend limit", "5-hour limit reached ∙ resets 3pm"):
+            for rc in (0, 1):
+                with self.subTest(notice=notice, rc=rc):
+                    if self.runs.exists():
+                        shutil.rmtree(self.runs)
+                    self.dispatch(launch_result(notice, rc=rc, is_error=bool(rc)))
+                    self.assertEqual(self.spec().get("reason"), "quota-paused")
+
+    def test_a_finished_reply_without_a_workers_line_pauses_only_on_the_limit_notice(self):
+        cases = {"You've hit your usage limit · resets 8pm": True,
+                 'The CLI printed "You\'ve hit your weekly limit" and "5-hour limit reached" in the log.': False,
+                 "quota exceeded is the text the new test looks for.": False,
+                 "You've hit your stack limitations in this design.": False,
+                 "Claude AI usage limit reached|1760000000": True,
+                 'I added a test for the "usage limit reached" message.': False,
+                 "The docs say what happens when you've hit your limit and quota exceeded.": False}
+        for reply, paused in cases.items():
+            with self.subTest(reply=reply):
+                if self.runs.exists():
+                    shutil.rmtree(self.runs)
+                self.dispatch(launch_result(reply, rc=0))
+                self.assertEqual(self.spec().get("reason") == "quota-paused", paused)
+
+    def test_spent_window_lines_pause_a_run_that_did_not_finish(self):
+        for text in ("You've hit your weekly limit · resets Monday", "5-hour limit reached ∙ resets 3pm"):
+            with self.subTest(text=text):
+                if self.runs.exists():
+                    shutil.rmtree(self.runs)
+                self._check(launch_result(text, rc=1, is_error=True), 75, "quota-paused")
+
+    def test_a_finished_reply_that_quotes_a_spent_window_is_no_pause(self):
+        quote = 'The log said "You\'ve hit your weekly limit" and "5-hour limit reached".'
+        for name, report in {"report": GOOD_REPORT.replace("OUT OF SCOPE", quote + " OUT OF SCOPE", 1),
+                             "no workers line": quote + "\n"}.items():
+            with self.subTest(name=name):
+                if self.runs.exists():
+                    shutil.rmtree(self.runs)
+                self.dispatch(launch_result(report, rc=0))
+                self.assertNotEqual(self.spec().get("reason"), "quota-paused")
 
     def test_codex_429_through_dispatch_is_75(self):
         """run_codex prints the ERROR line and its own "hit a usage or rate limit" line, then returns 75."""

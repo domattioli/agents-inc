@@ -393,6 +393,15 @@ class EmptyReplyReasonTest(unittest.TestCase):
         self.assertNotIn("empty reply", err)
 
     @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
+    def test_host_tools_earlier_message_then_429_is_no_pause(self):
+        said = {"type": "item.completed", "item": {"type": "agent_message", "text": "{\"say\":\"\",\"tools\":[]}"}}
+        limit = {"type": "error", "message": "429 Too Many Requests"}
+        with mock.patch("agents_inc.free_health.report") as health:
+            rc, err = self._run_host_tools([{"type": "thread.started", "thread_id": "t1"}, said, limit])
+        self.assertEqual(rc, 0, err)
+        health.assert_not_called()
+
+    @unittest.skipIf(os.name == "nt", "Codex runtime profiles or executable fixtures require POSIX")
     def test_host_tools_empty_final_message_with_no_message_still_fails(self):
         blank = {"type": "item.completed", "item": {"type": "agent_message", "text": " "}}
         rc, err = self._run_host_tools([{"type": "thread.started", "thread_id": "t1"}, blank])

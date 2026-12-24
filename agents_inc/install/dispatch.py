@@ -1085,7 +1085,8 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
         rc, stdout, stderr = _stream_run(proc, prompt, limit, (lambda ln: sink.line("claude", ln)) if sink else None,
                                          mark=TIMEOUT_MARK)
         text, session, is_error, usage = parse_claude_output(stdout)
-        return {"rc": rc, "stdout": text, "stderr": stderr, "argv": argv, "session_id": session,
+        finished = claude_turn_finished(stdout)
+        return {"rc": rc, "stdout": text, "stderr": stderr, "argv": argv, "session_id": session, "finished": finished,
                 "is_error": is_error, "usage": usage, "denied_commands": denied_bash_commands(claude_result_payload(stdout))}
     from .cli import _efforts, _paths
     from .receipt import InstallReceipt
@@ -1222,6 +1223,25 @@ def claude_result_payload(stdout: str):
     try: data = json.loads(stdout)
     except (ValueError, TypeError): return None
     return data if isinstance(data, dict) and "result" in data else None
+
+
+def claude_turn_finished(stdout: str) -> bool:
+    """True when the last `result` event carries a successful reply and no assistant event follows it.
+
+    A reply in the CLI's API error form is not successful, unless it also has a WORKERS SPAWNED line (a report).
+    """
+    payload = claude_result_payload(stdout)
+    if payload is None or payload.get("subtype") not in (None, "success"):
+        return False
+    text = payload.get("result")
+    if not isinstance(text, str) or (_API_ERROR_RE.match(text) and parse_workers_spawned(text) is None):
+        return False
+    for line in reversed((stdout or "").splitlines()):
+        try: kind = json.loads(line).get("type")
+        except (ValueError, TypeError, AttributeError): continue
+        if kind == "result": break
+        if kind == "assistant": return False
+    return True
 
 
 def parse_claude_output(stdout: str) -> tuple:
@@ -1648,7 +1668,14 @@ def _last_line(text: str) -> str:
 # The Claude phrases plus run_codex's own pattern (429, too many requests, usage/rate limit), shared from runtime.py.
 _CLAUDE_SPENT = r"hit your (?:session |usage )?limit|usage limit reached|quota exceeded"
 CLAUDE_SPENT_RE = re.compile(_CLAUDE_SPENT, re.I)
-QUOTA_RE = re.compile(_CLAUDE_SPENT + "|rate limit exceeded|" + QUOTA_PATTERN, re.I)
+_API_ERROR_RE = re.compile(r"\s*API Error(?::| \()")
+_HIT_LIMIT = r"hit your (?:\S+ ){0,3}limit\b"  # session, usage, weekly, a model name, "monthly spend"
+# A reply that opens with the CLI's own limit notice is that notice; the same words later in a reply are prose.
+_LIMIT_NOTICE_RE = re.compile(r"\s*(?:You(?:'ve|’ve| have) " + _HIT_LIMIT
+                              + r"|Claude (?:AI )?usage limit reached|\d+-hour limit reached)", re.I)
+# The weekly and 5-hour texts count only for a reply that did not finish; a finished reply may quote them.
+QUOTA_RE = re.compile(_CLAUDE_SPENT + "|" + _HIT_LIMIT + r"|(?:hour|weekly) limit reached|rate limit exceeded|"
+                      + QUOTA_PATTERN, re.I)
 # For a finished reply: a spent limit only, not a 429, a rate limit or a capacity line of a try that was repeated.
 SPENT_RE = re.compile(_CLAUDE_SPENT + "|" + SPENT_PATTERN, re.IGNORECASE)
 
@@ -1952,15 +1979,19 @@ def _finish(spec: dict, run_dir: Path, out_path: Path, result: dict, home_repo: 
     is_error = bool(result.get("is_error"))
     spec["is_error"] = is_error
     failed = result["rc"] != 0 or is_error
-    # stderr always; stdout only when the child failed or sent no WORKERS SPAWNED line (a compliant report may quote the text)
-    text = stderr[-4000:] + ("\n" + stdout[-4000:] if failed or parse_workers_spawned(stdout) is None else "")
+    unfinished = failed or result.get("finished") is False  # only the Claude launch reports "finished"
+    # stderr always; stdout only when the reply did not finish or sent no WORKERS SPAWNED line (a compliant report may quote it)
+    text = stderr[-4000:] + ("\n" + stdout[-4000:] if unfinished or parse_workers_spawned(stdout) is None else "")
     cls = free_launch.Classification(None)
     if free:  # a free reply is data: only the wrapper's stderr of a failed call can mean quota or blocked
         text = stderr[-4000:] if failed else ""
         cls = free_launch.classify_rc(result["rc"], stdout, stderr, spec.get("model")) if failed else cls
         quota = cls.reason == "quota-paused" or bool(QUOTA_RE.search(text))
-    elif failed or parse_workers_spawned(stdout) is None:  # a finished reply is no rate or capacity pause, report or not
-        quota = bool((SPENT_RE if not failed and stdout.strip() else QUOTA_RE).search(text))
+    elif unfinished or parse_workers_spawned(stdout) is None:  # a finished reply is no rate or capacity pause, report or not
+        if not unfinished and stdout.strip():
+            quota = bool(SPENT_RE.search(stderr[-4000:]) or _LIMIT_NOTICE_RE.match(stdout))
+        else:
+            quota = bool(QUOTA_RE.search(text))
     else:  # clean turn with a report: only an anchored stderr line that says a limit is spent counts
         quota = any(("hit a usage or rate limit" in ln or CLAUDE_SPENT_RE.search(ln)
                      or (ln.startswith("ERROR:") and SPENT_RE.search(ln))) for ln in stderr[-4000:].splitlines())

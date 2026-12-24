@@ -109,6 +109,10 @@ class CapacityTest(DispatchBase):
             for path in self.runs.iterdir():
                 path.rename(self.root / f"cut-{n}")
 
+    def test_a_failed_turn_is_not_finished_whatever_the_exit_code(self):
+        failed = {"type": "turn.failed", "error": {"message": RATE_LINES[0]}}
+        self.assertEqual(self.codex(failed, reply=GOOD_REPORT, rc=0), (75, "red", "quota-paused"), self.out)
+
     def test_capacity_text_quoted_in_the_report_changes_nothing(self):
         report = GOOD_REPORT.replace("OUT OF SCOPE", f"The log said: ERROR: {CAPACITY} OUT OF SCOPE", 1)
         self.assertEqual(self.codex({"type": "turn.completed"}, reply=report), (0, "green", None), self.out)
