@@ -93,8 +93,12 @@ def review(source_text: str, source_id: str, claims: list[dict], draft: str, wor
         payload = json.loads(_strip_fence(res.output))
         if not isinstance(payload, dict) or "verdicts" not in payload or "omissions" not in payload:
             return ReviewResult("unparsed", raw=res.output[-500:])
-        verdicts = list(payload.get("verdicts", []))
-        omissions = [str(o) for o in payload.get("omissions", [])]
+        verdicts, omissions = payload["verdicts"], payload["omissions"]
+        # Valid JSON can still hold null, text or an object where the prompt asks for a list.
+        if not isinstance(verdicts, list) or not isinstance(omissions, list) \
+                or not all(isinstance(v, dict) for v in verdicts):
+            return ReviewResult("invalid", raw=res.output[-500:])
+        omissions = [str(o) for o in omissions]
     except (json.JSONDecodeError, AttributeError):
         return ReviewResult("unparsed", raw=res.output[-500:])
 
@@ -109,7 +113,7 @@ def review(source_text: str, source_id: str, claims: list[dict], draft: str, wor
     claim_ids = []
     for v in verdicts:
         cid = v.get("claim")
-        if not isinstance(cid, int):
+        if not isinstance(cid, int) or isinstance(cid, bool):  # bool is an int in Python
             return ReviewResult("invalid", raw=res.output[-500:])
         claim_ids.append(cid)
 

@@ -1,6 +1,9 @@
 import re
 import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 from agents_inc import schema
 
 
@@ -170,6 +173,44 @@ class TestSchema(unittest.TestCase):
         # Verify the error message mentions mismatch
         error_msg = str(context.exception)
         self.assertIn("mismatch", error_msg.lower())
+
+    def _init_with_a_second_process(self, act):
+        """Run init on a new file and call act(second connection) before each statement of the first one."""
+        with tempfile.TemporaryDirectory() as d:
+            first, second = (sqlite3.connect(Path(d) / "workerbees.db") for _ in range(2))
+            try:
+                first.set_trace_callback(lambda _sql: act(second))
+                schema.init(first)
+                first.set_trace_callback(None)
+                return first.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+            finally:
+                first.close()
+                second.close()
+
+    def test_init_shows_other_connections_no_schema_or_all_of_it(self):
+        seen = set()
+        self._init_with_a_second_process(
+            lambda other: seen.add(other.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0]))
+        self.assertLessEqual(seen, {0, 42})
+
+    def test_init_accepts_a_schema_that_another_process_made_first(self):
+        calls = []
+
+        def other_wins(other):
+            calls.append(None)
+            if len(calls) == 3:  # PRAGMA, the look at sqlite_master, then the first statement that creates
+                schema.init(other)
+        self.assertEqual(self._init_with_a_second_process(other_wins), 42)
+
+    def test_init_that_fails_half_way_leaves_an_empty_database(self):
+        """A crash or a full disk during init must not leave a schema that every later start refuses."""
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        broken = {**schema._load(), "DDL": schema.DDL.replace("CREATE VIEW", "broken;\nCREATE VIEW", 1)}
+        with mock.patch.object(schema, "_LAZY", broken), self.assertRaises(sqlite3.OperationalError):
+            schema.init(conn)
+        schema.init(conn)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0], 42)
 
     def test_init_cleanly_idempotent_on_correct_schema(self):
         """init() must return cleanly when called on correctly initialized db."""

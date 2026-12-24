@@ -49,6 +49,8 @@ while [[ $i -le $# ]]; do
         --data*)
             i=$((i+1))
             data="${!i}"
+            # Like curl: @FILE sends the content of FILE, @- sends stdin.
+            if [[ "$data" == @* ]]; then data=$(cat "${data#@}"); fi
             ;;
         @*)
             file="${arg#@}"

@@ -42,8 +42,8 @@ def _shard_dir(root: Path, sha256: str) -> Path:
 
 
 def capture(workspace: Path, data: bytes, *, media_type: str = "text/markdown") -> Capture:
-    """Write data to the CAS, keyed by its sha256. Dedup: existing verified blob of the
-    same size is a no-op. Never raises -- any failure returns stored=False."""
+    """Write data to the CAS, keyed by its sha256. Dedup: an existing blob with the same
+    bytes only gets a new mtime. Never raises -- any failure returns stored=False."""
     sha256 = hashlib.sha256(data).hexdigest()
     size = len(data)
     try:
@@ -54,7 +54,8 @@ def capture(workspace: Path, data: bytes, *, media_type: str = "text/markdown") 
         blob_path = shard / sha256
         meta_path = shard / f"{sha256}.meta.json"
 
-        if blob_path.exists() and blob_path.stat().st_size == size:
+        if blob_path.exists() and blob_path.read_bytes() == data:
+            os.utime(blob_path)  # produced again now: purge() counts the age from the last capture
             return Capture(sha256=sha256, size=size, stored=True, backend="local")
 
         fd, tmp_name = tempfile.mkstemp(dir=str(shard), prefix=f".{sha256}.")
