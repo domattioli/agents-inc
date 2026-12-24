@@ -115,7 +115,7 @@ Consent is a label. It makes the outcome line honest. It is not a barrier agains
 
 ### API keys and workers
 
-A worker does not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them instead of a subscription login, list it in `~/.config/agents-inc/settings.json`. Merge it into the existing content.
+Workers of `agents-inc dispatch` and `agents-inc run` are not covered yet: they still inherit your environment as before (broker Workers get a minimal one). Workers of the other routes named below do not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them instead of a subscription login, list it in `~/.config/agents-inc/settings.json`. Merge it into the existing content.
 
 ```json
 {"worker_api_keys": ["ANTHROPIC_API_KEY"]}
