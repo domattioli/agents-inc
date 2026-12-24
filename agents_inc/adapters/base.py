@@ -42,8 +42,7 @@ def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | N
     vendor = getattr(cmd, "vendor", None)
     stop = worker_keys.blocked(vendor)
     if stop:
-        note = (f"{worker_keys.note(stop)}. Not started: {worker_keys.BASE_URL[vendor]} is set "
-                "and would receive the subscription login")
+        note = worker_keys.blocked_message(vendor, stop)
         return WorkerResult("failed", "", note, 126, note=note)
     try:
         p = _run(cmd, stdin_text, timeout, cwd)

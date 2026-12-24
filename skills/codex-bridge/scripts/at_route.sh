@@ -161,8 +161,29 @@ if [[ "$kind" == "claude" ]]; then
   # so the model cannot spend time reading files (#257).
   claude_tools="Read,Grep,Glob"
   if [[ "$checkin" == "1" ]]; then claude_tools=""; fi
-  AT_ROUTE_ACTIVE=1 run_with_timeout claude -p "$question" --model "$model" --tools "$claude_tools" --disallowedTools "Edit,Write,Bash,NotebookEdit" --strict-mcp-config \
-    >"$out_f" 2>"$err_f" </dev/null || rc=$?
+  # API keys reach Claude only when the settings file lists them (agents_inc/worker_keys.py, run by path).
+  here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+  keys="$here/../../../agents_inc/worker_keys.py"
+  [[ -f "$keys" ]] || keys="$here/../../../worker_keys.py"  # pip install
+  key_note="$(python3 -I "$keys" why claude 2>/dev/null || true)"
+  key_status=0
+  key_drop="$(python3 -I "$keys" drop claude 2>"$err_f")" || key_status=$?
+  if [[ "$key_status" -ne 0 && "$key_status" -ne 126 ]]; then
+    key_status=0
+    key_drop="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
+  fi
+  if [[ "$key_status" -eq 126 ]]; then
+    rc=126
+  else
+    (
+      for name in $key_drop; do unset "$name"; done
+      AT_ROUTE_ACTIVE=1 run_with_timeout claude -p "$question" --model "$model" --tools "$claude_tools" --disallowedTools "Edit,Write,Bash,NotebookEdit" --strict-mcp-config \
+        >"$out_f" 2>"$err_f" </dev/null
+    ) || rc=$?
+    if [[ "$rc" -ne 0 && -n "$key_note" ]]; then
+      echo "$key_note" >>"$err_f"
+    fi
+  fi
 elif [[ "$kind" == "gemini" ]]; then
   AT_ROUTE_ACTIVE=1 run_with_timeout "$SCRIPT_DIR/gask.sh" --tier digest "$question" \
     >"$out_f" 2>"$err_f" </dev/null || rc=$?

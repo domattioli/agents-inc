@@ -1,7 +1,7 @@
 """Which API keys and tokens a worker process gets. By default none of the names below; the operator lists the ones to pass
 in `worker_api_keys` in ~/.config/agents-inc/settings.json. There is no environment switch."""
 from __future__ import annotations
-import difflib, json, os, re
+import difflib, json, os, re, sys
 from pathlib import Path
 from typing import Mapping
 
@@ -95,3 +95,55 @@ def note(names: list) -> str:
     line = (f"{NOTE}: {', '.join(names)} withheld from workers; with no other login, list it in {SETTING} "
             "(~/.config/agents-inc/settings.json)")
     return "; ".join([line, *problems()])
+
+
+def blocked_message(vendor: str, names: list) -> str:
+    """What a worker that is not started says."""
+    return f"{note(names)}. Not started: {BASE_URL[vendor]} is set and would receive the subscription login"
+
+
+# Words that a CLI uses when it has no usable sign-in.
+_SIGN_IN = re.compile(r"not logged in|/login|log ?in|sign.?in|unauthori[sz]ed|\b401\b|authenticat|api.?key|credential|"
+                      r"WB_CODEX_AUTH", re.I)
+
+
+def add_note(stderr: str, line: str = "", reply: str = "") -> str:
+    """stderr with the note line. A status line shows only the first line, so the note leads when the failure reads
+    like a missing sign-in, or says nothing else. Without `line`, a note that stderr already holds is placed."""
+    kept = []
+    for each in (stderr or "").splitlines():
+        if each.startswith(NOTE):
+            line = line or each
+        else:
+            kept.append(each)
+    if not line:
+        return stderr
+    rest = "\n".join(kept).strip("\n")
+    if not rest.strip():
+        return f"{line}\n"
+    return f"{line}\n{rest}\n" if _SIGN_IN.search(f"{rest}\n{reply}") else f"{rest}\n{line}\n"
+
+
+def main(argv: list) -> int:
+    """For shell scripts, which run this file by path. `drop VENDOR` prints the names to unset before the worker,
+    or exits 126 when the worker must not start. `why VENDOR` prints the note for a failed worker. No values."""
+    mode, vendor = argv
+    vendor = vendor if vendor in BASE_URL else None
+    if mode == "why":
+        names = withheld(vendor) if vendor else []
+        if names:
+            print(note(names))
+        return 0
+    stop = blocked(vendor) if vendor else []
+    if stop:
+        print(blocked_message(vendor, stop), file=sys.stderr)
+        return 126
+    env = env_for(vendor)
+    for name in sorted(WITHHELD):
+        if name in os.environ and name not in env:
+            print(name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

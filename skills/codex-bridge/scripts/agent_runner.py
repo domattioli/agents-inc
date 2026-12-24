@@ -22,6 +22,11 @@ from typing import Any
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+sys.path.append(str(SCRIPT_DIR.parents[2]))
+try:  # checkout or release bundle
+    from agents_inc import worker_keys
+except ImportError:  # pip install: this file is package data inside agents_inc
+    import worker_keys
 SCRIPTS_DIR = Path(os.environ.get("CODEX_BRIDGE_SCRIPTS_DIR", SCRIPT_DIR))
 STATE_DIR = Path(
     os.environ.get("CODEX_BRIDGE_AGENT_STATE_DIR", Path.home() / ".codex-bridge" / "agents")
@@ -636,7 +641,7 @@ def start_job(job: dict[str, Any]) -> None:
             stderr=subprocess.DEVNULL,
             start_new_session=True,
             close_fds=True,
-            env=os.environ.copy(),
+            env=worker_keys.env_for(None),  # no job needs an API key: ask.sh talks to the bridge
         )
     except OSError as error:
         job.update(status="failed", finished_at=now(), error=f"could not start worker: {error}")
@@ -662,7 +667,8 @@ def run_worker(job_id: str) -> int:
         job["status"] = "running" if attempt == 1 else "retrying"
         save_job(job)
         try:
-            completed = subprocess.run(make_command(job), text=True, capture_output=True, check=False)
+            completed = subprocess.run(make_command(job), text=True, capture_output=True, check=False,
+                                       env=worker_keys.env_for(None))
         except OSError as error:
             completed = None
             output, errors, code = "", str(error), 127

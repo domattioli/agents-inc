@@ -885,6 +885,14 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             refusal = chatgpt_login_refusal(executable, env, cwd, timeout_s)
             if refusal is not None:
                 return refusal  # the finally block removes the isolated home
+        from .. import worker_keys  # API keys reach Codex only when the settings file lists them
+        key_base = os.environ if env is None else env
+        if stop := worker_keys.blocked("codex", key_base):
+            sys.stderr.write(worker_keys.blocked_message("codex", stop) + "\n")
+            return 126
+        withheld_keys = worker_keys.withheld("codex", key_base)
+        if any(name in key_base for name in worker_keys.WITHHELD):  # else None still means "inherit"
+            env = worker_keys.env_for("codex", key_base)
         prompt = prompt_stream.read()  # text, never the stream: StringIO has no fileno
         extra = {}
         if resume_thread is not None:
@@ -957,6 +965,8 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     sys.stderr.write(result.stderr)
     if json_errors:
         sys.stderr.write("\n".join(json_errors) + "\n")
+    if withheld_keys and (result.returncode != 0 or not stdout.strip()):
+        sys.stderr.write(worker_keys.note(withheld_keys) + "\n")
     sys.stderr.flush()
 
     # Check for usage/rate limit errors only in ERROR lines

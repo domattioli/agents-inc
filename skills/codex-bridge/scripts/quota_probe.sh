@@ -23,6 +23,21 @@ if command -v codex &>/dev/null; then
   } | grep -qiE 'usage|limits?|status' 2>/dev/null || true
 fi
 
+# API keys reach Codex only when the settings file lists them (agents_inc/worker_keys.py, run by path).
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+KEYS="$SELF_DIR/../../../agents_inc/worker_keys.py"
+[[ -f "$KEYS" ]] || KEYS="$SELF_DIR/../../../worker_keys.py"  # pip install
+KEY_NOTE="$(python3 -I "$KEYS" why codex 2>/dev/null || true)"
+KEY_STATUS=0
+KEY_DROP="$(python3 -I "$KEYS" drop codex)" || KEY_STATUS=$?
+if [[ $KEY_STATUS -eq 126 ]]; then
+  echo "QUOTA_UNKNOWN worker not started"
+  exit 1
+elif [[ $KEY_STATUS -ne 0 ]]; then
+  KEY_DROP="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
+fi
+for name in $KEY_DROP; do unset "$name"; done
+
 # Step (b): Send minimal probe to check quota status
 output=$(echo "reply PONG" | codex exec -m "$MODEL" -s read-only --skip-git-repo-check - 2>&1 || true)
 
@@ -41,6 +56,7 @@ if echo "$output" | grep -q "PONG"; then
 fi
 
 # Unknown response
+if [[ -n "$KEY_NOTE" ]]; then echo "$KEY_NOTE" >&2; fi
 last_line=$(echo "$output" | tail -1)
 echo "QUOTA_UNKNOWN $last_line"
 exit 1

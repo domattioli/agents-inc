@@ -115,7 +115,7 @@ Consent is a label. It makes the outcome line honest. It is not a barrier agains
 
 ### API keys and workers
 
-Workers of `agents-inc dispatch` and `agents-inc run` are not covered yet: they still inherit your environment as before (broker Workers get a minimal one). Workers of the other routes named below do not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them instead of a subscription login, list it in `~/.config/agents-inc/settings.json`. Merge it into the existing content.
+Workers do not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them instead of a subscription login, list it in `~/.config/agents-inc/settings.json`. Merge it into the existing content.
 
 ```json
 {"worker_api_keys": ["ANTHROPIC_API_KEY"]}
@@ -123,7 +123,7 @@ Workers of `agents-inc dispatch` and `agents-inc run` are not covered yet: they 
 
 A Claude worker can get only the two `ANTHROPIC_` names, and a Codex worker only the two others. Use of a listed key can be billed. `CLAUDE_CODE_OAUTH_TOKEN` is a subscription login and still passes. There is no environment switch. A worker that fails while a name was withheld from it prints `WB_API_KEY_NOT_PASSED` with that name. When `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` is set and the worker would get none of the names you have set for it, it is not started, because its subscription login would go to that address. A wrong value or an unknown name in `worker_api_keys` is reported in the same message, a list entry by its position. The handling of `ANTHROPIC_AUTH_TOKEN` and `CODEX_API_KEY` is tested with stub programs only, not against the real CLIs.
 
-This covers the brief pipeline, reviewer, gateway and the bench in `agents_inc/bench.py`. `tools/delegation_bench.py` passes your environment on unchanged. The `dispatch` and `run` commands do not apply the setting yet. Broker Workers cannot sign in with a key, even when it is listed, so a user with only a key cannot use them.
+This covers `agents-inc dispatch` (the Lead too) and `agents-inc run`, the free-provider wrappers, the brief pipeline, reviewer, gateway, the bench in `agents_inc/bench.py`, and the codex-bridge server, job runner, agent scripts and probes. `agents-inc doctor` says which of the four names are set and whether each is passed or withheld. `tools/delegation_bench.py` and a session that you or your host start yourself get your environment unchanged. Broker Workers cannot sign in with a key, even when it is listed, so a user with only a key cannot use them. An isolated Codex run also needs the file login of `codex login`. The free providers' own keys are not affected.
 
 ### Hooks this installs
 

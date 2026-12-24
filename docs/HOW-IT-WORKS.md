@@ -256,9 +256,8 @@ ask_mistral: API error: Not enough capacity available for this request, please r
   - **Dispatch**
     - Name forbidden paths explicitly in every dispatch.
   - **Worker environment**
-    - The brief pipeline, reviewer, gateway and bench launches withhold `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` and `CODEX_API_KEY` from workers.
+    - Workers agents-inc starts do not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. The routes are listed in the README.
     - `worker_api_keys` in `~/.config/agents-inc/settings.json` passes a listed name to a worker of its own vendor.
-    - The `dispatch` and `run` commands do not apply this yet.
   - **Exposure**
     - If an operator pastes a live key into chat, recommend rotation and continue using the file.
 

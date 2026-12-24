@@ -445,12 +445,20 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
     elif net_probe(): items.append(DoctorItem("dispatch-path", True, "now", "pass", "api.anthropic.com:443 reachable (no model call)"))
     else: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test",
                                   "api.anthropic.com:443 not reachable from here; check with `agents-inc doctor` from a normal terminal"))
+    from .. import worker_keys  # names only, never a value
+    passed = worker_keys.listed()
+    present = {name: "passed" if name in passed else "withheld" for _, name in worker_keys.VENDOR_KEYS if os.environ.get(name)}
+    items.append(DoctorItem("worker-keys", False, "now", "pass",
+                            ", ".join(f"{name} {state}" for name, state in present.items()) or "no API key or token set"))
     live = None
     if live_model and not codes and receipt.codex_path is not None:
         models = json.loads((release / "agents_inc/models.json").read_text(encoding="utf-8")).get("models", {})
         efforts = {slug: row["supported_efforts"] for slug, row in models.items() if row.get("provider") == "codex" and "supported_efforts" in row}
         argv = build_codex_argv(receipt.codex_path, live_model, "medium", Path.cwd(), efforts)
-        completed = runner(argv, input="Reply PONG", text=True, capture_output=True, env=worker_env(str(receipt.codex_path)), check=False)
+        live_env = worker_env(str(receipt.codex_path))  # holds no key; add the listed Codex names, as a Codex worker gets them
+        live_env.update({name: os.environ[name] for vendor, name in worker_keys.VENDOR_KEYS
+                         if vendor == "codex" and name in passed and os.environ.get(name)})
+        completed = runner(argv, input="Reply PONG", text=True, capture_output=True, env=live_env, check=False)
         output = (completed.stdout or "") + (completed.stderr or "")
         code = "READY" if completed.returncode == 0 and "PONG" in output else ("WB_AUTH_REQUIRED" if "auth" in output.lower() or "login" in output.lower() else "WB_MODEL_UNAVAILABLE")
         live = {"code": code, "executable": str(receipt.codex_path), "isolated": True}
