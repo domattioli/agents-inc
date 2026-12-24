@@ -37,6 +37,7 @@ RAW=false
 OASK_TIMEOUT="${OASK_TIMEOUT:-180}"
 OASK_CONNECT_TIMEOUT="${OASK_CONNECT_TIMEOUT:-10}"
 PROMPT=""
+export -n PROMPT  # Linux starts no program with a variable or argument over 128 KB, and a prompt can be larger
 DECLARE_FILES=()
 DECLARE_GLOBS=()
 RESOLVED_FILES=()
@@ -187,9 +188,7 @@ if (( ${#DECLARE_GLOBS[@]} )); then
 fi
 
 # Build request body with python3
-export PROMPT
 export MODEL
-export RESOLVED_FILES_JSON
 
 RESOLVED_FILES_JSON=$(python3 -c "
 import json
@@ -210,13 +209,17 @@ print(json.dumps(files))
 " "${RESOLVED_FILES[@]:-}")
 
 # Build API request body
-BODY=$(python3 << 'PYTHON'
+# The prompt goes to python on file descriptor 3: never in the environment (size limit) and never in a file on disk.
+# The attached files go the same way on file descriptor 4.
+BODY=$(python3 3< <(printf '%s' "$PROMPT") 4< <(printf '%s' "$RESOLVED_FILES_JSON") << 'PYTHON'
 import json
 import os
 import sys
 
-prompt_text = os.environ["PROMPT"]
-files_json = os.environ["RESOLVED_FILES_JSON"]
+with open(3, encoding="utf-8", errors="replace", newline="") as f:
+    prompt_text = f.read()
+with open(4, encoding="utf-8") as f:
+    files_json = f.read()
 
 try:
     files = json.loads(files_json)
@@ -254,7 +257,7 @@ HTTP_CODE=$(curl -sS -w "%{http_code}" -o "$OASK_RESPONSE_FILE" \
   -H "Authorization: Bearer $OPEN_ROUTER_API_KEY" \
   -H "X-Title: codex-bridge" \
   -X POST https://openrouter.ai/api/v1/chat/completions \
-  -d "$BODY")
+  --data-binary @- < <(printf '%s' "$BODY"))
 
 RESPONSE=$(cat "$OASK_RESPONSE_FILE")
 OASK_REPORT_STATUS="$HTTP_CODE"

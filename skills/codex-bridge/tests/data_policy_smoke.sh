@@ -98,7 +98,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 [[ -z "${CURL_ARGS_FILE:-}" ]] || printf '%s\n' "${args[@]}" > "$CURL_ARGS_FILE"
-cp "${body#@}" "$CAPTURE_FILE"
+cat "${body#@}" > "$CAPTURE_FILE"
 printf '%s' '{"candidates":[{"content":{"parts":[{"text":"ok"}]}}],"usageMetadata":{}}' > "$output"
 printf '200'
 SH
