@@ -358,6 +358,13 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
             text += f"{'' if not text or text.endswith(chr(10)) else chr(10)}{note}\n"
         return text
 
+    def tell_end() -> None:
+        if on_end is not None and proc.returncode is not None:
+            try:
+                on_end()
+            except Exception:
+                pass  # like on_start: a failing hook never costs the run
+
     members = False  # the group still has members after the leader was reaped
     try:
         if viewer is not None:
@@ -387,8 +394,7 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
                 proc.wait(timeout=10)
         else:
             members = _group_has_members(proc.pid)
-        if on_end is not None and proc.returncode is not None:
-            on_end()
+        tell_end()
         finish(DRAIN_CAP_S)
         # members of the child's own group that still hold a pipe
         stopped = drain.gave_up and members and _group_has_members(proc.pid) and _kill_group(proc)
@@ -412,6 +418,7 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
         elif members and _group_has_members(proc.pid):
             _kill_group(proc)
             members = False
+        tell_end()
         finish(0)
         if viewer is not None:
             viewer.close(0)

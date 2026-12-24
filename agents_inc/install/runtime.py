@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 from .paths import codex_home
-from .live_events import _stream_run
+from .live_events import STDERR_NOTES, _stream_run
 from .read_denylist import DENY_PATHS_ENV, SECRET_READ_GLOBS, encode_deny_paths, override_deny_paths
 
 import json
@@ -750,8 +750,9 @@ def chatgpt_login_refusal(executable: Path, env: dict, cwd: Path, timeout_s: flo
         sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: `codex login status` timed out; no prompt sent\n")
         return 124
     lines = [line.strip() for line in f"{result.stdout}\n{result.stderr or ''}".splitlines() if line.strip()]
-    # Codex warns on stderr for a CODEX_HOME under the temp directory; warnings are the only other lines accepted.
-    said = [line for line in lines if not line.startswith("WARNING:")]
+    # Codex warns on stderr for a CODEX_HOME under the temp directory; warnings are the only other lines accepted
+    # from it. The runner's own notes are not Codex's words.
+    said = [line for line in lines if not line.startswith("WARNING:") and line not in STDERR_NOTES]
     if result.returncode != 0 or said != [CHATGPT_LOGIN_LINE]:
         sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: Codex did not confirm a ChatGPT login; no prompt sent\n")
         return 3

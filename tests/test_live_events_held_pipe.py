@@ -323,6 +323,24 @@ class PipeTextTest(unittest.TestCase):
         self.assertIn(UNSEEN, err)
         self.assertIsNone(dispatch.QUOTA_RE.search(err))
 
+    def test_the_end_is_told_when_the_run_is_cancelled(self):
+        proc = subprocess.Popen([sys.executable, "-c", "pass"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, encoding="utf-8", start_new_session=True)
+
+        def cancel(_pid):
+            proc.wait()  # the child ends by itself
+            raise KeyboardInterrupt
+
+        told = []
+        with self.assertRaises(KeyboardInterrupt):
+            live_events._stream_run(proc, "", 30, None, on_start=cancel, on_end=lambda: told.append(proc.returncode))
+        self.assertEqual(told, [0])
+
+    def test_a_note_does_not_hide_the_login_confirmation(self):
+        said = subprocess.CompletedProcess([], 0, runtime.CHATGPT_LOGIN_LINE + "\n", CUT)
+        with mock.patch.object(runtime, "_run_with_deadline", return_value=said):
+            self.assertIsNone(runtime.chatgpt_login_refusal(Path("codex"), {}, Path("."), 5))
+
     def test_the_status_detail_is_not_taken_from_a_note(self):
         self.assertEqual(dispatch._stderr_detail(CUT + UNSEEN + "real failure\n"), "real_failure")
 
