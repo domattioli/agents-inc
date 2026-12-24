@@ -522,6 +522,11 @@ def _bash(prefix: str) -> list[str]:
     return [f"Bash({prefix})", f"Bash({prefix} *)"]
 
 
+# #135: `pip show <name>` is granted by default, options are not (some of them write a file). A rule can only say this as
+# a grant plus denials: an argument that starts with "-", or holds a character the shell rewrites into one, is denied.
+_PIP_SHOW_DENY = tuple(f"Bash(pip show *{mark}*)" for mark in ('"', "'", "\\", "$", "{", "\t")) + (
+    "Bash(pip show -*)", "Bash(pip show * -*)")
+
 # D60: (allowed, disallowed) of the Claude Lead whose broker runs this Worker, else None. Set by _in_worker_scope.
 _GRANT_CEILING: tuple | None = None
 
@@ -551,10 +556,14 @@ def tool_grants(spec: dict, gates: list | None, bash_allow: list, run_dir, read_
             allowed += [r for r in _bash(prefix) if ceiling is None or r in ceiling[0]]
     if ceiling is None:
         allowed += [f"Bash({shlex.join(g['argv'])})" for g in gates or []]
+    allowed += [r for r in _bash("pip show") if ceiling is None or r in ceiling[0]]
     for prefix in bash_allow:
         allowed += _bash(prefix)
-    disallowed = (_bash("git push") + _bash("git commit") + _bash("sudo") + ["WebFetch", "WebSearch", "Agent", "Task"]
-                  + (list(ceiling[1]) if ceiling else []))
+    # A BASH_ALLOW that itself covers `pip show` keeps what it granted before this default existed.
+    brief_grants_pip_show = any(p == "pip" or p == "pip show" or p.startswith("pip show ") for p in bash_allow)
+    disallowed = (_bash("git push") + _bash("git commit") + _bash("sudo")
+                  + ([] if brief_grants_pip_show else list(_PIP_SHOW_DENY))
+                  + ["WebFetch", "WebSearch", "Agent", "Task"] + (list(ceiling[1]) if ceiling else []))
     return list(dict.fromkeys(allowed)), list(dict.fromkeys(disallowed))
 
 

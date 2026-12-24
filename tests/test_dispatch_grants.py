@@ -110,8 +110,11 @@ class ToolGrantTest(GrantsBase):
         want += ["Bash(claude --help)"]
         want += _pair(f"python3 {run_dir}/pre_dispatch_snapshot.py verify {snap}")
         want += _pair(f"python3 skills/workerbee/scripts/pre_dispatch_snapshot.py verify {snap}")
+        want += _pair("pip show")  # #135
         self.assertEqual(spec["allowed_tools"], want)
-        self.assertEqual(spec["disallowed_tools"], _pair("git push") + _pair("git commit") + _pair("sudo")
+        options = ['"', "'", "\\", "$", "{", "\t"]
+        no_options = [f"Bash(pip show *{m}*)" for m in options] + ["Bash(pip show -*)", "Bash(pip show * -*)"]
+        self.assertEqual(spec["disallowed_tools"], _pair("git push") + _pair("git commit") + _pair("sudo") + no_options
                          + ["WebFetch", "WebSearch", "Agent", "Task"])
         self.assertFalse(any("agents-inc" in r for r in spec["allowed_tools"]))
         self.assertEqual(self.calls[0]["allowed_tools"], want)
