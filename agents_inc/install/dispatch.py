@@ -2202,6 +2202,7 @@ def run(args) -> int:
         slots = json.loads(slots_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"dispatch: cannot read slots: {exc}", file=sys.stderr)
+        _emit_refusal("slots-unreadable", f"{slots_path}: {exc}")
         return EXIT_USAGE
     # #264: slot EFFORT drives the real setting. --effort and a slot level that differ are refused, never guessed.
     from_slot = slot_effort(slots) if kind != "free" else None  # free models take no effort setting
@@ -2217,6 +2218,7 @@ def run(args) -> int:
         return EXIT_USAGE
     if not isinstance(slots, dict):
         print(f"dispatch: slots must be a JSON object, got {type(slots).__name__}: {slots_path}", file=sys.stderr)
+        _emit_refusal("slots-unreadable", f"{slots_path}: {type(slots).__name__}")
         return EXIT_USAGE
     hit = credential_hit(slots, args.cwd or os.getcwd())  # 025 (#105): the broker's request text screen, before anything is written
     if hit:
