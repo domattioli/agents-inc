@@ -395,16 +395,16 @@ def _words_dispatch(words: list) -> bool:
     return (len(words) >= 2 and os.path.basename(words[0].text) == "agents-inc"
             and words[1].text in ("dispatch", "run", "luna"))
 
-def _script_runs_dispatch(script: str) -> str:
+def _script_runs_dispatch(script: str, could_hide: bool = True) -> str:
     """Judge a script string run by eval or sh -c: "" when it only mentions agents-inc, else the offending element.
     Any executed dispatch/run/luna inside denies, compound or not (D72). An unparsable string falls back to the
-    raw-substring rule."""
+    raw-substring rule. An expanded word counts only when the call names agents-inc somewhere (could_hide)."""
     script = _unquote(script)
     try:
         level, _ = _parse(script, 0, "")
     except ValueError:
         return "unparsable script string" if COMPOUND_DISPATCH_RE.search(script) else ""
-    found, ran, _ = _judge(level, True)
+    found, ran, _ = _judge(level, could_hide)
     if found: return found
     return "executed dispatch in script string" if ran else ""
 
@@ -441,7 +441,7 @@ def _judge(level, could_hide: bool) -> tuple[str, bool, bool]:
             if c_at is not None and c_at + 1 < len(wrapped):  # words after the script are positional parameters, not code
                 script = wrapped[c_at + 1]
                 if script.expands and "agents-inc" in "".join(w.text for w in wrapped): return f"{name} -c string", False, False
-                if _script_runs_dispatch(script.text): return f"{name} -c string", False, False
+                if _script_runs_dispatch(script.text, could_hide): return f"{name} -c string", False, False
         if os.path.basename(rest[0].text) == "agents-inc" and not rest[0].expands and len(rest) > 1 and rest[1].expands:
             return "unparsed: expanded subcommand word", False, False
         if _words_dispatch(rest) and not _read_only_launcher(rest):

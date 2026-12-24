@@ -40,6 +40,14 @@ class CompoundDispatchTest(unittest.TestCase):
                         "if true; then d=$(dirname agents-inc); ls; fi", "{ x=$(pwd); echo agents-inc; }"):
             self.assertNotIn("deny", self._run(bash(command)), command)
 
+    def test_a_script_string_that_expands_but_never_names_the_launcher_is_allowed(self):
+        for command in ("bash -c '$CMD --version'", "sh -c \"$(cat build.sh)\"", "bash -c 'source .venv/bin/activate; pytest'"):
+            self.assertNotIn("deny", self._run(bash(command)), command)
+
+    def test_a_script_string_that_expands_and_names_the_launcher_is_denied(self):
+        for command in ("A=agents-inc bash -c '$A dispatch s.json'", "bash -c 'x=agents-inc; $x run s.json'"):
+            self._assert_denied(command)
+
     def test_launcher_behind_a_keyword_and_an_assignment_is_denied(self):
         for command in ("A=agents-inc; if true; then X=1 $A dispatch s.json; fi",
                         "for i in 1; do X=1 agents-inc dispatch s.json; done",
