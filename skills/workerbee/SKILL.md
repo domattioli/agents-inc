@@ -519,7 +519,7 @@ then reported "no files outside scope touched".
    edits. Nested delegation: commit/push authority stays w/ Chief of Staff
    only, never inherited downward — delegate w/ own children integrates
    their output in-tree + reports, does not commit.
-   **The allowlist is a hard lock and is opt-in** — Under `agents-inc
+   **The allowlist is a hard lock and is opt-in** — under `agents-inc
    dispatch`, a delegate whose allowlist is blank or `none` spawns none
    (header, D102.3; default budget 0, D113). Native nested calls follow the host
    and the agent gate (D102.2). An operator naming a model without an
@@ -619,7 +619,7 @@ explicit N/A line; a missing element is non-compliant either way.
 that can be satisfied by an explicit-N/A line instead of real content.**
 Root cause closed (upstream incident B) — a cross-repo dispatch used none of the 14,
 bare task description only, from a session with no local reason to know
-this contract existed. Check the 14 before sending ANY dispatch prompt, any
+this contract existed. Check the 14 before sending ANY governed dispatch prompt, any
 delegate/rung/vendor, this repo or a session dispatching into it. A missing
 element (other than 10/11 with a stated N/A) means do not send it.
 
