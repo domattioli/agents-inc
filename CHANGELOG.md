@@ -18,6 +18,8 @@ All notable changes to this project are recorded here. The format follows
 - The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
 - The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
 
+- The Bash hook no longer refuses a harmless loop that names this repository and sets a variable after `do`, `then` or `{`. The same reading also closes a gap: a launcher held in a variable, behind such a word and an assignment, is refused again. A `bash -c` text with a variable in it passes when the call never names agents-inc.
+
 ### Added
 
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).

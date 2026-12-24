@@ -35,6 +35,25 @@ class CompoundDispatchTest(unittest.TestCase):
         out = self._run(bash("agents-inc dispatch --model haiku slots.json"))
         self.assertNotIn("deny", out)
 
+    def test_assignment_after_a_keyword_is_not_the_command_word(self):
+        for command in ('for r in DomI agents-inc; do p=$(dirname "$r"); echo "$p"; done',
+                        "if true; then d=$(dirname agents-inc); ls; fi", "{ x=$(pwd); echo agents-inc; }"):
+            self.assertNotIn("deny", self._run(bash(command)), command)
+
+    def test_a_script_string_that_expands_but_never_names_the_launcher_is_allowed(self):
+        for command in ("bash -c '$CMD --version'", "sh -c \"$(cat build.sh)\"", "bash -c 'source .venv/bin/activate; pytest'"):
+            self.assertNotIn("deny", self._run(bash(command)), command)
+
+    def test_a_script_string_that_expands_and_names_the_launcher_is_denied(self):
+        for command in ("A=agents-inc bash -c '$A dispatch s.json'", "bash -c 'x=agents-inc; $x run s.json'"):
+            self._assert_denied(command)
+
+    def test_launcher_behind_a_keyword_and_an_assignment_is_denied(self):
+        for command in ("A=agents-inc; if true; then X=1 $A dispatch s.json; fi",
+                        "for i in 1; do X=1 agents-inc dispatch s.json; done",
+                        "{ X=1 $(which agents-inc) dispatch s.json; }"):
+            self._assert_denied(command)
+
     def test_spec051_read_only_and_data(self):
         for command in ("agents-inc dispatch --help | head", "agents-inc run -h > out", "agents-inc dispatch --rules; echo ok",
                         "rg 'agents-inc dispatch' $DIR | sort", "echo $(grep 'agents-inc dispatch' file)",
