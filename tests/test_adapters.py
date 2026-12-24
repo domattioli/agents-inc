@@ -64,7 +64,7 @@ class AdapterTest(unittest.TestCase):
         # An npm-installed CLI is a wrapper that starts the real program. Killing only the wrapper leaves the
         # real program at work, and it goes on using the subscription.
         def stopped(pid):
-            stat = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout.strip()
+            stat = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True, encoding="utf-8").stdout.strip()
             return not stat or stat.startswith("Z")
 
         for stop in ("timeout", "ctrl-c"):

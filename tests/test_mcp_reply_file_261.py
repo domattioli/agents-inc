@@ -59,7 +59,7 @@ class ReplyFile(unittest.TestCase):
 
     def test_write_failure_is_reported_not_raised(self):
         blocker = Path(self.tmp.name) / "file"
-        blocker.write_text("x")
+        blocker.write_text("x", encoding="utf-8")
         result = self.call({"AGENTS_INC_REPLY_DIR": str(blocker / "sub")})
         self.assertFalse(result.get("isError"))
         self.assertIn("reply_file: not saved", [c["text"] for c in result["content"]][-1])

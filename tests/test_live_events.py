@@ -170,7 +170,7 @@ def _group_gone(pgid: int) -> bool:
         if not entry.name.isdigit():
             continue
         try:
-            fields = (entry / 'stat').read_text().rsplit(')', 1)[1].split()
+            fields = (entry / 'stat').read_text(encoding="utf-8").rsplit(')', 1)[1].split()
             if int(fields[2]) == pgid and fields[0] != 'Z':
                 return False
         except FileNotFoundError:
