@@ -212,6 +212,25 @@ class DuplicateWarningTest(_Home):
         _, err = self.run_hook("agent-done", payload(**task, session="S2"))
         self.assertEqual((err, list((self.paths.state / "inflight").glob("*.json"))), ("", []))
 
+    def test_a_launch_that_the_host_moved_to_the_background_keeps_the_entry(self):
+        """Claude Code runs a subagent in the background by default: the call names no run_in_background, and the
+        PostToolUse response says async_launched while the task still runs."""
+        data = payload("Workhorse fix parser", session="S1")
+        del data["tool_input"]["run_in_background"]
+        self.run_hook("agent-nudge", data)
+        self.run_hook("agent-done", {**data, "tool_response": {"status": "async_launched", "agentId": "a1"}})
+        result, _ = self.run_hook("agent-nudge", payload("Workhorse fix parser", session="S2"))
+        self.assertIn("duplicate", self.context(result).lower())
+
+    def test_a_completed_response_releases_the_entry(self):
+        data = payload("Workhorse fix parser", session="S1")
+        del data["tool_input"]["run_in_background"]
+        for response in ({"status": "completed"}, "done", None):
+            with self.subTest(response=response):
+                self.run_hook("agent-nudge", data)
+                self.run_hook("agent-done", {**data, "tool_response": response})
+                self.assertEqual(list((self.paths.state / "inflight").glob("*.json")), [])
+
     def test_unwritable_registry_fails_open(self):
         self.paths.state.mkdir(parents=True, exist_ok=True)
         (self.paths.state / "inflight").write_text("not a directory", encoding="utf-8")

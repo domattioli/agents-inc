@@ -718,6 +718,8 @@ def agent_done(paths: InstallPaths, payload: dict) -> None:
     except Exception:
         pass
     if payload.get("tool_name") not in AGENT_TOOLS or _tool_input(payload).get("run_in_background") is True: return
+    response = payload.get("tool_response")  # the host may run it in the background although the call did not ask for it
+    if isinstance(response, dict) and response.get("status") == "async_launched": return
     path = _inflight(paths, task_key(payload))
     entry = _read_entry(path)
     if entry and entry.get("session_id") == _session(payload): path.unlink(missing_ok=True)
