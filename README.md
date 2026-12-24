@@ -146,7 +146,9 @@ describes what each host records.
 **Claude agent gate.** The default `advisory` mode allows host-permitted
 Claude Agent calls. `off` also leaves these calls to the host. `enforce`
 allows the foreground types `Explore`, `Plan`, `claude-code-guide`, and
-`statusline-setup`, plus the registered agents-inc types. All modes retain
+`statusline-setup`, plus the registered agents-inc types. `Explore` may also
+run in the background, unless a user or project agent file redefines that
+name. All modes retain
 the persona guard. Check the effective mode with `agents-inc doctor` and
 configure it with `agents-inc repair --agent-gate enforce|advisory|off`.
 

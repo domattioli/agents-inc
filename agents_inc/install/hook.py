@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib, json, os, re, sys, tempfile, time
 from datetime import datetime
+from pathlib import Path
 from .. import role_defaults
 from .. import native_names
 from .doctor import check_install, format_age
@@ -29,6 +30,10 @@ AGENT_TOOLS = {"Agent", "Task"}
 AGENT_GATE_ENV = "AGENTS_INC_AGENT_GATE"
 AGENT_GATE_MODES = ("enforce", "advisory", "off")
 GATE_ALLOW = frozenset({"Explore", "Plan", "claude-code-guide", "statusline-setup"})
+# The one allowlisted type that may also run in the background: a read-only scout, under its exact name, in a call that
+# sets nothing but these fields. A call with any other field (a tool set, a permission mode) keeps the foreground rule.
+GATE_BACKGROUND = "Explore"
+GATE_BACKGROUND_FIELDS = frozenset({"description", "prompt", "subagent_type", "run_in_background", "model", "effort"})
 # The agents-inc mod's native agent types run a Codex model through `agents-inc run` (spec 028): the persona name is
 # the true model and the call is agents-inc's own route, so neither the FR-002 deny nor the gate applies. The relay type
 # only holds `mcp__agents-inc__run`, so a description such as "Astra analyze" names the model it really runs. Exact names,
@@ -38,7 +43,7 @@ GATE_ALLOW = frozenset({"Explore", "Plan", "claude-code-guide", "statusline-setu
 # reads (agents_inc/native_names.py), plus the relay type; no hand-kept literal.
 NATIVE_TYPES = native_names.guest_types() | {native_names.RELAY_TYPE}
 GATE_DENY_REASON = ("agents-inc agent gate: this Agent/Task call is blocked (subagent_type: {subagent}; background: {background}). "
-                    "Enforce mode allows {allowed} in the foreground and registered agents-inc types. "
+                    "Enforce mode allows {allowed} in the foreground, " + GATE_BACKGROUND + " also in the background, and registered agents-inc types. "
                     "Respect this denial and continue independent authorized work.")
 FAN_OUT = "agents-inc: fan-out"
 INFLIGHT_TTL_S = 7200  # a spawn that never reports done stops warning after 2 h
@@ -637,14 +642,34 @@ def write_setting(paths: InstallPaths, key: str, value: object) -> None:
     finally:
         if os.path.exists(raw): os.unlink(raw)
 
+def _redefines_agent(paths: InstallPaths, name: str, cwd: object) -> bool:
+    """True when a user or project agent file carries this name: Claude Code then runs that definition, with its own tools,
+    in place of the built-in type."""
+    roots = [Path(os.environ.get("CLAUDE_CONFIG_DIR") or paths.home / ".claude")]
+    if isinstance(cwd, str) and cwd:
+        roots += [folder / ".claude" for folder in (Path(cwd), *Path(cwd).parents)]
+    for root in roots:
+        for file in (root / "agents").rglob("*.md"):
+            try: lines = file.read_text(encoding="utf-8").lstrip("\ufeff").splitlines()
+            except (OSError, ValueError): continue
+            if not lines or lines[0].strip() != "---": continue
+            for line in lines[1:]:
+                if line.strip() == "---": break
+                key, _, value = line.partition(":")
+                if key == "name" and value.strip().strip("\"'") == name: return True
+    return False
+
 def gate_deny(paths: InstallPaths, payload: object) -> str:
-    """Second blocking path: under mode 'enforce', only foreground allowlisted subagent types pass. Fails open."""
+    """Second blocking path: under mode 'enforce', only foreground allowlisted subagent types pass, and the built-in
+    read-only scout also in the background. Fails open."""
     try:
         if not isinstance(payload, dict) or payload.get("tool_name") not in AGENT_TOOLS: return ""
         tool_input = payload.get("tool_input")
         if not isinstance(tool_input, dict) or agent_gate_mode(paths)[0] != "enforce": return ""
         subagent, background = tool_input.get("subagent_type"), tool_input.get("run_in_background") is True
         if isinstance(subagent, str) and subagent in GATE_ALLOW and not background: return ""
+        if (subagent == GATE_BACKGROUND and tool_input.keys() <= GATE_BACKGROUND_FIELDS
+                and not _redefines_agent(paths, subagent, payload.get("cwd"))): return ""
         if _is_native(tool_input): return ""
         reason = GATE_DENY_REASON.format(subagent=subagent if isinstance(subagent, str) else "omitted",
                                          background="yes" if background else "no", allowed=", ".join(sorted(GATE_ALLOW)))
@@ -662,7 +687,7 @@ def gate_notice(paths: InstallPaths) -> str:
              + 'sandbox.excludedCommands "agents-inc dispatch *" (runs outside the Bash sandbox; a Claude Worker started by the broker runs under '
              "sandbox-exec, a direct Claude delegate does not, and Codex uses its own sandbox, #94). agents-inc run, repair and install are run by the operator in a terminal.",
              f"agent gate: {mode} ({source}). enforce allows foreground "
-             f"{', '.join(sorted(GATE_ALLOW))} and registered agents-inc types."]
+             f"{', '.join(sorted(GATE_ALLOW))}, {GATE_BACKGROUND} also in the background, and registered agents-inc types."]
     if mode == "advisory":
         lines.append("Advisory: Claude Code handles Agent/Task permissions. The supervisor verifies the result.")
     lines += [f"Disable for one session: {AGENT_GATE_ENV}=off claude",

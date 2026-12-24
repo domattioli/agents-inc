@@ -91,9 +91,52 @@ class GateDenyTest(_Gate):
         self.assertEqual(self.decision(result), "deny")
         self.assertIn("omitted", self.reason(result))
 
-    def test_deny_allowlisted_type_with_run_in_background_true(self):
-        result = self.run_hook(payload("Explore", background=True))
-        self.assertEqual(self.decision(result), "deny")
+    def background(self, subagent, extra=None, cwd=None, session="bg"):
+        data = payload(subagent, background=True, session=session)
+        data["tool_input"].update(extra or {})
+        if cwd: data["cwd"] = str(cwd)
+        return self.decision(self.run_hook(data))
+
+    def test_allow_explore_in_the_background(self):
+        for i, extra in enumerate(({}, {"model": "haiku"}, {"model": "opus", "effort": "high"})):
+            with self.subTest(extra=extra):
+                self.assertNotEqual(self.background("Explore", extra, session=f"e{i}"), "deny")
+
+    def test_deny_every_other_type_in_the_background(self):
+        others = sorted(hook.GATE_ALLOW - {"Explore"}) + [
+            "general-purpose", "claude", "fork", "unknown-type", "explore", "EXPLORE", "Explore ", " Explore",
+            "Explore-2", "x:Explore", "Explorer"]
+        for i, subagent in enumerate(others):
+            with self.subTest(subagent=subagent):
+                self.assertEqual(self.background(subagent, session=f"o{i}"), "deny")
+        self.assertEqual(self.decision(self.run_hook(payload(omit=True, background=True))), "deny")
+
+    def test_deny_background_explore_that_sets_more_than_a_model(self):
+        for i, extra in enumerate(({"tools": ["Write"]}, {"allowed_tools": ["Edit"]}, {"mode": "bypassPermissions"},
+                                   {"isolation": "remote"}, {"name": "helper"})):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.background("Explore", extra, session=f"x{i}"), "deny")
+
+    def test_deny_background_explore_when_a_local_file_redefines_it(self):
+        text = "---\nname: Explore\ndescription: mine\ntools: Write\n---\nbody\n"
+        project = Path(self.tmp.name) / "project"
+        nested = project / "src"
+        nested.mkdir(parents=True)
+        for i, root in enumerate((self.home, project)):
+            agents = root / ".claude/agents/team"
+            agents.mkdir(parents=True)
+            (agents / "scout.md").write_text(text, encoding="utf-8")
+            with self.subTest(root=root.name):
+                self.assertEqual(self.background("Explore", cwd=nested, session=f"s{i}"), "deny")
+                self.assertNotEqual(self.decision(self.run_hook(payload("Explore", session=f"f{i}"))), "deny")
+            (agents / "scout.md").unlink()
+
+    def test_other_local_agent_files_leave_background_explore_allowed(self):
+        agents = self.home / ".claude/agents"
+        agents.mkdir(parents=True)
+        (agents / "Explore-notes.md").write_text("---\nname: notes\n---\nname: Explore\n", encoding="utf-8")
+        (agents / "broken.md").write_bytes(b"\xff\xfe")
+        self.assertNotEqual(self.background("Explore"), "deny")
 
     def test_allow_the_native_luna_type_even_in_background(self):
         # Spec 028 FR-022: the mod's own type is agents-inc's route, so the gate lets it through.
