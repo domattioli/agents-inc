@@ -1472,13 +1472,27 @@ def _snapshot_verify(spec: dict, run_dir: Path) -> tuple[int, str, str]:
 
 
 WORKERS_SPAWNED_RE = re.compile(  # reads the same lines as WORKERS_LINE_RE in check_dispatch_prompt.py
-    r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*(\d+)[*_`]*"
-    r"(?:\s+this turn\b.*|(?:\s*\([^()]*\))?(?:\s*\[(?:verified|inferred|assumed)\])?)\W*$", re.IGNORECASE | re.MULTILINE)
+    r"""^[^\w>"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*(\d+)[*_`]*"""
+    r"(?:\s+this turn\b.*|(?:\s*\([^()]*\))?(?:\s*\[(?:verified|inferred|assumed)\])?)[^\w?+~/-]*$", re.IGNORECASE)
+
+
+def _unfenced_lines(text: str):
+    """The lines of `text` outside fenced code blocks: a line inside one quotes the report format."""
+    fence = ""
+    for line in text.splitlines():
+        mark = re.match(r"\s*(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
+                fence = ""
+        elif mark and not (mark[1][0] == "`" and "`" in mark[2]):
+            fence = mark[1]
+        else:
+            yield line
 
 
 def parse_workers_spawned(text: str) -> int | None:
     """Return n from the last `WORKERS SPAWNED: <integer>` report line (D48), else None."""
-    hits = WORKERS_SPAWNED_RE.findall(strip_claims_fences(text or ""))
+    hits = [m[1] for line in _unfenced_lines(strip_claims_fences(text or "")) if (m := WORKERS_SPAWNED_RE.match(line.strip()))]
     return int(hits[-1]) if hits else None
 
 

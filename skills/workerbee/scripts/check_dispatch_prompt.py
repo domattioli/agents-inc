@@ -78,9 +78,24 @@ REPORT_KEYWORDS: dict[str, list[str]] = {
 }
 
 # D48: exactly one report line `WORKERS SPAWNED: <integer>`; a resume turn may add ` this turn (<n> total ...)`. Bold or code
-# marks, an evidence tag and one note in parentheses do not change the count. dispatch.WORKERS_SPAWNED_RE reads the same lines.
-WORKERS_LINE_RE = re.compile(r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*\d+[*_`]*"
-                             r"(?:\s+this turn\b.*|(?:\s*\([^()]*\))?(?:\s*\[(?:verified|inferred|assumed)\])?)\W*$", re.IGNORECASE)
+# marks, an evidence tag and one note in parentheses do not change the count. A quoted line (`>`, quote marks, a code
+# fence) and an unsure count (`0?`, `2+`) do not count. dispatch.WORKERS_SPAWNED_RE reads the same lines.
+WORKERS_LINE_RE = re.compile(r"""^[^\w>"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*\d+[*_`]*"""
+                             r"(?:\s+this turn\b.*|(?:\s*\([^()]*\))?(?:\s*\[(?:verified|inferred|assumed)\])?)[^\w?+~/-]*$", re.IGNORECASE)
+
+
+def _unfenced_lines(text: str):
+    """The lines of `text` outside fenced code blocks: a line inside one quotes the report format."""
+    fence = ""
+    for line in text.splitlines():
+        mark = re.match(r"\s*(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
+                fence = ""
+        elif mark and not (mark[1][0] == "`" and "`" in mark[2]):
+            fence = mark[1]
+        else:
+            yield line
 
 # D48 ceilings per rung and model-to-rung table: dispatch_rungs.py.
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
@@ -229,7 +244,7 @@ def check_report(text: str) -> list[str]:
     """Return missing report elements (names from REPORT_KEYWORDS)."""
     lower = text.lower()
     missing = [name for name, kws in REPORT_KEYWORDS.items() if not any(k in lower for k in kws)]
-    if sum(1 for ln in text.splitlines() if WORKERS_LINE_RE.match(ln.strip())) != 1:
+    if sum(1 for ln in _unfenced_lines(text) if WORKERS_LINE_RE.match(ln.strip())) != 1:
         missing.append("workers-spawned")
     if any(VERIFIED_EXIT_RE.search(ln) and not EXIT_CODE_RE.search(ln) for ln in text.splitlines()):
         missing.append("verified-exit-without-code")

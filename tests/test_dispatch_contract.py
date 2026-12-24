@@ -274,6 +274,29 @@ class TestFanOutAndReport(unittest.TestCase):
                 self.assertIn("workers-spawned", cdp.check_report(self.REPORT + line + "\n"))
                 self.assertIsNone(dispatch.parse_workers_spawned(self.REPORT + line + "\n"))
 
+    def test_a_quoted_uncertain_or_split_workers_line_is_not_read(self):
+        from agents_inc.install import dispatch
+        for line in ("> WORKERS SPAWNED: 0", '"WORKERS SPAWNED: 0"', "'WORKERS SPAWNED: 0'", "The line is `WORKERS SPAWNED: 0`.",
+                     "```\nWORKERS SPAWNED: 0\n```", "~~~text\nWORKERS SPAWNED: 0\n~~~", "WORKERS SPAWNED: 0?",
+                     "WORKERS SPAWNED: 2+", "WORKERS SPAWNED:\n3", "WORKERS SPAWNED: 0 (a\nb)"):
+            with self.subTest(line=line):
+                self.assertIn("workers-spawned", cdp.check_report(self.REPORT + line + "\n"))
+                self.assertIsNone(dispatch.parse_workers_spawned(self.REPORT + line + "\n"))
+
+    def test_a_quoted_workers_line_does_not_compete_with_the_real_one(self):
+        from agents_inc.install import dispatch
+        text = self.REPORT + "```\nWORKERS SPAWNED: 9\n```\n> WORKERS SPAWNED: 8\n**WORKERS SPAWNED:** 1\n"
+        self.assertEqual(cdp.check_report(text), [])
+        self.assertEqual(dispatch.parse_workers_spawned(text), 1)
+
+    def test_a_marked_up_workers_line_with_a_low_count_is_still_red(self):
+        import tempfile
+        from agents_inc.install import dispatch
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.md"
+            out.write_text(self.REPORT + "**WORKERS SPAWNED:** 1 (haiku) [verified]\n", encoding="utf-8")
+            self.assertEqual(dispatch._fan_out_check({"broker_workers_spawned": 2}, out), "workers-spawned-underreported")
+
     def test_verified_exit_needs_code(self):
         self.assertEqual(cdp.check_report(self.REPORT + "[verified] gate exit code N/A\nWORKERS SPAWNED: 0\n"), [])
         self.assertIn("verified-exit-without-code",
