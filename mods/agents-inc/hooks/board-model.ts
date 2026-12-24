@@ -65,6 +65,8 @@ export type Mem = {
   board: Board
   sig: string
   notice: string
+  runsNote: string | undefined // one line when dispatch writes its runs where Board does not read; unset: not checked
+  runsAt: number // the earliest time of the next check
   // CoS marker Items (spec 050 Phase 2).
   items: ItemStore
   // The open reply region and the reply waiting for the operator's own Enter (spec 050 T026, T027).
@@ -96,12 +98,14 @@ export const STEP_MS = 5000
 export const RUNS = '.scratch/agents-inc-runs'
 export const STOP_TEXT = 'Stop now and report what you have.'
 const LIVE = new Set(['pending', 'running', 'waiting', 'idle'])
+// A stop is a message. `waiting` is held, not ended. `idle` is woken by a message and `pending` has not started.
+export const STOPPABLE = new Set(['running', 'waiting'])
 const DONE = new Set(['completed', 'finished', 'done'])
 
 export const emptyBoard = (): Board => ({ needs: [], fyi: [], trouble: [], working: [], teams: [] })
 export const newMem = (): Mem => ({
   start: 0, agents: {}, steps: {}, holds: {}, runs: {}, dismissed: {}, selected: undefined, opened: false, closedByPerson: false,
-  busy: false, board: emptyBoard(), sig: '', notice: '', items: newItems(), reply: undefined, sent: [],
+  busy: false, board: emptyBoard(), sig: '', notice: '', runsNote: undefined, runsAt: 0, items: newItems(), reply: undefined, sent: [],
   detail: undefined, stopping: {}, said: '',
   sessionId: '', teamName: '', teams: [], fillHint: false, pollGen: 0, stop: undefined, endedId: '',
 })
@@ -301,6 +305,7 @@ export function sessionRunNames(names: string[], start: number): string[] {
 
 const quietNote = (ms: number): string => (ms < 60_000 ? 'quiet <1m' : `quiet ${ago(ms)}`)
 const COND_AGO = new Set(['died', 'killed', 'timed out', 'failed check'])
+const FAILED_GATE = new Set(['gate-failed', 'gate-timeout', 'gate-refused']) // dispatch's red gate reason codes
 
 function runCondition(r: RunRec): { section: 'needs' | 'trouble' | 'working' | 'hidden'; cond: string } {
   const o = r.outcome
@@ -310,7 +315,7 @@ function runCondition(r: RunRec): { section: 'needs' | 'trouble' | 'working' | '
   if (o === 'unverified' || o === 'needs-review') return { section: 'trouble', cond: 'needs review' }
   if (o === 'cancelled') return { section: 'trouble', cond: 'killed' }
   if (r.reason === 'timeout') return { section: 'trouble', cond: 'timed out' }
-  if (/gate|check/.test(r.reason)) return { section: 'trouble', cond: 'failed check' }
+  if (FAILED_GATE.has(r.reason)) return { section: 'trouble', cond: 'failed check' }
   return { section: 'trouble', cond: 'died' }
 }
 
@@ -332,17 +337,18 @@ export function buildBoard(m: Mem, now: number): Board {
       continue
     }
     if (!live) continue
+    const stop: Action[] = STOPPABLE.has(a.status) ? ['stop'] : []
     const hold = m.holds[a.id]
     const hkey = hold ? `n:${a.id}@${hold.at}` : ''
     if (hold && !hidden(hkey)) {
-      b.needs.push({ key: hkey, section: 'needs', glyph: '!', alias: name, task: a.description, note: `${name} waits: ${hold.question}`, agentId: a.id, since: hold.at, actions: ['open', 'stop', 'dismiss'] })
+      b.needs.push({ key: hkey, section: 'needs', glyph: '!', alias: name, task: a.description, note: `${name} waits: ${hold.question}`, agentId: a.id, since: hold.at, actions: ['open', ...stop, 'dismiss'] })
       continue
     }
     const st = m.steps[a.id]
     const stepOk = a.status === 'running' && st && st.text && now - st.changedAt < QUIET_MS
     const quietSince = Math.max(a.since, st?.changedAt ?? 0)
     const note = a.status === 'waiting' ? 'waiting' : stepOk ? st!.text : quietNote(now - quietSince)
-    b.working.push({ key: `w:${a.id}`, section: 'working', glyph: stepOk ? '●' : '◌', alias: name, task: a.description, note, agentId: a.id, since: a.since, actions: ['open', 'stop', 'memo'] })
+    b.working.push({ key: `w:${a.id}`, section: 'working', glyph: stepOk ? '●' : '◌', alias: name, task: a.description, note, agentId: a.id, since: a.since, actions: ['open', ...stop, 'memo'] })
   }
   for (const r of Object.values(m.runs)) {
     const name = alias(r.model)

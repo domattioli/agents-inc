@@ -12,7 +12,7 @@ const A = '20991112T120010Z-luna-aaa111'
 const B = '20991112T120020Z-terra-bbb222'
 const HINT = ' · click here to use keys'
 
-type World = { files: Record<string, string>; mtime: Record<string, number>; runs: string[][]; answer: () => any; duringExists?: () => Promise<void> }
+type World = { files: Record<string, string>; mtime: Record<string, number>; runs: string[][]; answer: () => any; duringExists?: () => Promise<void>; agents?: object[]; sent?: object; ignore?: () => number | Promise<number>; gitAsked?: string[][]; gitEvents?: any[] }
 const runFile = (id: string, model: string, extra: object = {}) => JSON.stringify({ run_id: id, model, kind: 'codex', ...extra })
 const world = (): World => ({
   files: {
@@ -31,7 +31,8 @@ async function start($: any, on: any, w: World) {
   on('session.cwd', () => ({ value: '/work' }))
   on('ui.log', () => ({ value: undefined }))
   on('command.register', () => ({ value: { command: 'board' } }))
-  on('agent.list', () => ({ value: [] }))
+  on('agent.list', () => ({ value: w.agents ?? [] }))
+  on('session.send', () => w.sent as any)
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
   on('store.keys', () => ({ value: [] }))
@@ -62,6 +63,11 @@ async function start($: any, on: any, w: World) {
   })
   on('process.run', async (_$: any, e: any) => {
     if (e.argv[0] === 'agents-inc' && e.argv.includes('--cancel')) return w.runs.push([...e.argv]), { value: await w.answer() }
+    if (e.argv[0] === 'git') {
+      w.gitAsked?.push([...e.argv])
+      w.gitEvents?.push(e)
+      return { value: { exitCode: (await w.ignore?.()) ?? 0, stdout: '', stderr: '' } }
+    }
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
   const clock = mock.clock(on, { now: T0 })
@@ -116,6 +122,95 @@ test('run rows: a running run offers open and stop, an ended one open and dismis
   expect(keys('paused')).toBe('↑↓ select  o open  d dismiss')
   // before run.json exists the kind comes from the run.start event
   expect(runFrom(A, { events: '{"event":{"type":"run.start","kind":"free"}}\n' }, T0).kind).toBe('free')
+})
+
+// --- runs written outside the folder the Board reads ---------------------------------------------------------------
+
+const UNSEEN = 'dispatch runs not visible: .scratch not ignored'
+
+test('an empty Board says that dispatch runs are not visible when git does not ignore .scratch', async ($, on) => {
+  const w = { ...world(), files: {}, ignore: () => 1, gitAsked: [] as string[][] }
+  const clock = await start($, on, w)
+  await clock.advance(10_000)
+  expect(await texts($)).toContain(UNSEEN)
+  expect(w.gitAsked).toEqual([['git', '-C', '/work', 'check-ignore', '-q', '.scratch/']]) // once, not at every poll
+})
+
+test('no such line when git ignores .scratch', async ($, on) => {
+  await start($, on, { ...world(), ignore: () => 0 })
+  expect(await texts($)).not.toContain(UNSEEN)
+})
+
+test('no such line when git cannot be run', async ($, on) => {
+  await start($, on, {
+    ...world(),
+    ignore: () => {
+      throw new Error('no git')
+    },
+  })
+  expect(await texts($)).not.toContain(UNSEEN)
+})
+
+test('a folder where git cannot check .scratch is not called "not ignored"', async ($, on) => {
+  await start($, on, { ...world(), files: {}, ignore: () => 128 })
+  const t = await texts($)
+  expect(t).toContain('dispatch runs not visible: git cannot check .scratch')
+  expect(t).not.toContain(UNSEEN)
+})
+
+test('the line is checked again later, and goes once git ignores .scratch', async ($, on) => {
+  let code = 1
+  const clock = await start($, on, { ...world(), files: {}, ignore: () => code })
+  expect(await texts($)).toContain(UNSEEN)
+  code = 0
+  await clock.advance(40_000)
+  expect(await texts($)).not.toContain(UNSEEN)
+})
+
+test('a narrow pane shows the line too, cut to its width', async ($, on) => {
+  await start($, on, { ...world(), files: {}, ignore: () => 1 })
+  expect(await texts($, 29)).toContain(UNSEEN.slice(0, 28) + '…')
+})
+
+test('git gets a short time limit, so it cannot hold up the poll', async ($, on) => {
+  const w = { ...world(), files: {}, gitEvents: [] as any[] }
+  await start($, on, w)
+  expect(JSON.stringify(w.gitEvents[0])).toContain('"timeoutMs":2000')
+})
+
+test('a failed git call keeps the line and is not repeated for five minutes', async ($, on) => {
+  let fail = false
+  const w = {
+    ...world(), files: {}, gitAsked: [] as string[][],
+    ignore: () => {
+      if (fail) throw new Error('timed out')
+      return 1
+    },
+  }
+  const clock = await start($, on, w)
+  fail = true
+  await clock.advance(40_000)
+  expect(w.gitAsked.length).toBe(2)
+  await clock.advance(200_000)
+  expect(w.gitAsked.length).toBe(2)
+  expect(await texts($)).toContain(UNSEEN)
+  await clock.advance(120_000)
+  expect(w.gitAsked.length).toBe(3)
+})
+
+test('the five minutes after a git that hangs start when it gives up', async ($, on) => {
+  let giveUp = () => {}
+  const w = {
+    ...world(), files: {}, gitAsked: [] as string[][],
+    ignore: () => new Promise<number>((_, reject) => { giveUp = () => reject(new Error('timed out')) }),
+  }
+  const clock = await start($, on, w)
+  await clock.advance(400_000)
+  expect(w.gitAsked.length).toBe(1) // no second call while the first is open
+  giveUp()
+  await clock.advance(40_000)
+  expect(w.gitAsked.length).toBe(1)
+  expect(await texts($)).not.toContain(UNSEEN)
 })
 
 // --- stop ---------------------------------------------------------------------------------------------------------
@@ -307,6 +402,17 @@ test('the recorded reason: detail, a check that did not start, a silent check, a
   expect(why({})).toBe('')
 })
 
+test('a red run reads as a failed check by its reason code only, never by a word in other text', () => {
+  const note = (reason: string) => {
+    const m = newMem()
+    m.runs[A] = runFrom(A, { runJson: runFile(A, 'luna', { outcome: 'red', reason }) }, T0)
+    return buildBoard(m, T0).trouble[0]!.note.replace(/ \S+ ago$/, '')
+  }
+  for (const code of ['gate-failed', 'gate-timeout', 'gate-refused']) expect(note(code)).toBe('failed check')
+  for (const text of ['refused: /work/agents-inc-base-check is not a repository', 'cannot read /work/gate/notes', 'launch-failed', 'rc-nonzero'])
+    expect(note(text)).toBe('died')
+})
+
 test('a resumed run is running, whatever its older outcome: a row in WORKING with stop', () => {
   for (const outcome of ['green', 'red']) {
     const m = newMem()
@@ -327,4 +433,21 @@ test('with an open run region the footer of a lost run fits a pane of 34 columns
   await ui.unmount()
   expect(keys).toContain('x close')
   expect(keys.length).toBeLessThanOrEqual(34)
+})
+
+// --- control characters --------------------------------------------------------------------------------------------
+
+test('a control character in a description or a send reason reaches the pane as a blank', async ($, on) => {
+  const w: World = {
+    ...world(),
+    files: {},
+    agents: [{ id: 'a1', type: 'agents-inc:luna', description: 'ab\ncd\re\u007f\u009bf', status: 'running' }],
+    sent: { isDelivered: false, reason: 'no\r\nroom\u0000here\u0085' },
+  }
+  await start($, on, w)
+  await pick($, 'luna')
+  expect((await texts($)).join('|')).toContain('ab cd e  f')
+  await key($, 's')
+  await said($, 'not stopped: luna (ab cd e  f): no  room here ')
+  expect((await texts($)).filter(t => /[\u0000-\u001f\u007f-\u009f]/.test(t))).toEqual([])
 })
