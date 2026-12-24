@@ -747,10 +747,12 @@ def gate_deny(paths: InstallPaths, payload: object) -> str:
             cause = (f"the call also sets {extra[:200]}" if extra
                      else _redefined_by(paths, subagent, payload.get("cwd")))
             if not cause: return ""
-            if background: note = f"{subagent} was refused in the background because {cause}. "
+            if background: note = (f"{subagent} was refused in the background because {cause}. "
+                                   "A call with run_in_background set to false is a foreground call. ")
         if _is_native(tool_input): return ""
         reason = GATE_DENY_REASON.format(subagent=subagent if isinstance(subagent, str) else "omitted", note=note,
-                                         background="yes" if background else "no", allowed=", ".join(sorted(GATE_ALLOW)))
+                                         background="yes" if flag is True else "unset" if background and flag is None else "no",
+                                         allowed=", ".join(sorted(GATE_ALLOW)))
         reason = f"{reason} {rules.one_line('hook-agent-gate', subagent if isinstance(subagent, str) else 'omitted')}"
         return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                   "permissionDecisionReason": reason}})

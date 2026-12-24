@@ -230,6 +230,21 @@ class GateDenyTest(_Gate):
         self.assertNotEqual(self.explore_with_flag("Explore", "false", run_in_background=False), "deny")
         self.assertNotEqual(self.explore_with_flag("Plan", "plan"), "deny")
 
+    def test_denial_without_the_field_says_how_to_call_in_the_foreground(self):
+        self.agent_file(self.home / ".claude/agents", "---\nname: Explore\n---\n")
+        data = payload("Explore", session="unset")
+        del data["tool_input"]["run_in_background"]
+        data["cwd"] = str(self.workdir)
+        reason = self.reason(self.run_hook(data))
+        self.assertIn("background: unset", reason)
+        self.assertIn("run_in_background set to false", reason)
+
+    def test_name_in_quotes_that_close_on_a_later_line_and_bytes_past_the_read_limit(self):
+        path = self.agent_file(self.home / ".claude/agents", "---\nname: \"\n  Explore\"\n---\n")
+        self.assertEqual(self.background("Explore", session="quote"), "deny")
+        path.write_bytes(b"---\nname: helper\n---\n" + b"x" * 70000 + b"\xff\xfe")
+        self.assertNotEqual(self.background("Explore", session="tail"), "deny")
+
     def test_explore_without_the_field_passes_when_nothing_redefines_it(self):
         self.assertNotEqual(self.explore_with_flag("Explore", "plain"), "deny")
 
