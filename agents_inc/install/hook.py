@@ -1,6 +1,6 @@
 """Host hook entry points. Advisory, except the FR-002 persona deny and the opt-in agent gate deny; never break a session, always exit 0."""
 from __future__ import annotations
-import hashlib, json, os, re, sys, tempfile, time
+import codecs, hashlib, json, os, re, stat, sys, tempfile, time
 from datetime import datetime
 from pathlib import Path
 from .. import role_defaults
@@ -30,10 +30,13 @@ AGENT_TOOLS = {"Agent", "Task"}
 AGENT_GATE_ENV = "AGENTS_INC_AGENT_GATE"
 AGENT_GATE_MODES = ("enforce", "advisory", "off")
 GATE_ALLOW = frozenset({"Explore", "Plan", "claude-code-guide", "statusline-setup"})
-# The one allowlisted type that may also run in the background: a read-only scout, under its exact name, in a call that
-# sets nothing but these fields. A call with any other field (a tool set, a permission mode) keeps the foreground rule.
+# The one allowlisted type that may also run in the background: the scout for searches (it has Bash), under its exact
+# name, in a call that sets nothing but these fields. A call with any other field (a tool set, a permission mode) keeps
+# the foreground rule. For this type a call is in the foreground only when run_in_background is exactly false.
 GATE_BACKGROUND = "Explore"
 GATE_BACKGROUND_FIELDS = frozenset({"description", "prompt", "subagent_type", "run_in_background", "model", "effort"})
+# Limits on reading agent files, so the gate answers within the 5 s hook limit.
+AGENT_FILE_LIMIT, AGENT_FILE_BYTES, AGENT_SCAN_SECONDS = 2000, 65536, 2.0
 # The agents-inc mod's native agent types run a Codex model through `agents-inc run` (spec 028): the persona name is
 # the true model and the call is agents-inc's own route, so neither the FR-002 deny nor the gate applies. The relay type
 # only holds `mcp__agents-inc__run`, so a description such as "Astra analyze" names the model it really runs. Exact names,
@@ -650,7 +653,16 @@ def _may_name(line: str, name: str) -> bool:
     if match is None: return False
     value = re.sub(r"(?:\A|\s)#.*", "", match.group(2)).strip()
     if not value or value[0] in ">|&*!{[" or "\\" in value: return True  # block, anchor, tag or escape
+    if value[0] in "\"'" and (len(value) < 2 or value[-1] != value[0]): return True  # quote closed on a later line
     return value.strip("\"'").strip() == name
+
+def _plain_key(text: str) -> bool:
+    """False when the key of this line cannot be told from the line alone: a complex key, tag, anchor, alias or merge,
+    or a quoted key that is escaped or ends on a later line."""
+    if text[0] in "?!&*<{[": return False
+    if text[0] not in "\"'": return True
+    key = re.match(r"""(["'])(.*?)\1\s*:""", text)
+    return key is not None and "\\" not in key.group(2)
 
 def _front_matter_names(lines: list, name: str) -> bool:
     """True when the top-level `name` of this frontmatter is, or may be, the given name. Nested keys do not count.
@@ -664,11 +676,12 @@ def _front_matter_names(lines: list, name: str) -> bool:
         if top is None:
             if text[0] in "{[!&*?|>": return True
             top = indent
-        if indent <= top and _may_name(line, name): return True
+        if indent <= top and (not _plain_key(text) or _may_name(line, name)): return True
     return False
 
-def _agent_files(folder: Path):
-    """Every .md file below folder, linked subfolders included; raises OSError when a folder cannot be listed."""
+def _agent_files(folder: Path, deadline: float):
+    """Every .md file below folder, linked subfolders included; raises OSError when a folder cannot be listed and
+    TimeoutError past the deadline."""
     def failed(error: OSError):
         if not isinstance(error, (FileNotFoundError, NotADirectoryError)): raise error
     seen = set()
@@ -676,7 +689,21 @@ def _agent_files(folder: Path):
         real = os.path.realpath(top)
         if real in seen: folders.clear(); continue
         seen.add(real)
+        if time.monotonic() > deadline: raise TimeoutError
         yield from (Path(top) / file for file in files if file.lower().endswith(".md"))
+
+def _agent_file_cause(file: Path, name: str) -> str:
+    """Why this agent file may redefine the name, else "". Only a regular file is opened, and only its start is read."""
+    if not stat.S_ISREG(os.stat(file).st_mode): return f"{file} is not a regular file"
+    with open(file, "rb") as handle:
+        data = handle.read(AGENT_FILE_BYTES)
+    cut = len(data) == AGENT_FILE_BYTES
+    text = codecs.getincrementaldecoder("utf-8")().decode(data, final=not cut)  # a cut may split a character
+    lines = re.split(r"\r\n?|\n", text.lstrip("\ufeff"))  # form feed and U+2028 do not end a line
+    if lines[0].strip() != "---": return ""
+    closed = any(line.rstrip() == "---" for line in lines[1:])
+    if _front_matter_names(lines[1:], name) or (cut and not closed): return f"the agent file {file} may redefine {name}"
+    return ""
 
 def _redefined_by(paths: InstallPaths, name: str, cwd: object) -> str:
     """Why this name may not mean the built-in type, else "". A user or project agent file that may carry the name makes
@@ -689,25 +716,30 @@ def _redefined_by(paths: InstallPaths, name: str, cwd: object) -> str:
         roots = [Path(os.environ.get("CLAUDE_CONFIG_DIR") or paths.home / ".claude")]
         for start in (cwd, os.environ.get("CLAUDE_PROJECT_DIR")):
             if start: roots += [folder / ".claude" for folder in (Path(start), *Path(start).parents)]
+        deadline, count = time.monotonic() + AGENT_SCAN_SECONDS, 0
         for root in roots:
             where = root / "agents"
-            for file in _agent_files(root / "agents"):
-                where = file
-                lines = file.read_text(encoding="utf-8").lstrip("\ufeff").splitlines()
-                if lines and lines[0].strip() == "---" and _front_matter_names(lines[1:], name):
-                    return f"the agent file {file} may redefine {name}"
+            for file in _agent_files(root / "agents", deadline):
+                where, count = file, count + 1
+                if count > AGENT_FILE_LIMIT: return "there are too many agent files to check"
+                if time.monotonic() > deadline: raise TimeoutError
+                cause = _agent_file_cause(file, name)
+                if cause: return cause
         return ""
+    except TimeoutError:
+        return "checking the agent files took too long"
     except Exception as error:
         return f"{getattr(error, 'filename', None) or where} cannot be read"
 
 def gate_deny(paths: InstallPaths, payload: object) -> str:
     """Second blocking path: under mode 'enforce', only foreground allowlisted subagent types pass, and the built-in
-    read-only scout also in the background. Fails open."""
+    Explore type also in the background. Fails open."""
     try:
         if not isinstance(payload, dict) or payload.get("tool_name") not in AGENT_TOOLS: return ""
         tool_input = payload.get("tool_input")
         if not isinstance(tool_input, dict) or agent_gate_mode(paths)[0] != "enforce": return ""
-        subagent, background = tool_input.get("subagent_type"), tool_input.get("run_in_background") is True
+        subagent, flag = tool_input.get("subagent_type"), tool_input.get("run_in_background")
+        background = flag is not False if subagent == GATE_BACKGROUND else flag is True
         if isinstance(subagent, str) and subagent in GATE_ALLOW and not background: return ""
         note = ""
         if subagent == GATE_BACKGROUND:
