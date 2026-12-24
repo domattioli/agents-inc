@@ -138,7 +138,9 @@ shape / worth it). Text-only recon -> free model (OpenRouter free, gemini
 cheap/digest, mistral cheap, gpt-5.4-mini). Recon needs tools (walk repo,
 read tree, run cmd) -> Junior rung only: haiku or luna; free models have no
 tools. Never associate+ as scout -> if it needs sonnet/terra it is the
-work, dispatch it properly. Scout writes nothing, returns finding only,
+work, dispatch it properly. One exception (D102.7): a granted scout request
+may go to a higher rung when the question needs judgment, never to a
+same-rung peer. Scout writes nothing, returns finding only,
 report unverified -> re-derive before acting. Ledger: node with edge_type
 `probes`, no lineage row -> never a spawn ancestor. Canon: CONTEXT.md
 Scout rows + DECISIONS D28.
