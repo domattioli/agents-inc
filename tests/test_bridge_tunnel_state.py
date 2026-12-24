@@ -17,9 +17,18 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join("skills", "codex-bridge", "scripts")
 
+# Longest wait for anything this test expects. Each wait ends as soon as its condition holds,
+# so only a slow machine or a failure comes near it.
+WAIT_SECONDS = 120
+# A stand-in process has to stay alive through several such waits; cleanup stops it.
+STAND_IN_SECONDS = 10 * WAIT_SECONDS
+
 STUB_BRIDGE = '''\
-import argparse, os, sys
+import argparse, os, socket, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+# HTTPServer looks up the host name before it listens; that can be very slow on a CI runner.
+socket.getfqdn = lambda name="": name
 
 p = argparse.ArgumentParser()
 p.add_argument("--port", type=int)
@@ -51,8 +60,11 @@ while :; do /bin/sleep 0.2; done
 
 # A server that is not a bridge: port, then seconds to wait before listening.
 SERVER = '''\
-import sys, time
+import socket, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+# HTTPServer looks up the host name before it listens; that can be very slow on a CI runner.
+socket.getfqdn = lambda name="": name
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -159,7 +171,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
         with tempfile.TemporaryFile("w+", dir=self.tmp, encoding="utf-8") as out:
             code = subprocess.run(self._argv(name, args), env=self.env,
                                   stdin=subprocess.DEVNULL, stdout=out,
-                                  stderr=subprocess.STDOUT, timeout=60).returncode
+                                  stderr=subprocess.STDOUT, timeout=WAIT_SECONDS).returncode
             out.seek(0)
             text = out.read()
         state = self._state()
@@ -187,7 +199,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
         return state
 
     def _wait_dead(self, pid):
-        deadline = time.time() + 10
+        deadline = time.time() + WAIT_SECONDS
         while alive(pid) and time.time() < deadline:
             time.sleep(0.05)
         self.assertFalse(alive(pid), "process %d is still running" % pid)
@@ -226,7 +238,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
                 code, out = self._up()
                 self.assertEqual(code, 0, out)
                 other = subprocess.Popen([sys.executable, "-c",
-                                          "import time; time.sleep(60)"])
+                                          "import time; time.sleep(%d)" % STAND_IN_SECONDS])
                 self.others.append(other)
                 state = self._state()
                 state.update(tunnel_pid=other.pid,
@@ -287,15 +299,22 @@ class BridgeTunnelStateTest(unittest.TestCase):
             env=self.env, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
             start_new_session=True)
         self.others.append(up)
-        deadline = time.time() + 15
+        deadline = time.time() + WAIT_SECONDS
         recorded = None
         while (recorded is None or not self._tunnel_pids()) and time.time() < deadline:
+            ended = up.poll() is not None
             state = self._state()
             if state:
                 self.bridge_pids.add(state["pid"])
                 recorded = state["tunnel_pid"]
+            if ended:  # nothing more will be written
+                break
             time.sleep(0.05)
-        self.assertEqual([recorded], self._tunnel_pids())
+        with open(out.name, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual([recorded], self._tunnel_pids(), text)
+        # up.sh prints this when its own wait for the URL is over: the record was seen before that.
+        self.assertNotIn("URL not found", text)
 
     def test_concurrent_starts_leave_no_unrecorded_tunnel(self):
         procs = []
@@ -307,7 +326,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
                 env=self.env, stdin=subprocess.DEVNULL, stdout=out, stderr=out))
         self.others.extend(procs)
         for proc in procs:
-            self.assertEqual(proc.wait(timeout=60), 0)
+            self.assertEqual(proc.wait(timeout=WAIT_SECONDS), 0)
         self.bridge_pids.add(self._state()["pid"])
         self.assertEqual(self._tunnel_pids(), [self._state()["tunnel_pid"]])
 
@@ -334,7 +353,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
             return handle.read()
 
     def _own_process(self, *argv):
-        argv = list(argv) or ["-c", "import time; time.sleep(60)"]
+        argv = list(argv) or ["-c", "import time; time.sleep(%d)" % STAND_IN_SECONDS]
         proc = subprocess.Popen([sys.executable] + argv, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
         self.others.append(proc)
@@ -399,9 +418,9 @@ class BridgeTunnelStateTest(unittest.TestCase):
         self.assertIn("bridge failed to start", out)
 
     def test_another_server_on_the_port_gets_no_tunnel(self):
-        self._own_process(self._write_server(), str(self.port))
-        deadline = time.time() + 10
-        while time.time() < deadline:
+        server = self._own_process(self._write_server(), str(self.port))
+        deadline = time.time() + WAIT_SECONDS
+        while server.poll() is None and time.time() < deadline:
             with socket.socket() as s:
                 if s.connect_ex(("127.0.0.1", self.port)) == 0:
                     break
