@@ -521,12 +521,11 @@ then reported "no files outside scope touched".
    their output in-tree + reports, does not commit.
    **The allowlist is a hard lock and is opt-in** — Under `agents-inc
    dispatch`, a delegate whose allowlist is blank or `none` spawns none
-   (header, D102.3; default budget 0, D113). An operator naming a model at top
-   level is an assignment, not an allowlist, and stays allowed. Native nested
-   calls follow the host and the agent gate (D102.2). An operator naming a model without an
+   (header, D102.3; default budget 0, D113). Native nested calls follow the host
+   and the agent gate (D102.2). An operator naming a model without an
    allowlist is a top-level assignment (downward within Claude is free),
-   not an implied allowlist; do not read the format below as the general
-   case for every named model.
+   not an implied allowlist, and stays allowed; do not read the format below
+   as the general case for every named model.
    **Upward calls (D102).** Any rung may call a higher rung as far as host
    natively allows (advisor, speckit clarify/analyze). Not usual flow. Name
    upward model in allowlist; state its quota cost in brief; mark the exact
