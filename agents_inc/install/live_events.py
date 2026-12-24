@@ -360,8 +360,8 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
         # members of the child's own group that still hold a pipe (cap 0: the run is being cancelled)
         if cap and drain.gave_up and members and _group_has_members(proc.pid) and _kill_group(proc):
             stopped, members = True, False
-        if any(t.is_alive() for t in threads[:2]) or (drain.cut and not (
-                stopped and all(_reaches_end(pipe) for pipe in pipes[:2]))):
+        if cap and (any(t.is_alive() for t in threads[:2]) or (drain.cut and not (
+                stopped and all(_reaches_end(pipe) for pipe in pipes[:2])))):  # cap 0: cancelled, pipes may be closed
             PIPE_LEFT_OPEN.set()
         _give_up_on_pipes(proc, [pipe for t, pipe in zip(threads, pipes) if t.is_alive()])
 
