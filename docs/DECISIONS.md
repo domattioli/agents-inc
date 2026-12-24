@@ -1290,6 +1290,7 @@ Amends D67
 1. Rule. The Codex profile is `<home>/.codex`. The model catalog cache, the doctor and the runtime resolve it through one function and do not follow `CODEX_HOME`. When the variable is set, `agents-inc doctor` warns `CODEX_HOME_IGNORED` and names the profile in use, never the value of the variable. The `codex` CLI itself still follows the variable for `bridge.py` and `codex_agent_mcp.py`.
 2. Secret denies. The D93 secret wall stays. A `CODEX_HOME` outside `~/.codex` that holds `auth.json` is still denied to a Codex delegate, so setting the variable never opens a secret file.
 3. Container note. A killed process group can stay as zombies in a container without an init process; cancel then reports `cancel-unknown`. Run such a container with `--init`.
+Back-note 2026-12-23: on Linux a group of zombies now counts as gone, so `--init` is no longer needed for an honest cancel; without a readable `/proc` cancel still reports `cancel-unknown`.
 
 ## D106 — Shorter pasted header; guest agents get a trimmed prompt; a free provider gets no main-session text (2026-12-17, status: proposed 2026-12-17; accepted when the operator merges the PR; amends D45, D69 and D77; spec 053)
 
