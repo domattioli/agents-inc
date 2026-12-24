@@ -1471,13 +1471,124 @@ def _snapshot_verify(spec: dict, run_dir: Path) -> tuple[int, str, str]:
     return src, slog, snap
 
 
-WORKERS_SPAWNED_RE = re.compile(r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned:\s*(\d+)(?:\s+this turn\b.*)?\W*$", re.IGNORECASE | re.MULTILINE)
+WORKERS_SPAWNED_RE = re.compile(  # reads the same lines as WORKERS_LINE_RE in check_dispatch_prompt.py
+    r"""^[^\w>"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*(?P<count>\d{1,4})"""
+    r"(?:[*_`]{1,3}(?![*_`]))?"
+    r"(?P<turn>\s+this turn)?(?:\s*\((?P<note>[^()]*)\))?"
+    r"(?:\s*\[(?:verified|inferred|assumed)\])?[^\w?？±≥≤<>%=+~/(-]*$", re.IGNORECASE)
+_NO_WORKER_NOTES = ("none", "no workers", "none needed", "no delegation")
+_UNSURE_RE = re.compile(r"(?<![a-z])(?:maybe|not|actually|unsure|unknown|perhaps|about)(?![a-z])|\?|？", re.IGNORECASE)
+# The report's required parts, the same as REPORT_KEYWORDS in check_dispatch_prompt.py.
+_REPORT_PARTS = {
+    "caveman": ["caveman ultra", "caveman not installed", "caveman: ultra",
+                "caveman: not installed", "caveman: unreadable", "caveman unreadable"],
+    "grill": ["grill"],
+    "provenance-tags": ["[verified]", "[inferred]", "[assumed]"],
+    "out-of-scope-incomplete": ["out of scope / incomplete:"],
+    "gate-exit-codes": ["exit code", "exit=", "rc=", "exit 0", "exit 1"],
+}
+
+
+def _line_count(line: str) -> int | None:
+    """The count a line gives, else None. A note on a count above 0 is free text without doubt in it; a count of 0 takes
+    a `none` kind of note, or any such text after `this turn`."""
+    m = WORKERS_SPAWNED_RE.match(line.strip())
+    if not m:
+        return None
+    count, note = int(m["count"]), m["note"]
+    if note is None:
+        return count
+    note = " ".join(note.split()).lower()
+    if not note or _UNSURE_RE.search(note):
+        return None
+    if count:
+        return None if note in _NO_WORKER_NOTES else count
+    return count if m["turn"] or note in _NO_WORKER_NOTES else None
+
+
+_FENCE = r"\s*(`{3,}|~{3,})(.*)$"
+_FENCE_OPEN = r"\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)?(`{3,}|~{3,})(.*)$"  # a fence may open inside a list item
+
+
+def _closes(line: str, fence: str) -> bool:
+    mark = re.match(_FENCE, line)
+    return bool(mark and mark[1].startswith(fence) and not mark[2].strip())
+
+
+def _unfenced_lines(text: str, fenced: list | None = None):
+    """The lines of `text` outside fenced code blocks: a line inside one quotes the report format. A fence that never
+    closes hides nothing, and one fence around the whole report is only its wrapping. `fenced` collects the lines
+    of each closed block as a list, claims and diff blocks excepted."""
+    lines = text.strip().splitlines()
+    whole = re.match(_FENCE_OPEN, lines[0]) if len(lines) > 1 else None
+    if whole and _closes(lines[-1], whole[1]) and not any(_closes(line, whole[1]) for line in lines[1:-1]):
+        lines = lines[1:-1]
+    fence, held = "", []
+    for line in lines:
+        if fence:
+            held.append(line)
+            if _closes(line, fence):
+                tag = re.match(_FENCE_OPEN, held[0])[2].split()[:1]
+                if fenced is not None and held[0].rstrip() != "```claims" and tag not in (["diff"], ["patch"]):
+                    fenced.append(held[1:-1])
+                fence, held = "", []
+            continue
+        mark = re.match(_FENCE_OPEN, line)
+        if mark and not (mark[1][0] == "`" and "`" in mark[2]):
+            fence, held = mark[1], [line]
+        else:
+            yield line
+    yield from held
+
+
+def _workers_count(text: str) -> int | None:
+    """The count of the last readable WORKERS SPAWNED line, else None; quoted `>` lines are not asked. Only a count of 0
+    may stand before a higher one. A count of 0 also needs every other number after the words to be 0: on lines that are not readable and in a fenced block that holds
+    the report's required parts. When no line outside fences names a count, the one line of the one fenced block that
+    names it counts, if that block is such a report."""
+    def numbers(line):
+        # a line names the count only when a number follows the words; other mentions are prose
+        return re.findall(r"workers spawned[\s*_`]*(?:[:=][\s*_`]*)?(\d+)", line, re.IGNORECASE)
+
+    def naming(lines):
+        return [line for line in lines if numbers(line)]
+
+    fenced: list = []
+    outside = list(_unfenced_lines(text, fenced))
+    reports = [block for block in fenced
+               if all(any(word in "\n".join(block).lower() for word in words) for words in _REPORT_PARTS.values())]
+    found, others = naming(outside), []
+    if found:
+        lines = [line for line in found if not line.lstrip().startswith(">")]
+        others = [line for block in reports for line in naming(block)]
+    else:
+        # a line that opens as the count line but holds no number stands outside all the same; headings and table
+        # rows do not count as such a line
+        if any(re.match(r"""[^\w>#|"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*\s*[:=]""",
+                        line.strip(), re.IGNORECASE) for line in outside):
+            return None
+        blocks = [block for block in fenced if naming(block)]
+        if len(blocks) != 1 or len(naming(blocks[0])) != 1 or blocks[0] not in reports:
+            return None
+        lines = naming(blocks[0])
+    # lines written as the count line, with one number; the last readable one gives the count
+    shaped = [(line, int(m["count"])) for line in lines
+              if (m := WORKERS_SPAWNED_RE.match(line.strip())) and len(set(numbers(line))) == 1]
+    good = [(at, value) for at, (line, value) in enumerate(shaped) if _line_count(line) is not None]
+    if not good:
+        return None
+    last, count = good[-1]
+    if any(value not in (0, count) for _, value in good) or (count and any(not v for _, v in shaped[last + 1:])):
+        return None
+    # only a false 0 does harm; digits are stripped as text because int() refuses a very long run of them
+    if count == 0 and any(digits.lstrip("0") for line in lines + others for digits in numbers(line)):
+        return None
+    return count
 
 
 def parse_workers_spawned(text: str) -> int | None:
-    """Return n from the last `WORKERS SPAWNED: <integer>` report line (D48), else None."""
-    hits = WORKERS_SPAWNED_RE.findall(strip_claims_fences(text or ""))
-    return int(hits[-1]) if hits else None
+    """Return n from the one `WORKERS SPAWNED: <integer>` report line (D48), else None."""
+    return _workers_count(strip_claims_fences(text or ""))
 
 
 def parse_fan_out(prompt: str, scripts: Path = SCRIPTS) -> dict | None:

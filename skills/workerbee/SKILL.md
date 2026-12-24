@@ -443,7 +443,7 @@ reuse the agent and send only changed facts or instructions.
 
 Agent-facing text uses terse wording.
 
-Fan-out (D48): every prompt carries `FAN_OUT: width <n>, total <n>, depth <n>` (renderer fills the rung default) and every report carries `WORKERS SPAWNED: n`; checker rejects a malformed FAN_OUT line, wrapper marks run red when n > total.
+Fan-out (D48): every prompt carries `FAN_OUT: width <n>, total <n>, depth <n>` (renderer fills the rung default) and every report carries `WORKERS SPAWNED: n` (write the line exactly once, outside any code fence, only a model note in parentheses after the number, as in `2 (haiku, luna)`); checker rejects a malformed FAN_OUT line, wrapper marks run red when n > total.
 
 Incident narratives in this Step (origins, upstream incidents A/B) = supervisor context; never paste them into delegate prompts. Worked example dispatch: `slots.md` second `text` block.
 
@@ -512,7 +512,9 @@ then reported "no files outside scope touched".
    doesn't count. Tag every factual claim and conclusion
    `[verified]`/`[inferred]`/`[assumed]`. Only exemption: action-log lines
    directly linked to recorded tool evidence (command + exit code). The
-   `WORKERS SPAWNED: n` line needs no evidence tag.
+   `WORKERS SPAWNED: n` line needs no evidence tag. Write it exactly once,
+   outside any code fence, only a model note in parentheses after the number,
+   as in `2 (haiku, luna)`.
 7. **Scope boilerplate, standing.** Repo-scoped writes only; no git
    commit/push; no writes to `~/.claude/**`, other repos, credentials/`.env`.
    Covers writes via any script/tool the delegate runs, not only its own
