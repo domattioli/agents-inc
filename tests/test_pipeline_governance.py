@@ -238,5 +238,30 @@ class PipelineGovernanceTest(unittest.TestCase):
         ledger = load(self.ws)
         self.assertGreater(len(ledger.nodes), 2)
 
+    def test_gate_reason_reaches_the_gateway_the_correction_and_the_ledger(self):
+        """An executive run with a gate reason must work in every mode and leave no frontier_without_gate finding."""
+        from agents_inc.ledger import lint, load
+        worker = {"claims": [dict(text="t", **c) for c in self.exp["required_claims"]], "draft": "Brief (p2)."}
+
+        def review(omissions):
+            return {"verdicts": [{"claim": i, "ok": True, "issue": ""} for i in range(5)], "omissions": omissions}
+
+        for mode in ("off", "shadow", "enforce"):
+            with self.subTest(mode=mode):
+                ws = Path(tempfile.mkdtemp())
+                answers = [worker, review(["Clause 8"]), worker, review([])]
+
+                def runner(cmd, stdin_text, timeout=300, cwd=None):
+                    return WorkerResult("returned", json.dumps(answers.pop(0)), "", 0)
+                r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", ws, available={"claude", "codex"},
+                          runner=runner, worker_tier="executive", worker_provider="claude", confidential=False,
+                          governance_mode=mode, gate_reason="irreversible ruling")
+                self.assertEqual((r.status, r.receipt.get("reason")), ("verified", None))
+                self.assertEqual(r.receipt["corrections"], 1)
+                ledger = load(ws)
+                self.assertEqual([n.gate_reason for n in ledger.nodes.values() if n.tier == "executive"],
+                                 ["irreversible ruling"] * 2)
+                self.assertEqual([f for f in lint(ledger) if f.rule == "frontier_without_gate"], [])
+
 if __name__ == "__main__":
     unittest.main()

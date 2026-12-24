@@ -203,7 +203,7 @@ def _dispatch_worker(workspace, run_id, route, cmd, stdin, runner, mode, gateway
         budget=dict(run_budget or {}))
     result = gateway.dispatch(env, context={"authenticated_sender": env.sender, "run_id": run_id,
         "codex_executable": codex_executable,
-        "parent_id": parent_id, "edge_type": edge_type}, runner=runner, route=route)
+        "parent_id": parent_id, "edge_type": edge_type, "gate_reason": gate_reason}, runner=runner, route=route)
     if result.status != "allowed" or result.worker_result is None:
         d = result.decision
         return None, result.node_id, False, False, {"reason": d.reason_code if d else "unknown", "governance": {"decision_id": d.decision_id if d else "", "reason": d.reason if d else "", "status": result.status}}
@@ -258,9 +258,10 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         from .router import _TABLE
         worker_timeout = _TABLE.get("local", {}).get("worker_timeout_s")
 
+    worker_gate_reason = gate_reason if route.tier == "executive" else None
     res, worker_node_id, dispatch_ok, return_ok, block_receipt = _dispatch_worker(
         workspace, run_id, route, cmd, stdin, runner, gov_mode, _gateway, _registry, confidential,
-        gate_reason if route.tier == "executive" else None, None, None, run_budget, codex_executable,
+        worker_gate_reason, None, None, run_budget, codex_executable,
         worker_timeout_s=worker_timeout)
     if block_receipt:
         return BriefResult("blocked", route=route, receipt=block_receipt)
@@ -350,7 +351,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         # Record correction worker dispatch and return (D1 — corrects edge)
         res, correction_node_id, dispatch_ok, return_ok, block_receipt = _dispatch_worker(
             workspace, run_id, route, cmd, stdin, runner, gov_mode, _gateway, _registry, confidential,
-            None, worker_node_id, "corrects", run_budget, codex_executable,
+            worker_gate_reason, worker_node_id, "corrects", run_budget, codex_executable,
             worker_timeout_s=worker_timeout)
         if block_receipt:
             return BriefResult("blocked", route=route, receipt=block_receipt)
