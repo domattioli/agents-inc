@@ -199,15 +199,12 @@ def cli_warnings(paths: InstallPaths, models: list[dict] | None = None, catalog_
             + host_cli.outdated_lines(recs, path=path) + lines)
 
 
-def _install_stale(paths: InstallPaths, release_hash: str) -> list[str]:
-    """D52: warn when the checkout recorded at install time would now stage to a different release hash."""
-    return ["INSTALL_STALE"] if _stale_checkout(paths, release_hash) else []
-
 def _stale_checkout(paths: InstallPaths, release_hash: str) -> Path | None:
     return _stale_basis(paths, release_hash)[0]
 
-def _stale_basis(paths: InstallPaths, release_hash: str) -> tuple[Path | None, str]:
-    """(source or None, basis): basis is `record` when the answer came from the stored source-git.json (D82), `measured` when
+def _stale_basis(paths: InstallPaths, release_hash: str, run=None, tick=lambda: None) -> tuple[Path | None, str]:
+    """D52: is the checkout recorded at install time now a different release. run and tick: a time budget.
+(source or None, basis): basis is `record` when the answer came from the stored source-git.json (D82), `measured` when
     the checkout was staged and compared now, `unknown` when no comparison could be made. The recorded source checkout when it would now stage to a different release hash, else None. Staging goes to
     a temp dir so nothing is written under ~/.local; any failure (no record, packaged install, unreadable) is None.
     #174: while the active release is a clean git install, stale means HEAD's bundle paths differ from the installed
@@ -218,12 +215,12 @@ def _stale_basis(paths: InstallPaths, release_hash: str) -> tuple[Path | None, s
         source = Path(record.read_text(encoding="utf-8").strip())
         git = source_git.load_record(paths.state)
         if git is not None and git["clean"] and git["release"] == release_hash and source_git.is_git_checkout(source):
-            try: changed = source_git.bundle_changed_since(source, git["head"])
+            try: changed = source_git.bundle_changed_since(source, git["head"], run)
             except RuntimeError: return None, "unknown"  # git cannot run or read HEAD
             if changed is not None: return (source if changed else None), "record"
         tmp = Path(tempfile.mkdtemp(prefix="agents-inc-stale-"))
         try:
-            digest = stage_bundle(source, replace(paths, releases=tmp / "releases")).digest
+            digest = stage_bundle(source, replace(paths, releases=tmp / "releases"), tick).digest
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     except (OSError, ValueError, RuntimeError): return None, "unknown"
@@ -231,7 +228,9 @@ def _stale_basis(paths: InstallPaths, release_hash: str) -> tuple[Path | None, s
 
 def install_match_item(paths: InstallPaths, release_hash: str) -> DoctorItem:
     """FR-021: does the installed copy match its source, and was that measured now or read from the stored record."""
-    source, basis = _stale_basis(paths, release_hash)
+    return _match_item(paths, *_stale_basis(paths, release_hash))
+
+def _match_item(paths: InstallPaths, source: Path | None, basis: str) -> DoctorItem:
     if basis == "unknown": return DoctorItem("install-match", False, "not-tested", "could-not-test", "no comparable source checkout")
     if basis == "record":
         try: age = max(0.0, time.time() - (paths.state / source_git.RECORD).stat().st_mtime)
@@ -240,14 +239,14 @@ def install_match_item(paths: InstallPaths, release_hash: str) -> DoctorItem:
         return DoctorItem("install-match", False, "record", "warn" if source else "pass", detail, age)
     return DoctorItem("install-match", False, "now", "warn" if source else "pass", f"installed bundle differs from {source}" if source else "")
 
-def source_uncommitted(paths: InstallPaths) -> Path | None:
+def source_uncommitted(paths: InstallPaths, run=None) -> Path | None:
     """FR-021a: the source checkout when it has uncommitted edits under the installed paths, else None. Read-only git."""
     try:
         record = paths.state / "source-checkout"
         if not record.is_file(): return None
         source = Path(record.read_text(encoding="utf-8").strip())
         if not source_git.is_git_checkout(source): return None
-        state = source_git.source_state(source)
+        state = source_git.source_state(source, run)
     except (OSError, ValueError, RuntimeError): return None
     return source if state is not None and not state["clean"] else None
 
@@ -374,18 +373,18 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
                   models: list[dict] | None = None, catalog_path: Path | None = None,
                   which=None, sandbox_probe=None, net_probe=None, live_versions: bool = False,
                   version_fetch=None, version_path: str | None = None, budget=None) -> DoctorReport:
-    """budget (session start only): every check that starts a process or uses the network shares this time budget. A check
-    that is left out or does not finish becomes a `not-tested` item, never a pass."""
+    """budget (session start only): every check that starts a process, uses the network or reads many files shares this time
+    budget. A check that is left out or does not finish becomes a `not-tested` item, never a pass."""
     from .dispatch import WORKER_PATH, SANDBOX_FIX, _caller_sandbox_refusal, sandbox_available, worker_env  # lazy: dispatch is heavy and optional here
     sandbox_probe = sandbox_probe or sandbox_available
     net_probe = net_probe or dispatch_path_probe
     which = which or shutil.which  # resolved per call so a patched shutil.which applies
     codes = []; warnings = []
     if budget is not None: runner = budget.run
-    def timed(name, probe, late=None, required=False):
+    def timed(name, probe, late=None):
         if budget is None: return probe()
         value, finished = budget.call(probe, late)
-        if not finished: items.append(DoctorItem(name, required, "not-tested", "could-not-test", OUT_OF_TIME))
+        if not finished: items.append(DoctorItem(name, False, "not-tested", "could-not-test", OUT_OF_TIME))
         return value
     try: receipt = InstallReceipt.load(paths.receipt)
     except (OSError, ValueError):
@@ -393,9 +392,22 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
         if not paths.receipt.exists(): return DoctorReport(False, ("WB_NOT_INSTALLED",), items=(DoctorItem("install", True, "now", "fail", "no install receipt"),))
         return DoctorReport(False, ("WB_RELEASE_UNTRUSTED",), items=(DoctorItem("install", True, "now", "fail", "receipt unreadable"),))
     release = paths.releases / receipt.release_hash
-    if not verify_bundle(release): codes.append("WB_RELEASE_UNTRUSTED")
-    if not paths.current.is_symlink() or paths.current.resolve() != release.resolve(): codes.append("WB_RELEASE_UNTRUSTED")
-    items = [DoctorItem("install", True, "now", "fail" if "WB_RELEASE_UNTRUSTED" in codes else "pass")]
+    # Claude is the required provider: a Worker launch needs the CLI on the same PATH worker_env gives it.
+    claude_found = which("claude", path=WORKER_PATH + os.pathsep + os.environ.get("PATH", "")) is not None
+    # The required probe runs first, so that it gets the largest share of the budget. Its item is added further down.
+    # The refusal and the reachability answer one question; out of time on either leaves the required item untested.
+    def dispatch_path():
+        why = _caller_sandbox_refusal("claude")
+        return why, None if why or not claude_found else bool(net_probe())
+    path_answer, path_done = (dispatch_path(), True) if budget is None else budget.call(dispatch_path, (None, None))
+    if budget is None: intact, verified = verify_bundle(release), True
+    else: intact, verified = budget.call(lambda: verify_bundle(release, budget.tick))
+    linked = paths.current.is_symlink() and paths.current.resolve() == release.resolve()
+    if not linked or (verified and not intact):
+        codes.append("WB_RELEASE_UNTRUSTED")
+        items = [DoctorItem("install", True, "now", "fail")]
+    elif verified: items = [DoctorItem("install", True, "now", "pass")]
+    else: items = [DoctorItem("install", True, "not-tested", "could-not-test", OUT_OF_TIME)]
     if receipt.codex_path is None: warnings.append("WB_CLI_NOT_FOUND")  # installed without codex: warning only
     elif not receipt.codex_path.is_file() or not os.access(receipt.codex_path, os.X_OK): codes.append("WB_CLI_NOT_FOUND")
     elif is_temp_or_shim_path(receipt.codex_path): warnings.append("WB_CLI_TEMP_PATH")
@@ -412,8 +424,6 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
     # Skills load lazily; without the always-on block and hooks no session learns to delegate.
     if wiring_problems(paths): codes.append("WB_HOST_UNWIRED")
     items.append(DoctorItem("host-wiring", True, "now", "fail" if "WB_HOST_UNWIRED" in codes else "pass"))
-    # Claude is the required provider: a Worker launch needs the CLI on the same PATH worker_env gives it.
-    claude_found = which("claude", path=WORKER_PATH + os.pathsep + os.environ.get("PATH", "")) is not None
     if not claude_found: codes.append("WB_CLAUDE_NOT_FOUND")
     items.append(DoctorItem("claude-cli", True, "now", "pass" if claude_found else "fail"))
     if sys.platform == "darwin" and not timed("sandbox-nested", sandbox_probe, True): warnings.append("WB_SANDBOX_NESTED")  # inside another sandbox
@@ -436,11 +446,14 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
                                  path=version_path, items=items,
                                  codex_installed=receipt.codex_path is not None and receipt.codex_path.is_file()
                                  and os.access(receipt.codex_path, os.X_OK)))
-    stale, match, uncommitted = timed("install-match", lambda: (_install_stale(paths, receipt.release_hash), install_match_item(paths, receipt.release_hash),
-                                                                source_uncommitted(paths)), ([], None, None))
-    warnings.extend(stale)
-    if match is not None: items.append(match)
-    if match is not None and match.result == "warn" and "INSTALL_STALE" not in warnings: warnings.append("INSTALL_STALE")
+    git_run = None if budget is None else budget.run
+    tick = (lambda: None) if budget is None else budget.tick
+    found = timed("install-match", lambda: _stale_basis(paths, receipt.release_hash, git_run, tick))
+    if found is not None:
+        items.append(_match_item(paths, *found))
+        if found[0] is not None: warnings.append("INSTALL_STALE")
+    # A separate check: a slow `git status` must not lose the stale answer above.
+    uncommitted = timed("source-uncommitted", lambda: source_uncommitted(paths, git_run))
     if uncommitted: warnings.append("WB_SOURCE_UNCOMMITTED")  # FR-021a: never changes READY; D82 stays
     repair_failed = paths.state.joinpath("repair-failed.json").exists()
     if repair_failed: codes.append("WB_REPAIR_FAILED")  # before the live probe: no model ping after a failed repair
@@ -453,11 +466,10 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
     else:
         detail = "child reached " + " ".join(f"{host}={'yes' if child[host] else 'no'}" for host in ("api.anthropic.com", "api.github.com"))
         items.append(DoctorItem("dispatch-child", False, "now", "pass" if all(child.values()) else "warn", detail))
-    # The refusal and the reachability answer one question; out of time on either leaves the required item untested.
-    refusal, reached = timed("dispatch-path", lambda: ((why := _caller_sandbox_refusal("claude")), None if why or not claude_found else bool(net_probe())),
-                             (None, None), required=True)
+    refusal, reached = path_answer
     # FR-019: reachability of the model provider; no model call, no quota. Needs the claude CLI first.
-    if refusal: items.append(DoctorItem("dispatch-path", True, "now", "fail", refusal.fix or SANDBOX_FIX))
+    if not path_done: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test", OUT_OF_TIME))
+    elif refusal: items.append(DoctorItem("dispatch-path", True, "now", "fail", refusal.fix or SANDBOX_FIX))
     elif not claude_found: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test", "claude CLI not found"))
     elif reached: items.append(DoctorItem("dispatch-path", True, "now", "pass", "api.anthropic.com:443 reachable (no model call)"))
     elif reached is not None: items.append(DoctorItem("dispatch-path", True, "not-tested", "could-not-test",

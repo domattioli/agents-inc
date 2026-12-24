@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 os.environ.setdefault("AGENTS_INC_NO_UPDATE_CHECK", "1")  # no PyPI request from tests
 
-from agents_inc.install import budget, hook, host_wiring, update_check
+from agents_inc.install import budget, bundle, doctor, hook, host_wiring, update_check
 from agents_inc.install.paths import InstallPaths
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +32,7 @@ class Clock:
 
 
 def _alive(pid):
-    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, encoding="utf-8").stdout.strip()
     return bool(state) and not state.startswith("Z")
 
 
@@ -145,7 +145,7 @@ class HungClaudeTest(unittest.TestCase):
         with mock.patch.object(hook, "Budget", NoTime), mock.patch.dict(os.environ, {"PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", "")}):
             text = hook.session_start(InstallPaths.for_home(self.home), "codex")
         self.assertNotIn("doctor: READY", text)
-        self.assertIn("could not test dispatch-path", text)
+        self.assertIn("could not test install, dispatch-path", text)
 
     def test_an_update_check_out_of_time_is_reported_unless_switched_off(self):
         class NoTime(budget.Budget):
@@ -154,6 +154,109 @@ class HungClaudeTest(unittest.TestCase):
         for value, expected in (("0", True), ("1", False)):
             with self.subTest(opt_out=value), mock.patch.object(hook, "Budget", NoTime), mock.patch.dict(os.environ, {update_check.OPT_OUT: value}):
                 self.assertEqual(said in hook.session_start(paths, "codex"), expected)
+
+
+# git that hangs on `status` (both process ids are written down) and says HEAD moved away from the installed commit.
+HANGING_GIT = """#!/bin/sh
+case "$4 $*" in
+  "status "*) sleep 300 & echo "$$ $!" >> "$HOME/git.pids"; wait ;;
+  "rev-parse "*HEAD^*) echo bbbb ;;
+  "diff-tree "*) exit 1 ;;
+esac
+exit 0
+"""
+
+
+@unittest.skipIf(os.name == "nt", "requires a Unix shell executable fixture and process groups")
+class SlowChecksTest(unittest.TestCase):
+    """One slow check at a time, in this process. Only git starts a program, and it is a stub."""
+
+    cli = HungClaudeTest.__dict__["cli"]
+
+    @classmethod
+    def setUpClass(cls):
+        HungClaudeTest.setUpClass.__func__(cls)
+        git = cls.bin / "git"
+        git.write_text(HANGING_GIT, encoding="utf-8"); git.chmod(0o700)
+        cls.paths = InstallPaths.for_home(cls.home)
+        cls.release = json.loads(cls.paths.receipt.read_text(encoding="utf-8"))["release_hash"]
+
+    def setUp(self):
+        source = Path(tempfile.mkdtemp()).resolve(); self.addCleanup(shutil.rmtree, source)
+        (source / ".git").mkdir()
+        self.record(source, {"head": "aaaa", "clean": True, "release": self.release})
+        env = {"HOME": str(self.home), "PATH": str(self.bin) + os.pathsep + "/usr/bin:/bin"}
+        patches = (mock.patch.dict(os.environ, env),
+                   mock.patch("agents_inc.install.dispatch._caller_sandbox_refusal", return_value=None))
+        for patch in patches:
+            patch.start(); self.addCleanup(patch.stop)
+
+    def record(self, source, git):
+        (self.paths.state / "source-checkout").write_text(str(source) + "\n", encoding="utf-8")
+        record = self.paths.state / "source-git.json"
+        if git is None: record.unlink(missing_ok=True)
+        else: record.write_text(json.dumps(git), encoding="utf-8")
+
+    def check(self, seconds=3.0, budget_type=budget.Budget):
+        def run(argv, **kw):
+            if argv[0] == "git": return budget.run_group(argv, **kw)
+            return subprocess.CompletedProcess(argv, 0, "{}", "")
+        started = time.monotonic()
+        report = doctor.check_install(self.paths, budget=budget_type(seconds, run=run), which=lambda *a, **k: "/nowhere/claude",
+                                      sandbox_probe=lambda: True, net_probe=lambda: True)
+        self.assertLess(time.monotonic() - started, seconds + 2)
+        return report, {item.name: item for item in report.items}
+
+    def test_stale_install_is_still_said_when_git_status_hangs(self):
+        pids = self.home / "git.pids"; pids.unlink(missing_ok=True)
+        report, items = self.check()
+        self.assertIn("INSTALL_STALE", report.warnings)
+        self.assertEqual(items["install-match"].result, "warn")
+        self.assertEqual(items["source-uncommitted"].tested, "not-tested")
+        time.sleep(0.2)
+        started = pids.read_text(encoding="utf-8").split()
+        self.assertEqual([p for p in started if _alive(p)], [])
+
+    def test_dispatch_path_is_the_first_check(self):
+        class OneCheck(budget.Budget):
+            ran = False
+            def call(self, probe, late=None):
+                if self.ran: return late, False
+                self.ran = True
+                return super().call(probe, late)
+        _, items = self.check(budget_type=OneCheck)
+        self.assertEqual((items["dispatch-path"].tested, items["dispatch-path"].result), ("now", "pass"))
+
+    def test_a_slow_release_check_is_left_behind(self):
+        with mock.patch.object(doctor, "verify_bundle", side_effect=lambda *a: time.sleep(8) or True):
+            report, items = self.check(1.5)
+        self.assertEqual((items["install"].tested, items["install"].required), ("not-tested", True))
+        self.assertIn("install", report.untested)
+        self.assertFalse(report.ready)
+        self.assertNotIn("WB_RELEASE_UNTRUSTED", report.codes)
+
+    def test_a_skipped_required_check_is_named_beside_a_failure(self):
+        class NoTime(budget.Budget):
+            def call(self, probe, late=None): return late, False
+        with mock.patch.object(hook, "Budget", NoTime), mock.patch.object(doctor, "wiring_problems", return_value=["x"]):
+            text = hook.session_start(self.paths, "codex")
+        self.assertIn("WB_HOST_UNWIRED", text)
+        self.assertRegex(text, r"Not tested at session start: [^.]*dispatch-path")
+        self.assertRegex(text, r"Not tested at session start: (?:[^.]*, )?install,")
+
+    def test_an_unfinished_staging_leaves_no_folder(self):
+        self.record(ROOT, None)  # no git record: the check stages the checkout to compare
+        temp = Path(tempfile.mkdtemp()).resolve(); self.addCleanup(shutil.rmtree, temp, ignore_errors=True)
+        other = temp / "agents-inc-stale-other"; other.mkdir()
+        copy = shutil.copy2
+        def slow(*args, **kw):
+            time.sleep(0.05)
+            return copy(*args, **kw)
+        with mock.patch.object(tempfile, "tempdir", str(temp)), mock.patch.object(bundle.shutil, "copy2", slow):
+            _, items = self.check(1.0)
+            time.sleep(0.5)
+            self.assertEqual(items["install-match"].tested, "not-tested")
+            self.assertEqual(sorted(temp.glob("agents-inc-stale-*")), [other])
 
 
 if __name__ == "__main__":

@@ -56,6 +56,13 @@ class Budget:
             self._check.late = True
             raise
 
+    def tick(self) -> None:
+        """For a check that works on local files: call between files. Raises once the share of the check is used, so
+        that the check stops itself and cleans up."""
+        if self._clock() >= getattr(self._check, "until", self._end):
+            self._check.late = True
+            raise TimeoutError("out of time")
+
     def call(self, probe, late=None) -> tuple:
         """(probe(), True), or (late, False) when the check did not finish in its share. The check runs in a daemon
         thread, because a name lookup or a hung disk cannot be interrupted."""
