@@ -414,8 +414,8 @@ def _judge(level, could_hide: bool) -> tuple[str, bool, bool]:
     dispatch = env_prefix = False
     for words in cmds:
         rest, skipped = list(words), 0
-        while rest and rest[0].assign: rest.pop(0); skipped += 1
-        while rest and rest[0].text in _KEYWORD_HEADS: rest.pop(0)
+        # An assignment may also follow a keyword (`do p=$(dirname x)`): it is not the command word.
+        while rest and (rest[0].assign or rest[0].text in _KEYWORD_HEADS): skipped += bool(rest.pop(0).assign)
         if not rest: continue
         if could_hide:
             if rest[0].expands or "\n" in rest[0].text: return f"expanded command word {rest[0].text!r}", False, False

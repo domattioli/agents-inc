@@ -123,7 +123,8 @@ Pick the cheapest rung that will not get the answer wrong. Consequence and
 verifiability round up; reasoning depth and context span may round down when
 the other four are L1. No mechanical check alone is not L3: low-stakes prose
 without a check stays L1-L2. File count is not a dimension. Code writing or
-editing goes to associate unless the operator directs another rung; a code
+editing goes to associate unless the operator directs another rung, or the
+principal writes it because a brief costs more than the edit (D115); a code
 task that needs design or scope judgment goes to senior.
 Haiku and luna may write when the operator authorizes the task and the dispatch grants the necessary scope. The supervisor sets `TASK_ACCESS` to `read` or `write` from that authority and supplies `FILES_IN_SCOPE` for writes. Legacy slots without this field keep their existing permissions.
 Ported from DomI `subagent-dispatch-policy` v1.4.0 (#27).
@@ -561,8 +562,8 @@ then reported "no files outside scope touched".
 10. **Second-opinion / wheel-spin justification, paid vendors only.** Second
     opinion or escalation to a **paid/subscribed** vendor (any Anthropic
     `Agent`-tool model; any Codex-account model — astra/sol/terra/luna) MUST
-    name which trigger fired + why. Triggers defined ONCE in `AGENTS.md` labor
-    rule ("Failed check — definition of record"), not restated here.
+    name which trigger fired + why. Triggers defined ONCE in
+    `docs/governance/DELEGATION-MODEL.md` ("Failed checks and escalation"), not restated here.
     Promotion/escalation triggers: (a) 2 failed checks, same (task, delegate);
     (b) provider quota pause = 1 failed attempt; (c) Lead assigns w/ recorded
     gate reason. Second opinion (same rung, the pair, blind — not promotion):
