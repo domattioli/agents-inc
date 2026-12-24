@@ -143,7 +143,7 @@ class McpTrustTest(unittest.TestCase):
             with mock.patch.dict(os.environ, {"PYTHONPATH": str(root)}):
                 env = public_mcp._child_env()
             argv = public_mcp._dispatch_argv()[:2] + ["-c", "import agents_inc;print(agents_inc.__file__)"]
-            done = subprocess.run(argv, cwd=str(root), env=env, capture_output=True, text=True, check=False)
+            done = subprocess.run(argv, cwd=str(root), env=env, capture_output=True, text=True, check=False, encoding="utf-8")
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertFalse((root / "marker").exists())
             self.assertTrue(Path(done.stdout.strip()).resolve().is_relative_to(public_mcp.TRUSTED_ROOT))
@@ -154,7 +154,7 @@ class McpTrustTest(unittest.TestCase):
             root = self._planted(tmp)
             env = {**os.environ, "PYTHONPATH": str(root)}
             done = subprocess.run([str(REPO / "scripts/agents-inc"), "--help"], cwd=str(root), env=env,
-                                  capture_output=True, text=True, check=False)
+                                  capture_output=True, text=True, check=False, encoding="utf-8")
             self.assertFalse((root / "marker").exists(), done.stderr)
             self.assertEqual(done.returncode, 0, done.stderr)
 

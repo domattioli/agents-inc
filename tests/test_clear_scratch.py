@@ -31,11 +31,11 @@ class ClearScratchTests(unittest.TestCase):
 
     def git(self, directory, *args):
         return subprocess.run(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', *args],
-                              cwd=directory, env=self.env, check=True, capture_output=True, text=True)
+                              cwd=directory, env=self.env, check=True, capture_output=True, text=True, encoding="utf-8")
 
     def run_script(self, *args):
         return subprocess.run([sys.executable, str(SCRIPT), '--repo', str(self.base), '--root', str(self.root), *args],
-                              cwd=self.base, env=self.env, capture_output=True, text=True, check=True)
+                              cwd=self.base, env=self.env, capture_output=True, text=True, check=True, encoding="utf-8")
 
     def old(self, path):
         timestamp = time.time() - 10 * 86400
@@ -53,7 +53,7 @@ class ClearScratchTests(unittest.TestCase):
         repo = self.root / 'outer' / 'repo'
         repo.mkdir(parents=True)
         self.git(repo, 'init')
-        (repo / 'tracked').write_text('initial')
+        (repo / 'tracked').write_text('initial', encoding="utf-8")
         self.git(repo, 'add', 'tracked')
         self.git(repo, 'commit', '-m', 'initial')
         return repo
@@ -63,7 +63,7 @@ class ClearScratchTests(unittest.TestCase):
 
     def test_dry_run_then_delete(self):
         file = self.root / 'old'
-        file.write_text('x')
+        file.write_text('x', encoding="utf-8")
         self.old(file)
         data = json.loads(self.run_script('--json').stdout)
         self.assertEqual(data['entries'][0]['verdict'], 'DELETE')
@@ -74,16 +74,16 @@ class ClearScratchTests(unittest.TestCase):
     def test_nested_recent_file(self):
         folder = self.root / 'folder'
         folder.mkdir()
-        (folder / 'old').write_text('old')
+        (folder / 'old').write_text('old', encoding="utf-8")
         self.old(folder)
-        (folder / 'new').write_text('new')
+        (folder / 'new').write_text('new', encoding="utf-8")
         self.assertEqual(self.verdict()['verdict'], 'KEEP')
 
     def test_unreadable_file_refused_and_not_deleted(self):
         folder = self.root / 'folder'
         folder.mkdir()
         file = folder / 'unreadable'
-        file.write_text('data')
+        file.write_text('data', encoding="utf-8")
         self.old(folder)
         original_lstat = Path.lstat
 
@@ -108,7 +108,7 @@ class ClearScratchTests(unittest.TestCase):
         file.touch()
         self.old(file)
         keep = self.base / 'keep'
-        keep.write_text('# comment\n\nbench-*\n')
+        keep.write_text('# comment\n\nbench-*\n', encoding="utf-8")
         result = json.loads(self.run_script('--keep-file', str(keep), '--delete', '--json').stdout)
         self.assertEqual(result['entries'][0]['reason'], 'keep-list:bench-*')
         self.assertTrue(file.exists())
@@ -128,7 +128,7 @@ class ClearScratchTests(unittest.TestCase):
 
     def test_git_uncommitted(self):
         repo = self.repo()
-        (repo / 'untracked').write_text('work')
+        (repo / 'untracked').write_text('work', encoding="utf-8")
         self.old(repo.parent)
         item = self.verdict()
         self.assertEqual(item['verdict'], 'REFUSE')
@@ -136,7 +136,7 @@ class ClearScratchTests(unittest.TestCase):
 
     def test_git_stash(self):
         repo = self.repo()
-        (repo / 'tracked').write_text('changed')
+        (repo / 'tracked').write_text('changed', encoding="utf-8")
         self.git(repo, 'stash')
         self.old(repo.parent)
         item = self.verdict()
@@ -163,7 +163,7 @@ class ClearScratchTests(unittest.TestCase):
     def test_symlink_unlinked(self):
         target = self.base / 'target'
         target.mkdir()
-        (target / 'safe').write_text('safe')
+        (target / 'safe').write_text('safe', encoding="utf-8")
         link = self.root / 'link'
         link.symlink_to(target, target_is_directory=True)
         self.old(link)
