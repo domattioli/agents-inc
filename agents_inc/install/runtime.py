@@ -713,20 +713,23 @@ def kill_and_reap(proc) -> None:
         pass
 
 
-def _run_with_deadline(argv, prompt, env, timeout_s, extra, on_line=None, on_start=None) -> subprocess.CompletedProcess:
+def _run_with_deadline(argv, prompt, env, timeout_s, extra, on_line=None, on_start=None, on_end=None,
+                       every_line=False) -> subprocess.CompletedProcess:
     """Run argv in its own session; on expiry kill the whole group and return rc 124. Any other exception during
     the run (KeyboardInterrupt included) kills the group and reaps the child before it propagates.
     on_line (spec 027): called with each stdout line as it arrives; the returned stdout is still the full text.
-    on_start(pid): told the child's pid (the process group leader) once it runs."""
+    on_start(pid): told the child's pid (the process group leader) once it runs. on_end() and every_line: see
+    _stream_run."""
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                            env=env, start_new_session=True, **extra)
-    rc, out, err = _stream_run(proc, prompt, timeout_s, on_line, on_start=on_start)  # kills and reaps on any exception
+                            errors="replace", env=env, start_new_session=True, **extra)
+    rc, out, err = _stream_run(proc, prompt, timeout_s, on_line, on_start=on_start, on_end=on_end,
+                               every_line=every_line)  # kills and reaps on any exception
     return subprocess.CompletedProcess(argv, rc, out or "", err)
 
 
-def _run_streaming(argv, prompt, env, extra, on_line, on_start=None) -> subprocess.CompletedProcess:
+def _run_streaming(argv, prompt, env, extra, on_line, on_start=None, **hooks) -> subprocess.CompletedProcess:
     """The no-deadline run with a line callback (spec 027)."""
-    return _run_with_deadline(argv, prompt, env, None, extra, on_line, on_start)
+    return _run_with_deadline(argv, prompt, env, None, extra, on_line, on_start, **hooks)
 
 
 # Opt-in subscription billing boundary (run_codex subscription_only=True). The keys go into the isolated home's
@@ -776,7 +779,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
               resume_thread: str | None = None, worker: tuple | None = None, extra_read: tuple = (),
               network: bool = False, timeout_s: float | None = None, on_line=None, host_tools: bool = False,
               on_start=None, no_extensions: bool = False, read_parity: bool = False,
-              subscription_only: bool = False) -> int:
+              subscription_only: bool = False, on_end=None, every_line: bool = False) -> int:
     """subscription_only: run in an isolated home forced to the ChatGPT login and the openai provider, with a scrubbed
     env, and send no prompt unless `codex login status` confirms that login (exit 3 otherwise).
     timeout_s: kill the child's process group after that many seconds and return 124 (None: no deadline).
@@ -905,9 +908,10 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             argv[-1:-1] = SUBSCRIPTION_ARGS  # before the "-" or PROMPT positional, on start and resume alike
         line_cb = on_line if json_mode else None  # Lead runs (no --json) get lifecycle events only
         if timeout_s:
-            result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start)
+            result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start, on_end=on_end,
+                                        every_line=every_line)
         elif line_cb is not None:
-            result = _run_streaming(argv, prompt, env, extra, line_cb, on_start)
+            result = _run_streaming(argv, prompt, env, extra, line_cb, on_start, on_end=on_end, every_line=every_line)
         else:
             result = subprocess.run(
                 argv,
@@ -1149,10 +1153,16 @@ class BurnWatch:
         self._buf = b""
         self._path = None
         self._done = threading.Event()
+        self._signal = threading.Lock()  # the pid is not cleared between its check and its use
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
     def on_start(self, pid: int) -> None:
         self.pid = pid
+
+    def ended(self) -> None:
+        """The process was reaped: its number may be reused, so it is never signalled again."""
+        with self._signal:
+            self.pid = None
 
     def on_line(self, line: str) -> None:
         if self.tid is None:
@@ -1200,13 +1210,14 @@ class BurnWatch:
                     self.feed(data)
                 except OSError:
                     pass
-        if self.tripped is not None and self.pid is not None:
-            try:
-                os.killpg(self.pid, signal.SIGKILL)
-                self.killed = True
-            except (ProcessLookupError, PermissionError):
-                pass
-            return True
+        with self._signal:
+            if self.tripped is not None and self.pid is not None:
+                try:
+                    os.killpg(self.pid, signal.SIGKILL)
+                    self.killed = True
+                except (ProcessLookupError, PermissionError):
+                    pass
+                return True
         return False
 
     def _loop(self) -> None:
@@ -1241,11 +1252,11 @@ def run_codex_thread(thread_file: Path, *args, **kwargs) -> int:
         if watch is not None: watch.on_line(line)
 
     if watch is not None:
-        kwargs["on_start"] = watch.on_start
+        kwargs["on_start"], kwargs["on_end"] = watch.on_start, watch.ended
         watch.start()
     try:
         rc = run_codex(*args, thread_out=None if known else thread_out, resume_thread=known or None,
-                       on_line=on_line, **kwargs)
+                       on_line=on_line, every_line=True, **kwargs)  # the reader of the events needs each one
     finally:
         if watch is not None: watch.stop()
     if watch is not None and watch.killed:

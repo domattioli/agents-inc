@@ -32,7 +32,7 @@ from pathlib import Path
 from agents_inc.datafiles import repo_file, repo_root
 
 from . import free_launch, live_events, rules
-from .live_events import EventSink, _stream_run
+from .live_events import STDERR_NOTES, EventSink, _stream_run
 from .runtime import LIMIT_PATTERN, QUOTA_PATTERN, kill_and_reap
 from .read_denylist import SECRET_READ_GLOBS, carried_deny_paths
 
@@ -1079,7 +1079,7 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
             argv = [SANDBOX_EXEC, "-f", str(profile)] + argv
         limit = _turn_timeout()
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=str(cwd), text=True, encoding="utf-8", start_new_session=True, **extra)
+                                cwd=str(cwd), text=True, encoding="utf-8", errors="replace", start_new_session=True, **extra)
         sink = _LIVE_SINK  # spec 027: the run path installs it; None outside a dispatch run
         # kills the group at the deadline (rc 124, TIMEOUT_MARK) and on cancellation (KeyboardInterrupt included)
         rc, stdout, stderr = _stream_run(proc, prompt, limit, (lambda ln: sink.line("claude", ln)) if sink else None,
@@ -1734,7 +1734,7 @@ def gate_has_run(spec: dict) -> bool:
 def _stderr_detail(stderr: str | None) -> str:
     """First non-empty stderr line, screened, at most 200 bytes, whitespace replaced by `_` (one status-line token)."""
     for line in (stderr or "").splitlines():
-        if line.strip():
+        if line.strip() and line not in STDERR_NOTES:  # notes of the runner are not the child's own words
             return re.sub(r"\s+", "_", screen_text(line.strip(), 200).strip())
     return ""
 
