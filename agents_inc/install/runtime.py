@@ -216,13 +216,76 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     return grants
 
 
+# What the Codex special path ":minimal" makes readable on Linux.
+LINUX_MINIMAL_READ = ("/bin", "/sbin", "/usr", "/etc", "/lib", "/lib64", "/nix/store", "/run/current-system/sw")
+
+
+def codex_program_paths(executable: Path) -> list[Path]:
+    """The Codex program files a Linux sandbox must see, because Codex starts itself again inside it. npm and pnpm:
+    the `codex*` packages beside the launcher in `@openai`, links resolved. Any other install: the file itself."""
+    real = Path(os.path.realpath(executable))
+    scope = next((p for p in real.parents if p.name == "@openai"), None)
+    return [real] if scope is None else sorted({Path(os.path.realpath(p)) for p in scope.glob("codex*")})
+
+
+def linux_grants(grants: dict[str, str], cwd: Path, executable: Path | None = None) -> dict[str, str]:
+    """Rewrite permission_profile() for the Linux sandbox of Codex (bubblewrap); without this no tool command starts
+    there. Proved with codex-cli 0.179.0:
+    - A glob under `/` stops every command ("cannot be safely expanded"), so the secret globs cannot guard a whole
+      readable disk. The D93 read on `/` is dropped, and /tmp with it, and the globs guard cwd. What stays readable:
+      cwd, the system folders of ":minimal", the Codex program and the single grants.
+    - A `none` below another `none` stops every command ("Read-only file system"), so only the upper one stays.
+    - A `none` hides every read grant below it. One that no readable folder holds is dropped when a grant is below
+      it: the sandbox starts empty, so the rest of that folder stays invisible."""
+    real_cwd = Path(os.path.realpath(cwd))
+    out = {k: v for k, v in grants.items() if v != "none"}
+    if real_cwd != Path("/") and out.pop('"/"', None):
+        for name in ("/tmp", "/private/tmp"):
+            if Path(os.path.realpath(name)) != real_cwd:
+                out.pop(_toml_key(name), None)
+    for program in () if executable is None else codex_program_paths(executable):
+        out.setdefault(_toml_key(program), "read")
+    named = {Path(k.strip('"')): v for k, v in out.items() if k.startswith('"/')}
+    readable = [*named, *map(Path, LINUX_MINIMAL_READ)]
+
+    def held(path: Path) -> bool:
+        return any(path.is_relative_to(folder) for folder in readable)
+
+    def covered(path: Path) -> bool:
+        """An upper `none` hides path, and no write grant between the two opens the folder again."""
+        return any(path.is_relative_to(wall) and not any(
+            v == "write" and p.is_relative_to(wall) and path.is_relative_to(p) for p, v in named.items())
+            for wall in walls)
+
+    def mask(path: Path) -> Path:
+        """In a writable folder Codex masks the first missing part of a denied path, and fails when it masks one twice."""
+        if any(v == "write" and path.is_relative_to(p) for p, v in named.items()):
+            return next((p for p in [*reversed(path.parents), path] if not os.path.lexists(p)), path)
+        return path
+
+    walls: list[Path] = []
+    for path in sorted(mask(Path(k.strip('"'))) for k, v in grants.items() if v == "none" and "*" not in k):
+        opened_below = any(p != path and p.is_relative_to(path) for p in named)
+        if not covered(path) and (held(path) or not opened_below):
+            walls.append(path)
+            out[f'"{path}"'] = "none"
+    for glob in (k.strip('"') for k, v in grants.items() if v == "none" and "*" in k):
+        if glob.startswith("/**/"):
+            out[f'"{str(real_cwd).rstrip("/")}{glob}"'] = "none"
+        elif held(Path(glob).parent):
+            out[f'"{glob}"'] = "none"
+    return out
+
+
 def permission_args(cwd: Path, write: bool, home: Path | None = None, write_dir: Path | None = None,
                     extra_deny: tuple = (), extra_read: tuple = (), network: bool = False,
-                    extra_write: tuple = (), read_parity: bool = False) -> list[str]:
-    """network (#66): opt-in outbound access for tool commands; off unless asked."""
-    body = ", ".join(f"{k}={chr(34)}{v}{chr(34)}"
-                     for k, v in permission_profile(cwd, write, home, write_dir, extra_deny, extra_read,
-                                                    extra_write, read_parity).items())
+                    extra_write: tuple = (), read_parity: bool = False, executable: Path | None = None) -> list[str]:
+    """network (#66): opt-in outbound access for tool commands; off unless asked. executable: the Codex program, which
+    the Linux sandbox must be able to read."""
+    grants = permission_profile(cwd, write, home, write_dir, extra_deny, extra_read, extra_write, read_parity)
+    if sys.platform.startswith("linux"):
+        grants = linux_grants(grants, cwd, executable)
+    body = ", ".join(f"{k}={chr(34)}{v}{chr(34)}" for k, v in grants.items())
     return (["-c", f'default_permissions="{PROFILE}"', "-c", f"permissions.{PROFILE}.filesystem={{{body}}}"]
             + (["-c", f"permissions.{PROFILE}.network={{enabled=true}}"] if network else []))
 
@@ -560,7 +623,8 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
         # Broker Worker without a shell tool (luna): emit the deny profile too, so the D51 promise holds on every rung.
         # `-s` is dropped here only: a sandbox_mode override silently replaces default_permissions (proved 2026-10-04);
         # the profile grants cwd read (no D93 read parity: a tool-free run reads no files) and shell_tool stays off.
-        argv = ([str(executable), "exec", "-m", slug] + common + permission_args(cwd, False, extra_deny=extra_deny)
+        argv = ([str(executable), "exec", "-m", slug] + common
+                + permission_args(cwd, False, extra_deny=extra_deny, executable=executable)
                 + no_tool_args(host_tools, slug, host_catalog))
     elif not tools:
         argv = [str(executable), "exec", "-m", slug, "-s", "read-only"] + common + no_tool_args(host_tools, slug, host_catalog)
@@ -578,7 +642,7 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
                 + tmp_env
                 + permission_args(cwd, write, write_dir=write_dir, extra_deny=extra_deny, extra_read=extra_read,
                                   network=network, extra_write=() if tool_tmp is None else (tool_tmp,),
-                                  read_parity=read_parity)
+                                  read_parity=read_parity, executable=executable)
                 + (lead_args(model, lead_dir, None, lead_home, home_repo) if lead_dir is not None else []))
     if no_extensions and tools:  # non-git read-only run: no plugin, app or sub-agent tool (tool-free runs have NO_TOOL_ARGS)
         argv += EXTENSION_OFF_ARGS
@@ -684,6 +748,20 @@ def chatgpt_login_refusal(executable: Path, env: dict, cwd: Path, timeout_s: flo
     return None
 
 
+def tool_tmp_parent(env: dict | None, denied: tuple = ()) -> str | None:
+    """Folder that holds the temp dir of the tool commands: TMPDIR of env, or the system temp folder when TMPDIR is
+    missing or at or below a denied path. A broker Worker's TMPDIR is below the broker run directory, which the
+    profile maps to `none`. Codex has no metadata-only level, so on macOS its sandbox also refuses lstat on the
+    folders above the temp dir, and git stops there (#114, the Codex side of #103)."""
+    wanted = (env or {}).get("TMPDIR")
+    walls = [Path(os.path.realpath(p)) for p in denied]
+    for folder in (wanted, tempfile.gettempdir(), "/tmp"):
+        if folder and os.path.isdir(folder) and not any(
+                Path(os.path.realpath(folder)).is_relative_to(wall) for wall in walls):
+            return folder
+    return wanted if wanted and os.path.isdir(wanted) else None  # every candidate is denied: keep the old place
+
+
 def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, supported_efforts: dict[str, list[str]],
               no_tools: bool = False, write: bool = False, tools: bool = False, write_dir: Path | None = None,
               env: dict | None = None, lead_dir: Path | None = None, home_repo: str | None = None,
@@ -753,9 +831,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     out_dir = tool_tmp = None
     try:
         if tools:  # #66: tool commands get their own writable temp dir (heredocs, scratch files)
-            tmp_root = (env or {}).get("TMPDIR")
-            tool_tmp = Path(tempfile.mkdtemp(prefix="agents-inc-tool-tmp-",
-                                             dir=tmp_root if tmp_root and os.path.isdir(tmp_root) else None))
+            tool_tmp = Path(tempfile.mkdtemp(prefix="agents-inc-tool-tmp-", dir=tool_tmp_parent(env, extra_deny)))
         if json_mode:  # the -o file goes to the Worker TMPDIR under the broker, else a private temp dir
             tmp_root = (env or {}).get("TMPDIR")
             out_dir = Path(tempfile.mkdtemp(prefix="agents-inc-codex-out-",
