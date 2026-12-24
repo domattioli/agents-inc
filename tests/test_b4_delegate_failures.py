@@ -26,7 +26,7 @@ def load_mcp():
 
 class DelegateFailuresTest(unittest.TestCase):
     def test_native_source_guards_and_prompt(self):
-        text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
+        text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text(encoding="utf-8")
         for expected in ('export function noVerdict(', 'auto mode classifier gave no verdict',
                          'Auto mode cannot review a Codex or free-model agent', 'not an outage',
                          'STEP_TIMEOUT_S = 300', 'Start steps for a guest agent: apply caveman ultra wording',
@@ -54,17 +54,17 @@ class DelegateFailuresTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home:
             self.assertIn('no Codex token', mod.token_preflight({}, home))
             auth = Path(home) / 'auth.json'
-            auth.write_text('{}')
+            auth.write_text('{}', encoding="utf-8")
             self.assertEqual(mod.token_preflight({}, home), '')
             config = Path(home) / 'config.toml'
-            config.write_text('[mcp_servers.example]\nbearer_token_env_var = "TEST_TOKEN"\n')
+            config.write_text('[mcp_servers.example]\nbearer_token_env_var = "TEST_TOKEN"\n', encoding="utf-8")
             self.assertIn('server example needs token TEST_TOKEN', mod.token_preflight({}, home))
             self.assertEqual(mod.token_preflight({'TEST_TOKEN': 'fake'}, home), '')
-            config.write_text('[mcp_servers.example]\nenabled = false\nbearer_token_env_var = "TEST_TOKEN"\n')
+            config.write_text('[mcp_servers.example]\nenabled = false\nbearer_token_env_var = "TEST_TOKEN"\n', encoding="utf-8")
             self.assertEqual(mod.token_preflight({}, home), '')
             auth.unlink()
             self.assertEqual(mod.token_preflight({'CODEX_API_KEY': 'fake'}, home), '')
-            config.write_text('invalid = [')
+            config.write_text('invalid = [', encoding="utf-8")
             self.assertEqual(mod.token_preflight({'OPENAI_API_KEY': 'fake'}, home), '')
 
     @unittest.skipIf(os.name == "nt", "fake delegate is a /bin/sh script and the test checks POSIX process-group kill")
@@ -76,7 +76,7 @@ class DelegateFailuresTest(unittest.TestCase):
             scripts = root / 'scripts'
             mcp.mkdir(); scripts.mkdir()
             fake = scripts / 'codexagent.sh'
-            fake.write_text('#!/bin/sh\nsleep 60 &\nwait\n')
+            fake.write_text('#!/bin/sh\nsleep 60 &\nwait\n', encoding="utf-8")
             fake.chmod(0o755)
             start = time.monotonic()
             with mock.patch.object(mod, '__file__', str(mcp / 'server.py')), \
@@ -140,7 +140,7 @@ class CircuitBreakerTest(unittest.TestCase):
         self.assertEqual(no_verdict.status_line(self.paths, 's1'), 'auto mode refused Bash from terra in this session; use sonnet for work that needs Bash')
 
     def test_loop_records_gates_and_salvages(self):
-        text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text()
+        text = (ROOT / 'mods/agents-inc/hooks/native/loop.ts').read_text(encoding="utf-8")
         for expected in ('export function salvage(', 'SALVAGE_CAP = 20 * 1024', "['no-verdict', '--model'", "['gate', '--model'", "'--session', S.sessionId", "['--bash']", "g?.action === 'reroute'"):
             self.assertIn(expected, text)
 

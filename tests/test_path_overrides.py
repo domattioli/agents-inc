@@ -37,7 +37,7 @@ class KeyStoreOverrideTest(unittest.TestCase):
     def test_read_key_uses_override_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             override = Path(tmp) / "custom.env"
-            override.write_text("GEMINI_API_KEY=" + "k" * 24 + "\n")
+            override.write_text("GEMINI_API_KEY=" + "k" * 24 + "\n", encoding="utf-8")
             with mock.patch.dict(os.environ, {"AGENTS_INC_PROJECTS_ENV": str(override)}):
                 os.environ.pop("AGENTS_INC_KEY_STORE", None)
                 self.assertEqual(native_http.read_key(Path(tmp) / "emptyhome", "gemini"), "k" * 24)
@@ -45,7 +45,7 @@ class KeyStoreOverrideTest(unittest.TestCase):
     def test_available_providers_reads_override_projects_env(self):
         with tempfile.TemporaryDirectory() as tmp:
             override = Path(tmp) / "custom.env"
-            override.write_text("MISTRAL_API_KEY=" + "m" * 24 + "\n")
+            override.write_text("MISTRAL_API_KEY=" + "m" * 24 + "\n", encoding="utf-8")
             with mock.patch.dict(os.environ, {"AGENTS_INC_PROJECTS_ENV": str(override)}):
                 got = keys.available_providers(Path(tmp) / "none.env")
         self.assertIn("mistral", got)
@@ -68,7 +68,7 @@ class WrapperOverrideTest(unittest.TestCase):
     def test_wrappers_name_the_override_and_parse(self):
         for name in ("gask", "mask", "oask"):
             path = ROOT / "skills/codex-bridge/scripts" / f"{name}.sh"
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             self.assertIn("${AGENTS_INC_PROJECTS_ENV:-$HOME/Projects/.env}", text, name)
             self.assertNotIn('"$HOME/Projects/.env"', text, name)
             self.assertIn('PROJECTS_ENV_FILE="${HOME}/Projects/.env"', text, name)  # blank override falls back

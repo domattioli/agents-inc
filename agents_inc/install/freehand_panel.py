@@ -54,7 +54,7 @@ def install(home: Path, package: Path, source: Path):
     original = tui.read_text(encoding='utf-8')
     if original.count(ANCHOR) != 1 or 'freehand.local_statusline' in original:
         raise ValueError('unsupported or already patched Freehand layout')
-    settings = json.loads(config.read_text()) if config.exists() else {}
+    settings = json.loads(config.read_text(encoding="utf-8")) if config.exists() else {}
     if not isinstance(settings, dict):
         raise ValueError('Freehand config must be an object')
     if 'statusline_command' in settings:
@@ -90,7 +90,7 @@ def install(home: Path, package: Path, source: Path):
         replace_bytes(config, (json.dumps(settings, indent=2) + '\n').encode('utf-8'))
         changed.append('config')
         receipt['installed'] = {k: digest(v) for k, v in paths.items()}
-        (state / 'receipt.json').write_text(json.dumps(receipt, indent=2))
+        (state / 'receipt.json').write_text(json.dumps(receipt, indent=2), encoding="utf-8")
     except Exception:
         failures = []
         for key in reversed(changed):
@@ -115,12 +115,12 @@ def remove(home: Path):
     receipt_path = state / 'receipt.json'
     if receipt_path.is_symlink():
         raise ValueError('refusing symlinked panel receipt')
-    receipt = json.loads(receipt_path.read_text())
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     paths = {k: Path(v) for k, v in receipt['paths'].items()}
     config = paths['config']
     if config.is_symlink():
         raise ValueError('refusing symlinked Freehand config')
-    settings = json.loads(config.read_text())
+    settings = json.loads(config.read_text(encoding="utf-8"))
     if not isinstance(settings, dict) or settings.get('statusline_command') != receipt['command']:
         raise ValueError('statusline command changed; restore manually using backups')
     for key, path in paths.items():
@@ -129,7 +129,7 @@ def remove(home: Path):
     for key, path in paths.items():
         if key == 'config' and digest(path) != receipt['installed'][key]:
             settings.pop('statusline_command', None)
-            path.write_text(json.dumps(settings, indent=2) + '\n')
+            path.write_text(json.dumps(settings, indent=2) + '\n', encoding="utf-8")
         elif receipt['original'][key]:
             shutil.copy2(state / (key + '.backup'), path)
         else:
