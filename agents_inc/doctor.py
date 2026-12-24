@@ -90,7 +90,8 @@ def probe_cli(provider: str, runner=run_worker, workspace: Path | None = None, r
         status = "WB_AUTH_REQUIRED"
     else:
         status = "WB_CLI_UNSUPPORTED"
-    return {"provider": provider, "status": status, "detail": text[-300:], "at": _now()}
+    detail = f"{own[-300:]}\n{note}" if note else text[-300:]  # the added note is never cut
+    return {"provider": provider, "status": status, "detail": detail, "at": _now()}
 
 def run(workspace: Path, providers=("claude", "codex"), runner=run_worker, *,
         governance_mode: str | None = None, gateway=None, registry=None,

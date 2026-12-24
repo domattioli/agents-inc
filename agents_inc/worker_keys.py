@@ -44,8 +44,8 @@ def listed() -> frozenset:
 
 
 def problems() -> list:
-    """What is wrong with the setting, one short line each. Text that does not look like a variable name is not
-    repeated, because it could be a key that was pasted by mistake."""
+    """What is wrong with the setting, one short line each. A wrong list entry is given by its position. Its
+    text is repeated only when it is a near miss of a known name, because it could be a pasted key."""
     data, why = _settings()
     if why:
         return [why]
@@ -54,12 +54,13 @@ def problems() -> list:
     value = data.get(SETTING, [])
     if not isinstance(value, list):
         return found + [f"{SETTING} must be a JSON list of names"]
-    for item in value:
+    for position, item in enumerate(value, 1):
         if item in WITHHELD if isinstance(item, str) else False:
             continue
-        shown = item if isinstance(item, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", item) else None
-        found.append(f"{SETTING}: {shown} is not a name it can pass" if shown
-                     else f"{SETTING} has an entry that is not a variable name")
+        shaped = isinstance(item, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", item)
+        shown = f" ({item})" if shaped and difflib.get_close_matches(item, list(WITHHELD), 1, 0.85) else ""
+        kind = "a name it can pass" if shaped else "a variable name"
+        found.append(f"{SETTING} entry {position}{shown} is not {kind}")
     return found
 
 
