@@ -12,7 +12,7 @@ const A = '20991112T120010Z-luna-aaa111'
 const B = '20991112T120020Z-terra-bbb222'
 const HINT = ' · click here to use keys'
 
-type World = { files: Record<string, string>; mtime: Record<string, number>; runs: string[][]; answer: () => any; duringExists?: () => Promise<void> }
+type World = { files: Record<string, string>; mtime: Record<string, number>; runs: string[][]; answer: () => any; duringExists?: () => Promise<void>; ignore?: () => number; gitAsked?: string[][] }
 const runFile = (id: string, model: string, extra: object = {}) => JSON.stringify({ run_id: id, model, kind: 'codex', ...extra })
 const world = (): World => ({
   files: {
@@ -62,6 +62,7 @@ async function start($: any, on: any, w: World) {
   })
   on('process.run', async (_$: any, e: any) => {
     if (e.argv[0] === 'agents-inc' && e.argv.includes('--cancel')) return w.runs.push([...e.argv]), { value: await w.answer() }
+    if (e.argv[0] === 'git') return w.gitAsked?.push([...e.argv]), { value: { exitCode: w.ignore?.() ?? 0, stdout: '', stderr: '' } }
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
   const clock = mock.clock(on, { now: T0 })
@@ -116,6 +117,33 @@ test('run rows: a running run offers open and stop, an ended one open and dismis
   expect(keys('paused')).toBe('↑↓ select  o open  d dismiss')
   // before run.json exists the kind comes from the run.start event
   expect(runFrom(A, { events: '{"event":{"type":"run.start","kind":"free"}}\n' }, T0).kind).toBe('free')
+})
+
+// --- runs written outside the folder the Board reads ---------------------------------------------------------------
+
+const UNSEEN = 'dispatch runs not visible: .scratch not ignored'
+
+test('an empty Board says that dispatch runs are not visible when git does not ignore .scratch', async ($, on) => {
+  const w = { ...world(), files: {}, ignore: () => 1, gitAsked: [] as string[][] }
+  const clock = await start($, on, w)
+  await clock.advance(10_000)
+  expect(await texts($)).toContain(UNSEEN)
+  expect(w.gitAsked).toEqual([['git', '-C', '/work', 'check-ignore', '-q', '.scratch/']]) // once, not at every poll
+})
+
+test('no such line when git ignores .scratch', async ($, on) => {
+  await start($, on, { ...world(), ignore: () => 0 })
+  expect(await texts($)).not.toContain(UNSEEN)
+})
+
+test('no such line when git cannot be run', async ($, on) => {
+  await start($, on, {
+    ...world(),
+    ignore: () => {
+      throw new Error('no git')
+    },
+  })
+  expect(await texts($)).not.toContain(UNSEEN)
 })
 
 // --- stop ---------------------------------------------------------------------------------------------------------

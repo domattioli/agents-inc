@@ -352,6 +352,7 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {r.lines.map((l, i) => spans(l, 'l' + i))}
         {region.map((l, i) => spans(l, 'r' + i))}
+        {board.runsNote && !r.narrow ? <Text key="runs" dimColor>{clip(board.runsNote, columns)}</Text> : null}
         {board.said && !r.narrow ? <Text key="said">{board.said}</Text> : null}
         {footer ? <Text key="gap"> </Text> : null}
         {footer && Client ? <Client key="footer" module="./board-footer.tsx" props={{ keys: footer, hint: r.hint }} height={1} /> : null}

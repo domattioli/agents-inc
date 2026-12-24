@@ -65,6 +65,7 @@ export type Mem = {
   board: Board
   sig: string
   notice: string
+  runsNote: string | undefined // one line when dispatch writes its runs where Board does not read; unset: not checked
   // CoS marker Items (spec 050 Phase 2).
   items: ItemStore
   // The open reply region and the reply waiting for the operator's own Enter (spec 050 T026, T027).
@@ -101,7 +102,7 @@ const DONE = new Set(['completed', 'finished', 'done'])
 export const emptyBoard = (): Board => ({ needs: [], fyi: [], trouble: [], working: [], teams: [] })
 export const newMem = (): Mem => ({
   start: 0, agents: {}, steps: {}, holds: {}, runs: {}, dismissed: {}, selected: undefined, opened: false, closedByPerson: false,
-  busy: false, board: emptyBoard(), sig: '', notice: '', items: newItems(), reply: undefined, sent: [],
+  busy: false, board: emptyBoard(), sig: '', notice: '', runsNote: undefined, items: newItems(), reply: undefined, sent: [],
   detail: undefined, stopping: {}, said: '',
   sessionId: '', teamName: '', teams: [], fillHint: false, pollGen: 0, stop: undefined, endedId: '',
 })

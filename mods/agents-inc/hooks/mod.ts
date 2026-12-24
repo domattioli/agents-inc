@@ -58,6 +58,20 @@ export const register: Register = (on, options) => {
         }
         if (mine !== board.pollGen) return
         ingestAgents(board, listed, now)
+        // Once per session: dispatch keeps its runs under the cwd only when git ignores .scratch (dispatch.py
+        // default_parent). The folder it uses otherwise is not known here, so Board only says so.
+        if (board.runsNote === undefined) {
+          let note = ''
+          try {
+            const cwd = String(await $.session.cwd())
+            const r = await $.process.run(['git', '-C', cwd, 'check-ignore', '-q', '.scratch/'])
+            if (r.exitCode !== 0) note = 'dispatch runs not visible: .scratch not ignored'
+          } catch {
+            note = '' // unknown: say nothing
+          }
+          if (mine !== board.pollGen) return
+          board.runsNote = note
+        }
         for (const a of listed) {
           if (a.status !== 'running' || !stepDue(board, a.id, now)) continue
           try {
