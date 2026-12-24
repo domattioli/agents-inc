@@ -315,7 +315,7 @@ class TestFanOutAndReport(unittest.TestCase):
         for note in ("but 2 were started", "actually 3", "unknown", "not sure", "corrected", "haiku, maybe more"):
             with self.subTest(note=note):
                 self._read_alike(self.REPORT + f"WORKERS SPAWNED: 0 ({note})\n", None)
-        self._read_alike(self.REPORT + "WORKERS SPAWNED: 2\nWORKERS SPAWNED: 0 (corrected)\n", 2)
+        self._read_alike(self.REPORT + "WORKERS SPAWNED: 2\nWORKERS SPAWNED: 0 (corrected)\n", None)
 
     def test_a_report_wrapped_whole_in_one_fence_is_read(self):
         for mark, tag in (("```", ""), ("````", "text"), ("~~~", "markdown")):
@@ -336,7 +336,7 @@ class TestFanOutAndReport(unittest.TestCase):
     def test_both_copies_of_the_workers_line_pattern_read_alike(self):
         from agents_inc.install import dispatch
         self.assertEqual(cdp.WORKERS_LINE_RE.pattern, dispatch.WORKERS_SPAWNED_RE.pattern)
-        self.assertEqual(cdp._WORKER_ITEM_RE.pattern, dispatch._WORKER_ITEM_RE.pattern)
+        self.assertEqual(cdp._NO_WORKER_NOTES, dispatch._NO_WORKER_NOTES)
         self.assertEqual(cdp._UNSURE_RE.pattern, dispatch._UNSURE_RE.pattern)
         self.assertEqual(cdp.WORKERS_LINE_RE.flags, dispatch.WORKERS_SPAWNED_RE.flags)
         table = ["WORKERS SPAWNED: 0", "- **WORKERS SPAWNED:** 2 (haiku) [verified]", "> WORKERS SPAWNED: 1", "WORKERS SPAWNED: 2+",
@@ -393,6 +393,82 @@ class TestFanOutAndReport(unittest.TestCase):
                      "WORKERS SPAWNED: 2\nWORKERS SPAWNED: 0"):
             with self.subTest(line=line):
                 self._read_alike(self.REPORT + line + "\n", None)
+
+    def test_every_line_that_names_the_count_must_give_the_same_one(self):
+        for lines, count in (("Format asked for:\nWORKERS SPAWNED: 0\n\nWORKERS SPAWNED: 2 (two scouts)", None),
+                             ("WORKERS SPAWNED: 0\nCorrection: WORKERS SPAWNED: 3", None),
+                             ("WORKERS SPAWNED: 0 this turn\nWORKERS SPAWNED: 3 in total", None),
+                             ("- `WORKERS SPAWNED: 0`\nWORKERS SPAWNED: 2 (haiku, luna) - both done", None),
+                             ("WORKERS SPAWNED: 1\nWORKERS SPAWNED: 2", None),
+                             ("WORKERS SPAWNED: 0\nWORKERS SPAWNED: 0", 0), ("WORKERS SPAWNED: 1\nWORKERS SPAWNED: 1", 1)):
+            with self.subTest(lines=lines):
+                self._read_alike(self.REPORT + lines + "\n", count)
+
+    def test_a_fenced_count_needs_the_report_in_the_same_block(self):
+        log = "".join(f"line {n}\n" for n in range(12))
+        for text in (f"Read the old run.\n```\n{log}WORKERS SPAWNED: 0\n```\nDone.\n",
+                     f"{self.REPORT}```diff\n{log} WORKERS SPAWNED: 0\n```\n",
+                     f"Here:\n```diff\n{self.REPORT}+WORKERS SPAWNED: 0\n```\n",
+                     f"{self.REPORT}```\nWORKERS SPAWNED: 0\n```\n"):
+            with self.subTest(text=text[-40:]):
+                self._read_alike(text, None)
+        self._read_alike("p\n" * 30 + f"```\n{self.REPORT}WORKERS SPAWNED: 1\n```\n", 1)
+
+    def test_a_count_of_more_than_four_digits_is_not_read(self):
+        for digits in (5, 4301):
+            with self.subTest(digits=digits):
+                self._read_alike(self.REPORT + "WORKERS SPAWNED: " + "1" * digits + "\n", None)
+
+    def test_a_note_on_a_count_above_zero_is_free_text_without_doubt(self):
+        for tail, count in (("2 (haiku scout)", 2), ("1 (agents-inc:luna)", 1), ("1 (claude-opus-5-6[1m])", 1),
+                            ("2 this turn (haiku, luna)", 2), ("2 (perhaps haiku)", None), ("2 (about two)", None),
+                            ("2 (haiku?)", None), ("2 (none)", None), ("2 ()", None)):
+            with self.subTest(tail=tail):
+                self._read_alike(self.REPORT + f"WORKERS SPAWNED: {tail}\n", count)
+
+    def test_a_count_of_zero_takes_only_a_none_kind_of_note_and_no_sign(self):
+        for tail in ("0 (none)", "0 (no workers)", "0 (none needed)", "0 (no delegation)", "0 this turn (3 total)"):
+            with self.subTest(tail=tail):
+                self._read_alike(self.REPORT + f"WORKERS SPAWNED: {tail}\n", 0)
+        for tail in ("0 (2 haiku)", "0 ?", "0 ？", "0 ±", "0 ≥", "0 <", "0 %", "0 =", "0 +", "0 (", "0 ()"):
+            with self.subTest(tail=tail):
+                self._read_alike(self.REPORT + f"WORKERS SPAWNED: {tail}\n", None)
+
+    def test_a_long_line_of_exit_claims_is_checked_in_little_time(self):
+        import time
+        started = time.perf_counter()
+        for line in ("[verified] exit " * 4000, "[verified]" * 4000, "[verified] exit" + " " * 20000 + "x"):
+            cdp.check_report(line)
+        self.assertLess(time.perf_counter() - started, 2.0)
+        for line, flagged in (("[verified] the gate exited", True), ("exit 3 seen [VERIFIED]", False),
+                              ("rc= unknown [verified]", True), ("[verified] exit code of the gate", True),
+                              ("the gate exited, no tag", False), ("exited [verified]", True)):
+            with self.subTest(line=line):
+                self.assertEqual("verified-exit-without-code" in cdp.check_report(line), flagged)
+
+    def test_the_report_parts_are_the_same_in_both_copies(self):
+        from agents_inc.install import dispatch
+        self.assertEqual(cdp.REPORT_KEYWORDS, dispatch._REPORT_PARTS)
+
+    def test_both_readers_give_one_answer_for_every_rule(self):
+        """One table over all rules of the line. `{R}` is a report with its required parts."""
+        line, fence = "WORKERS SPAWNED", "```"
+        report = self.REPORT
+        table = (
+            (f"{report}{line}: 0\n", 0), (f"{report}{line}: 0\n{line}: 0\n", 0), (f"{report}{line}: 0\n{line}: 1\n", None),
+            (f"{report}{line}: 0\nCorrection: {line}: 3\n", None), (f"{report}> {line}: 8\n{line}: 1\n", 1),
+            (f"{fence}\n{report}{line}: 1\n{fence}\n", 1), (f"Here:\n{fence}\n{report}{line}: 1\n{fence}\nDone.\n", 1),
+            (f"{report}{fence}\n{line}: 0\n{fence}\n", None), (f"Here:\n{fence}diff\n{report}{line}: 0\n{fence}\n", None),
+            (f"{report}{line}: 12345\n", None), (f"{report}{line}: 2 (two scouts)\n", 2),
+            (f"{report}{line}: 2 (not sure)\n", None), (f"{report}{line}: 2 (none)\n", None),
+            (f"{report}{line}: 0 (no workers)\n", 0), (f"{report}{line}: 0 (2 haiku)\n", None),
+            (f"{report}{line}: 0 this turn (3 total)\n", 0), (f"{report}{line}: 0 %\n", None),
+            (f"{report}{fence}claims\n{line}: 2\n", None), (f"{report}{fence}claims\n{line}: 2\n> {line}: 2\n", None),
+            (f"{report}{fence}claims\n{line}: 5\n{fence}\n{line}: 1\n", 1),
+        )
+        for text, count in table:
+            with self.subTest(text=text[-60:]):
+                self._read_alike(text, count)
 
     def test_verified_exit_needs_code(self):
         self.assertEqual(cdp.check_report(self.REPORT + "[verified] gate exit code N/A\nWORKERS SPAWNED: 0\n"), [])
