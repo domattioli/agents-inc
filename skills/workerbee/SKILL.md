@@ -555,7 +555,7 @@ then reported "no files outside scope touched".
    names a different level for that specific dispatch; a prior dispatch's
    level is not standing consent. Codex: `low|medium|high|max|ultra`
    (Step 1c; `ultra` Codex-only, self-delegates, opt-in, never default;
-   luna floor = `max`, no `ultra`). Claude/Anthropic:
+   luna goes no higher than `max`, no `ultra`). Claude/Anthropic:
    `low|medium|high|max` — no `ultra` this vendor. Native `Agent` call:
    pass level in tool's `effort` input (Claude Code 2.1.292 or later).
    Transport with no effort control → prompt says so, never
