@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agents_inc.install import free_launch
 
@@ -15,6 +16,7 @@ MODEL = "codestral-latest"  # runs mask.sh
 # Like the real wrappers: bash starts one program for the provider call and waits for it.
 WRAPPER = '''#!/usr/bin/env bash
 cat > /dev/null
+echo "partial reply"
 echo "partial note" >&2
 sleep 60 &
 echo $! > "$HOME/call.pid"
@@ -60,10 +62,19 @@ class FreeRunTimeoutTest(unittest.TestCase):
         finally:
             os.environ.pop("HOME") if old is None else os.environ.update(HOME=old)
         self.assertEqual(result["rc"], 124)
-        self.assertIn("partial note", result["stderr"])
+        self.assertEqual(result["stdout"], "partial reply\n")
+        self.assertEqual(result["stderr"], "partial note\n\nturn timeout after 2s\n")
         self.assertEqual(free_launch.classify_rc(124, "", result["stderr"], MODEL), free_launch.Classification(None))
         self.assertEqual((self.home / "stderr.txt").read_text(encoding="utf-8"), result["stderr"])
         self._assert_call_stopped()
+
+    def test_without_process_groups_a_timeout_still_ends_the_run(self):
+        (self.home / "mask.sh").write_text("#!/usr/bin/env bash\ncat > /dev/null\nexec sleep 60\n", encoding="utf-8")
+        with mock.patch.object(free_launch, "_PROCESS_GROUPS", False), \
+                mock.patch.object(free_launch, "_stream_run", side_effect=AssertionError("needs process groups")):
+            result = free_launch.run_free({"model": MODEL}, "hi", self.home, self.home, scripts=self.home, timeout=1)
+        self.assertEqual(result["rc"], 124)
+        self.assertIn("turn timeout after 1s", result["stderr"])
 
     def test_interrupt_stops_the_provider_call(self):
         code = ("import sys; from pathlib import Path; from agents_inc.install import free_launch; h = Path(sys.argv[1]); "
