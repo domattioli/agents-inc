@@ -35,7 +35,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('prompt', type=Path)
     a = p.parse_args(argv)
-    print(json.dumps(audit(a.prompt.read_text()), indent=2))
+    print(json.dumps(audit(a.prompt.read_text(encoding="utf-8")), indent=2))
     return 0
 
 

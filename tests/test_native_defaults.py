@@ -49,7 +49,7 @@ class Defaults(unittest.TestCase):
         self.assertEqual(native.begin(self.paths, 'codestral', 's', 'a', ws, 'task')[0], 0)
         self.assertFalse((self.paths.state / native.ALLOW_FILE).exists())
         ledger = self.paths.state / 'host-ledger' / '.workerbees' / 'ledger.jsonl'
-        self.assertEqual(json.loads(ledger.read_text().splitlines()[0])['provider'], 'mistral')
+        self.assertEqual(json.loads(ledger.read_text(encoding="utf-8").splitlines()[0])['provider'], 'mistral')
         child = self.ws / 'child'; child.mkdir()
         native.allow(self.paths, 'mistral', ws)
         native.deny(self.paths, 'mistral', str(child))

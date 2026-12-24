@@ -16,12 +16,16 @@ def clean(value):
     return ''.join(c for c in str(value) if c.isprintable())[:160]
 
 
+# Windows has no O_NOFOLLOW and no O_NONBLOCK; there the is_symlink check in read_metadata is the only symlink guard.
+OPEN_FLAGS = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
+
+
 def read_metadata(path):
     # Never follow a symlink, including any directory component.
     if any(p.is_symlink() for p in (path, *path.parents)):
         return None
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(path, OPEN_FLAGS)
         with os.fdopen(fd, 'rb') as f:
             if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
                 return None
