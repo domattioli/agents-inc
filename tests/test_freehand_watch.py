@@ -17,7 +17,7 @@ class WatchTests(unittest.TestCase):
     def write_run(self, **kw):
         p = self.root / 'one'
         p.mkdir(exist_ok=True)
-        (p / 'run.json').write_text(json.dumps(kw))
+        (p / 'run.json').write_text(json.dumps(kw), encoding="utf-8")
         return p
 
     def test_allowlist(self):
@@ -37,7 +37,7 @@ class WatchTests(unittest.TestCase):
         self.assertIsNone(read_metadata(self.root / 'linked.json'))
 
     def test_bad_json(self):
-        (self.root / 'run.json').write_text('{')
+        (self.root / 'run.json').write_text('{', encoding="utf-8")
         self.assertEqual(inventory([self.root]), [])
 
     def test_controls_removed(self):
