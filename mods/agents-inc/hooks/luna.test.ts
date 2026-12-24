@@ -178,6 +178,35 @@ test('a SubagentHandback next to another call is dropped until the results exist
   expect(result.toolUses).toEqual([{ name: 'Bash', input: { command: 'wc -l /work/a.py' } }])
 })
 
+// #190: the window shows text, the parent gets the hand-back message, so the report has to be in both and in each only once.
+test('a report in a SubagentHandback call also shows as text, and the call stays the only copy for the parent', async ($, on) => {
+  const report = 'a.py has 42 lines.\n\n- 2 of them are empty.'
+  const cases = [
+    { say: '', shown: report },
+    { say: 'Reporting the count.', shown: `Reporting the count.\n\n${report}` },
+    { say: 'a.py has 42 lines.', shown: report }, // the start of the report: not said twice
+    { say: report, shown: report },
+  ]
+  const replies = cases.map(c => JSON.stringify({ say: c.say, tools: [{ name: 'SubagentHandback', input: { message: report } }] }))
+  await setup($, on, { agentId: 'w1', replies })
+  for (const [i, c] of cases.entries()) {
+    const { chunks, result } = await step($, 'w1', i)
+    expect(chunks.map(x => x.kind)).toEqual(['thinking', 'text', 'tool', 'input', 'stop'])
+    expect(chunks[1]).toMatchObject({ kind: 'text', index: 1, text: c.shown })
+    expect(chunks[2]).toMatchObject({ kind: 'tool', index: 2, name: 'SubagentHandback' })
+    expect(JSON.parse(String(chunks[3].json))).toEqual({ message: report })
+    expect(result).toMatchObject({ answer: c.shown, stopReason: 'tool_use' })
+    expect(result.toolUses).toEqual([{ name: 'SubagentHandback', input: { message: report } }])
+  }
+})
+
+test('a hand-back dropped beside another call shows no report text', async ($, on) => {
+  const reply = JSON.stringify({ say: 'Counting.', tools: [{ name: 'Bash', input: { command: 'wc -l /work/a.py' } }, { name: 'SubagentHandback', input: { message: 'pending' } }] })
+  await setup($, on, { agentId: 'w2', replies: [reply] })
+  const { chunks } = await step($, 'w2')
+  expect(chunks.filter(c => c.kind === 'text').map(c => c.text)).toEqual(['Counting.'])
+})
+
 test('tool results are capped and a later user message follows the first', async ($, on) => {
   const rows = [
     text('user', TASK),

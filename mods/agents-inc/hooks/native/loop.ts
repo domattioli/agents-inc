@@ -733,6 +733,14 @@ export function handback(out: Reply, hand = true): Reply {
   return out.tools.length === 0 && out.say ? { say: out.say, tools: [{ name: HANDBACK, input: { message: out.say } }] } : out
 }
 
+// The text a step shows in the agent's window. The window did not show the message of a hand-back call (#190), so the
+// report goes out as text beside the call. The parent takes its report from the call alone, and the call does not change.
+export function windowText(out: Reply): string {
+  const report = (out.tools.find(t => t.name === HANDBACK)?.input as { message?: unknown } | null | undefined)?.message
+  if (typeof report !== 'string' || out.say.includes(report)) return out.say
+  return report.includes(out.say) ? report : `${out.say}\n\n${report}`
+}
+
 async function readToolTypes($: { plugin: { root: string }; fs: { read: (p: string) => Promise<unknown> } }): Promise<string> {
   if (toolTypes !== undefined) return toolTypes
   try {
@@ -1545,9 +1553,10 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     const out: Reply = failure !== null ? handback({ say: failure, tools: [] }, hand) : handback(reply as Reply, hand)
     let index = 1 // block 0 is the live thinking line
     // FR-006: at or over the ceiling the result carries one advisory line; the handle is never retired automatically.
+    const shown = windowText(out)
     const say = st.charsSent >= CEILING
-      ? `${out.say}${out.say ? '\n' : ''}[agents-inc ${S.agent}] handle ${id} has been sent ${st.charsSent} chars (ceiling ${CEILING}): ask it for a handoff note, then start a new Agent with the note.`
-      : out.say
+      ? `${shown}${shown ? '\n' : ''}[agents-inc ${S.agent}] handle ${id} has been sent ${st.charsSent} chars (ceiling ${CEILING}): ask it for a handoff note, then start a new Agent with the note.`
+      : shown
     if (say) yield { kind: 'text', index: index++, text: say }
     for (const [n, tool] of out.tools.entries()) {
       yield { kind: 'tool', index, id: `${S.agent}_${e.turnId}_${e.index}_${n}`, name: tool.name }
