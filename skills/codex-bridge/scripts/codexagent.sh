@@ -95,8 +95,10 @@ if [[ $KEY_STATUS -eq 126 ]]; then
     exit 126
 elif [[ $KEY_STATUS -ne 0 ]]; then
     KEY_DROP="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
+    # the skill folder copied on its own: the same refusal, without the settings reader
+    [[ -z "${OPENAI_BASE_URL:-}" || -z "${OPENAI_API_KEY:-}${CODEX_API_KEY:-}" ]] || { echo "WB_API_KEY_NOT_PASSED: not started: OPENAI_BASE_URL is set and would receive the subscription login" >&2; exit 126; }
 fi
-for name in $KEY_DROP; do unset "$name"; done
+for name in $KEY_DROP; do unset "$name" || exit 1; done
 
 CODEX_EXIT=0
 if [[ -n "$TIMEOUT_CMD" ]]; then

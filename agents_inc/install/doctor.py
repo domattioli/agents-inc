@@ -286,8 +286,9 @@ def _claude_login_item(home: Path, runner, which) -> DoctorItem:
     unknown = DoctorItem("claude-login", False, "not-tested", "could-not-test", "login state not tested")
     claude = which("claude")
     if not claude: return unknown
+    from .. import worker_keys  # the answer is about the login that a worker would have
     try: done = runner([claude, "auth", "status"], capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL,
-                       check=False, env=dict(os.environ, HOME=str(home)))
+                       check=False, env=dict(worker_keys.env_for("claude"), HOME=str(home)))
     except (OSError, ValueError, subprocess.SubprocessError): return unknown  # ValueError: output not UTF-8
     try:
         value = json.loads(done.stdout or "").get("loggedIn")
@@ -448,8 +449,10 @@ def check_install(paths: InstallPaths, live_model: str | None = None, runner=sub
     from .. import worker_keys  # names only, never a value
     passed = worker_keys.listed()
     present = {name: "passed" if name in passed else "withheld" for _, name in worker_keys.VENDOR_KEYS if os.environ.get(name)}
-    items.append(DoctorItem("worker-keys", False, "now", "pass",
-                            ", ".join(f"{name} {state}" for name, state in present.items()) or "no API key or token set"))
+    wrong = worker_keys.problems()
+    detail = ", ".join(f"{name} {state}" for name, state in present.items()) or "no API key or token set"
+    if wrong: detail = f"unusable setting: {'; '.join(wrong)}. {detail}"
+    items.append(DoctorItem("worker-keys", False, "now", "warn" if wrong else "pass", detail))
     live = None
     if live_model and not codes and receipt.codex_path is not None:
         models = json.loads((release / "agents_inc/models.json").read_text(encoding="utf-8")).get("models", {})

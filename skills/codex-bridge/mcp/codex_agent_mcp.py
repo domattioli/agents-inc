@@ -242,7 +242,7 @@ def _codex_model_rejected(returncode, stderr):
 
 def _codex_auth_failed(stderr):
     return any(AUTH_RE.search(ln) and not MCP_NOISE_RE.search(ln) for ln in (stderr or "").splitlines()
-               if not ln.startswith("CONVERSATION_ID="))
+               if not ln.startswith(("CONVERSATION_ID=", "WB_API_KEY_NOT_PASSED")))  # our own note says "login"
 
 
 def _thread_id(stderr):

@@ -121,6 +121,8 @@ class BridgeThreadIdTest(unittest.TestCase):
         token_env = mock.patch.dict(os.environ, {"CODEX_BRIDGE_TOKEN": self.TOKEN})
         token_env.start()
         self.addCleanup(token_env.stop)  # restores any prior token
+        for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"):
+            os.environ.pop(name, None)  # the stubs take no env=, which the bridge passes when a key is set
         self.server = bridge.CodexBridgeServer(
             ("127.0.0.1", 0),
             bridge.CodexBridgeHandler,

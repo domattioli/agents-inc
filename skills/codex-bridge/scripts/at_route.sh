@@ -121,20 +121,47 @@ if [[ "$prefix" == "@@" && "$kind" == "claude" && "$CLI" != "1" && "${checkin:-0
   exit 2
 fi
 
-# Persistent session route for @@ with Claude alias
-if [[ "$prefix" == "@@" && "$kind" == "claude" && "$CLI" != "1" && "${AT_ROUTE_PERSIST:-1}" == "1" && "${checkin:-0}" != "1" ]]; then
+out_f="$(mktemp "${TMPDIR:-/tmp}/at_route_out.XXXXXX")"
+err_f="$(mktemp "${TMPDIR:-/tmp}/at_route_err.XXXXXX")"
+trap 'rm -f "$out_f" "$err_f"' EXIT
+
+# API keys and tokens reach a worker only when the settings file lists them (agents_inc/worker_keys.py, run by path).
+all_keys="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
+key_status=0
+key_note=""
+key_drop=""
+if [[ "$kind" == "claude" ]]; then
+  here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+  keys="$here/../../../agents_inc/worker_keys.py"
+  [[ -f "$keys" ]] || keys="$here/../../../worker_keys.py"  # pip install
+  key_note="$(python3 -I "$keys" why claude 2>/dev/null || true)"
+  key_drop="$(python3 -I "$keys" drop claude 2>"$err_f")" || key_status=$?
+  if [[ "$key_status" -ne 0 && "$key_status" -ne 126 ]]; then
+    key_status=0
+    key_drop="$all_keys"
+    # the skill folder copied on its own: the same refusal, without the settings reader
+    [[ -z "${ANTHROPIC_BASE_URL:-}" || -z "${ANTHROPIC_API_KEY:-}${ANTHROPIC_AUTH_TOKEN:-}" ]] || { key_status=126; echo "WB_API_KEY_NOT_PASSED: not started: ANTHROPIC_BASE_URL is set and would receive the subscription login" >"$err_f"; }
+  fi
+fi
+
+# Persistent session route for @@ with Claude alias. A refused worker falls through to the error below.
+if [[ "$prefix" == "@@" && "$kind" == "claude" && "$CLI" != "1" && "${AT_ROUTE_PERSIST:-1}" == "1" && "${checkin:-0}" != "1" && "$key_status" -ne 126 ]]; then
   # Log the attempt
   {
     mkdir -p "$(dirname "$LOG_FILE")" &&
       printf '%s\t%s\t%s\t%ss\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$alias_name" "0" "0" >>"$LOG_FILE"
   } 2>/dev/null || true
 
+  unset_prefix=""
+  for name in $key_drop; do unset_prefix="$unset_prefix -u ${name%$'\r'}"; done
+  [[ -z "$unset_prefix" ]] || unset_prefix="env$unset_prefix "
+
   # Print context for host model
   cat <<EOF
 [at_route] Persistent-session route for @@${alias_name}. Do only these steps:
 1. If ListAgents or SendMessage are deferred, load both with ToolSearch "select:ListAgents,SendMessage".
 2. Call ListAgents. If no peer session is named at-${alias_name}, start one with Bash:
-   claude --bg -n at-${alias_name} --model ${model} --allowedTools "Read,Grep,Glob" --disallowedTools "Edit,Write,NotebookEdit,Bash" "You are the at-${alias_name} side session. Wait for questions sent to you by message. Answer each briefly. Do not edit files. Send each answer back with SendMessage to the session named in the message's from attribute. Reply now with exactly: ready"
+   ${unset_prefix}claude --bg -n at-${alias_name} --model ${model} --allowedTools "Read,Grep,Glob" --disallowedTools "Edit,Write,NotebookEdit,Bash" "You are the at-${alias_name} side session. Wait for questions sent to you by message. Answer each briefly. Do not edit files. Send each answer back with SendMessage to the session named in the message's from attribute. Reply now with exactly: ready"
    Then call ListAgents again to confirm.
 3. SendMessage to at-${alias_name}, message = the question between the --- lines, verbatim.
 4. End your turn with one line: sent to at-${alias_name}. When the reply arrives as a cross-session message from at-${alias_name}, answer with the literal prefix "${alias_name} ▸ " followed by the reply verbatim. Do not re-answer, reason, or comment.
@@ -144,10 +171,6 @@ ${question}
 EOF
   exit 0
 fi
-
-out_f="$(mktemp "${TMPDIR:-/tmp}/at_route_out.XXXXXX")"
-err_f="$(mktemp "${TMPDIR:-/tmp}/at_route_err.XXXXXX")"
-trap 'rm -f "$out_f" "$err_f"' EXIT
 
 # Portable timeout: perl alarm survives exec, SIGALRM kills the child.
 run_with_timeout() {
@@ -161,22 +184,11 @@ if [[ "$kind" == "claude" ]]; then
   # so the model cannot spend time reading files (#257).
   claude_tools="Read,Grep,Glob"
   if [[ "$checkin" == "1" ]]; then claude_tools=""; fi
-  # API keys reach Claude only when the settings file lists them (agents_inc/worker_keys.py, run by path).
-  here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-  keys="$here/../../../agents_inc/worker_keys.py"
-  [[ -f "$keys" ]] || keys="$here/../../../worker_keys.py"  # pip install
-  key_note="$(python3 -I "$keys" why claude 2>/dev/null || true)"
-  key_status=0
-  key_drop="$(python3 -I "$keys" drop claude 2>"$err_f")" || key_status=$?
-  if [[ "$key_status" -ne 0 && "$key_status" -ne 126 ]]; then
-    key_status=0
-    key_drop="ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN OPENAI_API_KEY CODEX_API_KEY"
-  fi
   if [[ "$key_status" -eq 126 ]]; then
     rc=126
   else
     (
-      for name in $key_drop; do unset "$name"; done
+      for name in $key_drop; do unset "$name" || exit 1; done  # set -e is off in here
       AT_ROUTE_ACTIVE=1 run_with_timeout claude -p "$question" --model "$model" --tools "$claude_tools" --disallowedTools "Edit,Write,Bash,NotebookEdit" --strict-mcp-config \
         >"$out_f" 2>"$err_f" </dev/null
     ) || rc=$?
@@ -185,15 +197,17 @@ if [[ "$kind" == "claude" ]]; then
     fi
   fi
 elif [[ "$kind" == "gemini" ]]; then
-  AT_ROUTE_ACTIVE=1 run_with_timeout "$SCRIPT_DIR/gask.sh" --tier digest "$question" \
-    >"$out_f" 2>"$err_f" </dev/null || rc=$?
+  # A free provider never needs a vendor key or token.
+  AT_ROUTE_ACTIVE=1 run_with_timeout env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u OPENAI_API_KEY -u CODEX_API_KEY \
+    "$SCRIPT_DIR/gask.sh" --tier digest "$question" >"$out_f" 2>"$err_f" </dev/null || rc=$?
   # gask.sh prints upstream errors on stdout with exit 0
   if [[ "$rc" -eq 0 ]] && grep -q '^gemini error' "$out_f"; then rc=1; cat "$out_f" >>"$err_f"; fi
 elif [[ "$kind" == "mistral" ]]; then
-  AT_ROUTE_ACTIVE=1 run_with_timeout "$SCRIPT_DIR/mask.sh" --tier code "$question" \
-    >"$out_f" 2>"$err_f" </dev/null || rc=$?
+  AT_ROUTE_ACTIVE=1 run_with_timeout env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u OPENAI_API_KEY -u CODEX_API_KEY \
+    "$SCRIPT_DIR/mask.sh" --tier code "$question" >"$out_f" 2>"$err_f" </dev/null || rc=$?
 elif [[ "$kind" == "openrouter" ]]; then
-  AT_ROUTE_ACTIVE=1 run_with_timeout env -u MODEL "$SCRIPT_DIR/oask.sh" "$question" \
+  AT_ROUTE_ACTIVE=1 run_with_timeout env -u MODEL -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u OPENAI_API_KEY -u CODEX_API_KEY \
+    "$SCRIPT_DIR/oask.sh" "$question" \
     >"$out_f" 2>"$err_f" </dev/null || rc=$?
   if [[ "$rc" -eq 0 ]]; then
     # Parse the model from stderr: [openrouter MODEL | ...]

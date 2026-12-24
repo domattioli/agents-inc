@@ -26,7 +26,14 @@ sys.path.append(str(SCRIPT_DIR.parents[2]))
 try:  # checkout or release bundle
     from agents_inc import worker_keys
 except ImportError:  # pip install: this file is package data inside agents_inc
-    import worker_keys
+    try:
+        import worker_keys
+    except ImportError:  # the skill folder copied on its own: no settings reader, so pass none of the names
+        class worker_keys:
+            @staticmethod
+            def env_for(vendor, base=None):
+                names = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY"}
+                return {k: v for k, v in (os.environ if base is None else base).items() if k not in names}
 SCRIPTS_DIR = Path(os.environ.get("CODEX_BRIDGE_SCRIPTS_DIR", SCRIPT_DIR))
 STATE_DIR = Path(
     os.environ.get("CODEX_BRIDGE_AGENT_STATE_DIR", Path.home() / ".codex-bridge" / "agents")

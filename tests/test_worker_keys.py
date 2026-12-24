@@ -3,7 +3,7 @@
 The CLIs here are stubs that stand for an API-key-only setup: they work when their vendor's key is in the
 environment and report "not logged in" otherwise. No real CLI, network or key is used.
 """
-import contextlib, http.client, importlib.util, io, json, os, socket, subprocess, sys, tempfile, unittest
+import contextlib, http.client, importlib.util, io, json, os, shutil, socket, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -490,6 +490,111 @@ class LaunchRouteTest(unittest.TestCase):
         done = self.shell(script, "haiku", "hi")
         self.assertIn(NOTE, done.stdout + done.stderr)
 
+    def copy_tree(self, name, *folders):
+        root = self.root / name
+        for folder in folders:
+            shutil.copytree(REPO / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        return root / "skills" / "codex-bridge" / "scripts"
+
+    def test_at_route_free_provider_branches_get_none_of_the_names(self):
+        scripts = self.copy_tree("release", "skills/codex-bridge", "agents_inc")
+        for wrapper in ("gask.sh", "mask.sh", "oask.sh"):
+            shutil.copy(self.bin / "codex", scripts / wrapper)  # the stub that writes the names it got
+        self.opt_in(*VALUES)
+        for alias in ("gemini", "mistral", "openrouter"):
+            with self.subTest(alias=alias):
+                self.seen.write_text("not-started", encoding="utf-8")
+                self.shell(scripts / "at_route.sh", alias, "hi")
+                self.assertEqual(self.got(), ALWAYS)
+
+    def test_at_route_persistent_start_line_unsets_the_withheld_names(self):
+        def start_line():
+            done = subprocess.run(["bash", str(SCRIPTS / "at_route.sh")], input=json.dumps({"prompt": "@@haiku hi"}),
+                                  capture_output=True, text=True, encoding="utf-8", cwd=str(self.root), timeout=60)
+            self.no_values(done.stdout + done.stderr)
+            return next((line for line in done.stdout.splitlines() if "claude --bg -n at-haiku" in line), "")
+
+        self.opt_in("ANTHROPIC_API_KEY")
+        line = start_line()
+        self.assertIn("claude --bg -n at-haiku --model ", line)
+        self.assertIn("env -u ANTHROPIC_AUTH_TOKEN", line)
+        self.assertNotIn("-u ANTHROPIC_API_KEY", line)
+        with mock.patch.dict(os.environ, {URLS["claude"]: "http://gateway.invalid"}):
+            self.opt_in()
+            self.seen.write_text("not-started", encoding="utf-8")
+            self.assertEqual(start_line(), "")  # no side session when a worker must not start
+            self.assertEqual(self.seen.read_text(encoding="utf-8"), "not-started")
+
+    def test_mcp_login_hint_skips_the_key_note(self):
+        mcp = load("keys_mcp_auth", REPO / "skills" / "codex-bridge" / "mcp" / "codex_agent_mcp.py")
+        self.opt_in()
+        note = worker_keys.note(["OPENAI_API_KEY"])
+        for text in (f"could not write output\n{note}", worker_keys.blocked_message("codex", ["OPENAI_API_KEY"])):
+            self.assertFalse(mcp._codex_auth_failed(text))
+        self.assertTrue(mcp._codex_auth_failed(f"401 Unauthorized\n{note}"))
+
+    def test_copied_skill_folder_without_agents_inc(self):
+        scripts = self.copy_tree("copy", "skills/codex-bridge")
+        runner = load("keys_copied_runner", scripts / "agent_runner.py")
+        seen = []
+        with mock.patch.object(runner.subprocess, "Popen",
+                               side_effect=lambda cmd, **kw: seen.append(names_of(kw.get("env", os.environ)))):
+            runner.start_job({"id": "j1"})
+        self.assertEqual(seen, [ALWAYS])
+        done = self.shell(scripts / "codexagent.sh", "--slug", "m", "hi")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.got(), ALWAYS)
+        self.seen.write_text("not-started", encoding="utf-8")
+        with mock.patch.dict(os.environ, {URLS["codex"]: "http://gateway.invalid"}):
+            done = self.shell(scripts / "codexagent.sh", "--slug", "m", "hi")
+        self.assertEqual(done.returncode, 126)
+        self.assertIn(NOTE, done.stderr)
+        self.assertEqual(self.seen.read_text(encoding="utf-8"), "not-started")
+
+    def test_script_output_has_unix_line_ends(self):
+        raw = io.BytesIO()
+        out = io.TextIOWrapper(raw, encoding="utf-8", newline="\r\n")  # what a native Windows Python does
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(worker_keys.main(["drop", "claude"]), 0)
+            out.flush()
+        self.assertIn(b"\n", raw.getvalue())
+        self.assertNotIn(b"\r", raw.getvalue())
+
+    def test_shell_routes_stop_when_a_name_cannot_be_unset(self):
+        (self.bin / "python3").write_text(
+            f"#!{sys.executable}\nimport subprocess, sys\n"
+            f"done = subprocess.run([{sys.executable!r}, *sys.argv[1:]], stdout=subprocess.PIPE)\n"
+            "sys.stdout.buffer.write(done.stdout.replace(b'\\r\\n', b'\\n').replace(b'\\n', b'\\r\\n'))\n"
+            "sys.exit(done.returncode)\n", encoding="utf-8")
+        (self.bin / "python3").chmod(0o755)
+        for script, args in (("codexagent.sh", ("--slug", "m", "hi")), ("quota_probe.sh", ()),
+                             ("at_route.sh", ("haiku", "hi"))):
+            with self.subTest(script=script):
+                self.seen.write_text("not-started", encoding="utf-8")
+                (self.seen.parent / "seen.help").write_text("not-started", encoding="utf-8")
+                self.shell(SCRIPTS / script, *args)
+                self.assertEqual(self.seen.read_text(encoding="utf-8"), "not-started")
+
+    def test_refused_start_says_what_to_do(self):
+        text = worker_keys.blocked_message("claude", ["ANTHROPIC_API_KEY"])
+        self.assertTrue(text.startswith(f"{NOTE}: ANTHROPIC_API_KEY withheld from workers. Not started: "
+                                        "ANTHROPIC_BASE_URL is set, so the subscription login would go to that address."))
+        self.assertIn("To use that address with your key, list the name in worker_api_keys "
+                      "(~/.config/agents-inc/settings.json).", text)
+        self.assertTrue(text.endswith("To use the subscription, unset ANTHROPIC_BASE_URL."))
+
+    def test_doctor_login_question_gets_no_unlisted_key(self):
+        from agents_inc.install import doctor as install_doctor
+        for listed, names in (((), []), (("ANTHROPIC_API_KEY",), ["ANTHROPIC_API_KEY"])):
+            self.opt_in(*listed)
+            seen = []
+
+            def run(argv, **kw):
+                seen.append(sorted(set(kw["env"]) & set(VALUES)))
+                return SimpleNamespace(returncode=0, stdout='{"loggedIn": true}', stderr="")
+            install_doctor._claude_login_item(self.root, run, lambda name: "/opt/x/claude")
+            self.assertEqual(seen, [names])
+
     def test_antigravity_runner_script(self):
         agy = load("keys_agy_run", REPO / "scripts" / "agy_run.py")
         self.opt_in(*VALUES)
@@ -542,6 +647,14 @@ class LaunchRouteTest(unittest.TestCase):
                 self.assertIn(line.detail, printed)
                 self.no_values(printed)
                 self.assertEqual(probed, [CODEX_NAMES if listed else []])
+        path = self.root / ".config" / "agents-inc" / "settings.json"
+        path.write_text('{"worker_api_keys": "OPENAI_API_KEY"}', encoding="utf-8")
+        with mock.patch.object(install_doctor.InstallReceipt, "load", return_value=receipt):
+            report = install_doctor.check_install(
+                fixture.paths, models=[], runner=lambda *a, **k: SimpleNamespace(returncode=0, stdout="", stderr=""), **HOST)
+        line = next(item for item in report.items if item.name == "worker-keys")
+        self.assertEqual(line.result, "warn")
+        self.assertIn("worker_api_keys must be a JSON list", install_doctor.item_line(line))
 
 
 class ScrubbedPathsTest(unittest.TestCase):

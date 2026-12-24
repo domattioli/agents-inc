@@ -353,7 +353,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 - Jobs
   - Renders the prompt and lints it, snapshots the tree, launches the delegate, verifies the report and the snapshot, and prints one status line (D47).
 - Launch paths
-  - Claude models launch through `claude -p`. Codex models launch through the Codex runner. Free providers stay on `agent.sh`. No API-key path exists.
+  - Claude models launch through `claude -p`. Codex models launch through the Codex runner. Free providers stay on `agent.sh`. A vendor API key or token reaches a delegate only when `worker_api_keys` lists it; the default is none.
 - Ledger (0.3.0)
   - Each launched dispatch writes one `dispatched` ledger node whose id is the run id. Record the verified return with `agents-inc ledger append --run-id <run> --verdict pass|fail`; `agents-inc ledger pending` lists nodes still marked dispatched.
 - Flags

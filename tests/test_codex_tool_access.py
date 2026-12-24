@@ -528,16 +528,19 @@ class PreMod028RoutesTest(unittest.TestCase):
     def test_the_plain_tool_free_luna_run_keeps_the_callers_codex_home(self):
         done = SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
         err = io.StringIO()
-        with mock.patch.object(runtime, "load_model_map", return_value=MAP), \
+        with mock.patch.dict(os.environ), \
+                mock.patch.object(runtime, "load_model_map", return_value=MAP), \
                 mock.patch.object(runtime.subprocess, "run", return_value=done) as sp, \
                 mock.patch.object(runtime, "lead_codex_home") as home, \
                 mock.patch.object(runtime.os, "access", return_value=True), \
                 mock.patch.object(Path, "is_file", return_value=True), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"):
+                os.environ.pop(name, None)  # with a key or CODEX_HOME set, the run builds its own env
             run_codex("luna", "medium", Path("/w"), io.StringIO("p"), SimpleNamespace(codex_path=EXE), EFF, no_tools=True)
         home.assert_not_called()
         self.assertFalse([a for a in sp.call_args[0][0] if a.startswith(self.HOST_BITS)])
-        self.assertIsNone(sp.call_args[1]["env"])
+        self.assertTrue(sp.call_args[1]["env"] is None, "the run passed its own env instead of the caller's")
         self.assertNotIn("isolated", err.getvalue())
         self.assertNotIn("catalog", err.getvalue())
 

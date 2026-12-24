@@ -99,7 +99,11 @@ def note(names: list) -> str:
 
 def blocked_message(vendor: str, names: list) -> str:
     """What a worker that is not started says."""
-    return f"{note(names)}. Not started: {BASE_URL[vendor]} is set and would receive the subscription login"
+    url = BASE_URL[vendor]
+    line = (f"{NOTE}: {', '.join(names)} withheld from workers. Not started: {url} is set, so the subscription login "
+            f"would go to that address. To use that address with your key, list the name in {SETTING} "
+            f"(~/.config/agents-inc/settings.json). To use the subscription, unset {url}.")
+    return "; ".join([line, *problems()])
 
 
 # Words that a CLI uses when it has no usable sign-in.
@@ -129,6 +133,8 @@ def main(argv: list) -> int:
     """For shell scripts, which run this file by path. `drop VENDOR` prints the names to unset before the worker,
     or exits 126 when the worker must not start. `why VENDOR` prints the note for a failed worker. No values."""
     mode, vendor = argv
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(newline="\n")  # Windows would print CRLF, and a shell cannot unset "NAME\r"
     vendor = vendor if vendor in BASE_URL else None
     if mode == "why":
         names = withheld(vendor) if vendor else []
