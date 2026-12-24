@@ -138,7 +138,10 @@ shape / worth it). Text-only recon -> free model (OpenRouter free, gemini
 cheap/digest, mistral cheap, gpt-5.4-mini). Recon needs tools (walk repo,
 read tree, run cmd) -> Junior rung only: haiku or luna; free models have no
 tools. Never associate+ as scout -> if it needs sonnet/terra it is the
-work, dispatch it properly. Scout writes nothing, returns finding only,
+work, dispatch it properly. Two exceptions: a Lead assignment with a recorded
+gate reason (D28), and a granted scout request, which may go to a higher rung
+when the question needs judgment, never to a same-rung peer (D102.7). Scout
+writes nothing, returns finding only,
 report unverified -> re-derive before acting. Ledger: node with edge_type
 `probes`, no lineage row -> never a spawn ancestor. Canon: CONTEXT.md
 Scout rows + DECISIONS D28.
@@ -193,10 +196,8 @@ same session, immediately after the astra/luna misidentification.
   Never select `ultra` effort unless the operator names it explicitly in
   this dispatch. A prior session using `ultra` is not standing consent for
   this one.
-- State the chosen effort level back to the operator when it's anything
-  above `medium` — silent escalation is the failure mode, not the token
-  cost alone. (Superseded upward by Step 11 MUST 9: effort is now stated
-  on every dispatch, at every level.)
+- Above `medium`, also tell the operator the level. Step 11 MUST 9 governs
+  what the dispatch states.
 - Do not conflate this with the capability-ladder "ultra" **rung** in Step
   1 (fable/astra as a *model choice*). Rung and effort are independent
   dials; a `flash` Junior-rung model can in principle run at high effort, and a
@@ -518,11 +519,13 @@ then reported "no files outside scope touched".
    edits. Nested delegation: commit/push authority stays w/ Chief of Staff
    only, never inherited downward — delegate w/ own children integrates
    their output in-tree + reports, does not commit.
-   **The allowlist is a hard lock and is opt-in** — it binds only when the
-   dispatch actually carries one. An operator naming a model without an
+   **The allowlist is a hard lock and is opt-in** — under `agents-inc
+   dispatch`, a delegate whose allowlist is blank or `none` spawns none
+   (header, D102.3; default budget 0, D113). Native nested calls follow the host
+   and the agent gate (D102.2). An operator naming a model without an
    allowlist is a top-level assignment (downward within Claude is free),
-   not an implied allowlist; do not read the format below as the general
-   case for every named model.
+   not an implied allowlist, and stays allowed; do not read the format below
+   as the general case for every named model.
    **Upward calls (D102).** Any rung may call a higher rung as far as host
    natively allows (advisor, speckit clarify/analyze). Not usual flow. Name
    upward model in allowlist; state its quota cost in brief; mark the exact
@@ -553,7 +556,7 @@ then reported "no files outside scope touched".
    names a different level for that specific dispatch; a prior dispatch's
    level is not standing consent. Codex: `low|medium|high|max|ultra`
    (Step 1c; `ultra` Codex-only, self-delegates, opt-in, never default;
-   luna floor = `max`, no `ultra`). Claude/Anthropic:
+   luna goes no higher than `max`, no `ultra`). Claude/Anthropic:
    `low|medium|high|max` — no `ultra` this vendor. Native `Agent` call:
    pass level in tool's `effort` input (Claude Code 2.1.292 or later).
    Transport with no effort control → prompt says so, never
@@ -616,28 +619,9 @@ explicit N/A line; a missing element is non-compliant either way.
 that can be satisfied by an explicit-N/A line instead of real content.**
 Root cause closed (upstream incident B) — a cross-repo dispatch used none of the 14,
 bare task description only, from a session with no local reason to know
-this contract existed. Paste-and-tick before sending ANY dispatch prompt,
-any delegate/rung/vendor, this repo or a session dispatching into it:
-
-```
-[ ] 1 caveman ultra: Claude subagent + caveman installed -> Skill-tool invoke instructed + confirm-in-report REQUIRED; caveman not installed -> line `caveman NOT installed -> checked by hand` (no bare N/A out). Non-Claude vendor (codex/gemini/mistral/openrouter, genuinely no Skill tool) -> explicit no-Skill-tool statement only
-[ ] 2 success gate stated, falsifiable
-[ ] 3 failure gate stated, separate from success
-[ ] 4 grill clause present
-[ ] 5 training opt-out line verbatim
-[ ] 6 evidence-citation instruction present
-[ ] 7 scope boilerplate + (if sub-delegating) free-tier allowlist
-[ ] 8 confidentiality/classification tag present
-[ ] 9 effort level stated explicitly
-[ ] 10 second-opinion justification OR explicit N/A
-[ ] 11 plan contract OR explicit N/A
-[ ] 12 report-shape instruction (scope-left-out, assumptions, files created)
-[ ] 13 edit-hygiene instruction present
-[ ] 14 lesson-candidate handling instruction present
-```
-
-Any unticked box (other than 10/11 with a stated N/A) → prompt is
-non-compliant, do not send it.
+this contract existed. Check the 14 before sending ANY governed dispatch prompt, any
+delegate/rung/vendor, this repo or a session dispatching into it. A missing
+element (other than 10/11 with a stated N/A) means do not send it.
 
 **Header and slots (spec 016).** Do not reword the fixed elements per
 dispatch. Fill the slots in `skills/workerbee/slots.md`, then append
@@ -655,7 +639,7 @@ comment; pasted text starts at CAVEMAN line. Reference mode is the fallback
 when `agents-inc dispatch` is unavailable.
 
 **Mechanical gate, both directions (D41, 2026-09-17; conditional per D42).**
-Tick-list = human check. Run the in-repo linter (mandatory), prompt saved to
+The check above is a human one. Run the in-repo linter (mandatory), prompt saved to
 file first, plus the optional third-party `handoff-lint` tool:
 
 ```
