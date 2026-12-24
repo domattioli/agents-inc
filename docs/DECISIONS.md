@@ -703,7 +703,7 @@ Amended by D69 (2026-12-01 back-note: the gate passes `agents-inc:luna` in every
 
 Amended by D78 (2026-12-01 back-note: in enforce mode the gate denies the native edit route).
 
-Back-note 2026-12-24 (operator ruling): enforce mode also allows the Explore scout in the background when the call sets only description, prompt, subagent_type, run_in_background, model and effort, and the gate can check that no user or project agent file redefines Explore. Every other type keeps the earlier rule. This can stop a call that passed before: an Explore call without `run_in_background` now counts as background, so with another field, or with a user or project Explore file, it is refused.
+Back-note 2026-12-24 (operator ruling): enforce mode also allows the Explore scout in the background when the call sets only description, prompt, subagent_type, run_in_background, model and effort, and the gate can check that no user or project agent file redefines Explore. Every other type keeps the earlier rule. This can stop a call that passed before: an Explore call without `run_in_background` now counts as background, so with another field, with no working folder, when a user or project agent file may redefine Explore, or when the gate cannot check that, it is refused. The gate checks user and project agent files only.
 
 ## D62 — At-route persistence, async report-back, and a live view for every delegate (2026-10-18, status: accepted, amends D60)
 
