@@ -359,7 +359,7 @@ class TestFanOutAndReport(unittest.TestCase):
                 "    assert d.parse_workers_spawned(line) == want\n"
                 "    assert ('workers-spawned' in c.check_report(line)) == (want is None)\n")
         done = subprocess.run([sys.executable, "-c", code, str(scripts)], cwd=Path(__file__).resolve().parent.parent,
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-400:])
 
     def test_a_count_of_zero_allows_no_named_worker(self):
