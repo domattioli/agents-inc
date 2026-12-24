@@ -3,6 +3,7 @@ environment is a fixed list; a settings file changed during unsandboxed gates is
 HOME only; the sandbox probe is patched, so both values are covered inside another sandbox."""
 from __future__ import annotations
 import contextlib
+import errno
 import io
 import json
 import os
@@ -124,20 +125,29 @@ class ConsentTest(GateBase):
         self.assertEqual(calls.count(True), 1, calls)  # only the take before the launch may warn; the compare is silent
         self.assertGreaterEqual(len(calls), 2)
 
-    @unittest.skipIf(os.name == "nt", "chmod(0) does not make a file unreadable on Windows")
     def test_unreadable_file_warns_once_and_has_its_own_digest(self):
+        """A file mode does not stop root, so the read fails in two ways that do."""
         self.consent()
-        self.settings.chmod(0)
-        err = io.StringIO()
-        try:
+        real = Path.read_bytes
+
+        def denied(path):
+            if path == self.settings:
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(path))
+            return real(path)
+
+        def check():
+            err = io.StringIO()
             with contextlib.redirect_stderr(err):
                 consented, digest = dispatch._take_consent()
                 dispatch.gates_consented()
-        finally:
-            self.settings.chmod(0o600)
-        self.assertEqual((consented, digest), (False, "unreadable"))
-        self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
-        self.assertNotEqual(digest, "missing")
+            self.assertEqual((consented, digest), (False, "unreadable"))
+            self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
+        with self.subTest("permission denied"), mock.patch.object(Path, "read_bytes", denied):
+            check()
+        self.settings.unlink()
+        self.settings.mkdir()
+        with self.subTest("a directory"):
+            check()
 
     def test_missing_file_or_key_is_silent_no_consent(self):
         err = io.StringIO()

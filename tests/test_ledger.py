@@ -91,6 +91,43 @@ class LedgerFoundationTest(unittest.TestCase):
         self.assertEqual(len(ledger.nodes), 0)
         self.assertGreater(len(ledger.warnings), 0)
 
+    def test_row_after_a_torn_last_line_is_kept(self):
+        """A crash or a full disk can cut the last row; the next row must not be glued to it."""
+        for record in ("dispatch", "return"):
+            with self.subTest(record=record):
+                ws = Path(tempfile.mkdtemp())
+                kwargs = dict(run_id="r1", model="haiku", tier="grunt", task="extract", provider="claude",
+                              parent_id=None, edge_type=None, store="jsonl")
+                record_dispatch(ws, node_id="n1", **kwargs)
+                with open(ws / ".workerbees" / "ledger.jsonl", "a", encoding="utf-8") as f:
+                    f.write('{"id": "torn", "run_id": "r')
+                if record == "dispatch":
+                    self.assertTrue(record_dispatch(ws, node_id="n2", **kwargs))
+                    self.assertIn("n2", load(ws).nodes)
+                else:
+                    self.assertTrue(record_return(ws, node_id="n1", status="returned", seconds=1.0, store="jsonl"))
+                    self.assertEqual(load(ws).nodes["n1"].status, "returned")
+                self.assertEqual(load(ws).warnings, ["Line 2: invalid JSON"])
+
+    def test_load_keeps_the_good_rows_around_a_damaged_line(self):
+        for damaged in (b"null", b"[1]", b'"text"', b'{"id": "x\xff', b'{"id": ["a"]}', b'{"id": "a", "timestamp": 5}'):
+            with self.subTest(damaged=damaged):
+                d = Path(tempfile.mkdtemp()) / ".workerbees"
+                d.mkdir()
+                good = [json.dumps({"id": i, "status": "returned"}).encode() for i in ("a", "b")]
+                (d / "ledger.jsonl").write_bytes(b"\n".join([good[0], damaged, good[1], b""]))
+                ledger = load(d.parent)
+                self.assertEqual(list(ledger.nodes), ["a", "b"])
+                self.assertEqual(ledger.warnings, ["Line 2: invalid JSON"])
+
+    def test_a_damaged_first_row_does_not_cost_the_good_row_of_the_same_id(self):
+        d = self.ws / ".workerbees"
+        d.mkdir(parents=True, exist_ok=True)
+        rows = [{"id": "a", "timestamp": 5}, {"id": "a", "status": "returned", "timestamp": "2026-12-23T00:00:00Z"}]
+        (d / "ledger.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        ledger = load(self.ws)
+        self.assertEqual((ledger.nodes["a"].status, ledger.warnings), ("returned", ["Line 1: invalid JSON"]))
+
     def test_load_dedup_last_write_wins(self):
         """T003: Dedup keeps node with latest timestamp."""
         d = self.ws / ".workerbees"

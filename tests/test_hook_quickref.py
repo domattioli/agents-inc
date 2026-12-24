@@ -78,6 +78,19 @@ class QuickrefTest(unittest.TestCase):
                 self.assertEqual(self.context(bash(cmd)), "")
         self.assertFalse((self.paths.state / "quickref").exists())
 
+    def test_a_search_for_a_dispatch_command_does_not_use_up_the_load(self):
+        for cmd in ('grep -rn "agents-inc dispatch" docs', 'git log --grep "codex exec" | head', "cat ~/x/gask.sh",
+                    "echo 'next: agents-inc dispatch'"):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.context(bash(cmd)), "")
+        self.assertIn(MARK, self.context(bash(DISPATCH)))
+
+    def test_a_call_that_runs_a_route_still_counts(self):
+        for i, cmd in enumerate(("cat p.md | codex exec -", "grep -c x y; codex exec -m x 'p'", "bash -c 'codex exec p'",
+                                 "codex exec 'unterminated", "agents-inc dispatch --print-template")):
+            with self.subTest(cmd=cmd):
+                self.assertIn(MARK, self.context(bash(cmd, session=f"r{i}")))
+
     def test_delegate_agent_mcp_tool_gets_quickref(self):
         payload = {"session_id": "m1", "tool_name": "mcp__delegate-agent__DelegateAgent", "tool_input": {}}
         text = self.context(payload)

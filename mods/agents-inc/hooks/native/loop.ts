@@ -308,6 +308,19 @@ export function noVerdict(messages: readonly Msg[]): string | null {
 // Circuit breaker (agents_inc/install/no_verdict.py): Write/Edit calls whose result was a no-verdict refusal keep their
 // path and content, so the hand-back can carry the work the host never let land. Capped at SALVAGE_CAP bytes in total.
 export const SALVAGE_CAP = 20 * 1024
+const utf8 = new TextEncoder() // a hooks module has no Node, so no `Buffer`
+const byteLength = (text: string) => utf8.encode(text).length
+// The longest start of `text` that fits in `room` UTF-8 bytes. It counts whole characters, so the cut never leaves half of one.
+function headBytes(text: string, room: number): string {
+  let end = 0
+  let used = 0
+  for (const char of text) {
+    used += byteLength(char)
+    if (used > room) break
+    end += char.length
+  }
+  return text.slice(0, end)
+}
 const NO_VERDICT_RE = /^\s*The server-side auto mode classifier gave no verdict/i
 export function salvage(messages: readonly Msg[]): string {
   const refused = new Set<unknown>()
@@ -323,12 +336,12 @@ export function salvage(messages: readonly Msg[]): string {
     const file = String(input.file_path ?? input.path ?? '')
     const body = String(input.content ?? input.new_string ?? '')
     const head = `--- ${file}\n`
-    const room = SALVAGE_CAP - used - Buffer.byteLength(head)
+    const room = SALVAGE_CAP - used - byteLength(head)
     if (room <= 0) { out.push('--- (further files dropped: 20 KB cap)'); break }
-    const bytes = Buffer.from(body)
-    if (bytes.length > room) { out.push(`${head}${bytes.subarray(0, room).toString()}\n[truncated at 20 KB cap]`); used = SALVAGE_CAP; continue }
+    const size = byteLength(body)
+    if (size > room) { out.push(`${head}${headBytes(body, room)}\n[truncated at 20 KB cap]`); used = SALVAGE_CAP; continue }
     out.push(head + body)
-    used += Buffer.byteLength(head) + bytes.length
+    used += byteLength(head) + size
   }
   return out.length > 1 ? out.join('\n') : ''
 }
@@ -720,6 +733,14 @@ export function handback(out: Reply, hand = true): Reply {
   return out.tools.length === 0 && out.say ? { say: out.say, tools: [{ name: HANDBACK, input: { message: out.say } }] } : out
 }
 
+// The text a step shows in the agent's window. The window did not show the message of a hand-back call (#190), so the
+// report goes out as text beside the call. The parent takes its report from the call alone, and the call does not change.
+export function windowText(out: Reply): string {
+  const report = (out.tools.find(t => t.name === HANDBACK)?.input as { message?: unknown } | null | undefined)?.message
+  if (typeof report !== 'string' || out.say.includes(report)) return out.say
+  return report.includes(out.say) ? report : `${out.say}\n\n${report}`
+}
+
 async function readToolTypes($: { plugin: { root: string }; fs: { read: (p: string) => Promise<unknown> } }): Promise<string> {
   if (toolTypes !== undefined) return toolTypes
   try {
@@ -1040,9 +1061,14 @@ export function registerLoop(on: Parameters<Register>[0], adapter: Adapter): voi
 // (`on("agent.spawn") registered twice`), so one set of hooks serves all adapters and picks the one that owns the agent.
 export const AUTO_NOTE = '\n\nNote: in auto mode the host refuses your Bash calls (no classifier verdict); a retry or an allow rule does not change that. Write and Edit work inside this session\'s working directories. Do read and review work and write files there, such as in a git-ignored .scratch/ folder, and leave work that needs Bash to a Claude agent: say in your report what you could not run.'
 
+const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'killed'])
+
 export function registerLoops(on: Parameters<Register>[0], adapters: readonly Adapter[]): void {
   const byType = new Map<string, Adapter>(adapters.map(a => [stateFor(a).types[0], a]))
   const owner = (id: string) => adapters.find(a => stateFor(a).ids.has(id))
+  // Agents the spawn hook saw start as another type (a plain Claude subagent). Read only when the agent list fails; an
+  // ended agent drops out at the next step that gets a list, and a resume spawns it again.
+  const plain = new Set<string>()
 
   on('agent.spawn', async ($, e, next) => {
     const adapter = byType.get(e.subagentType)
@@ -1052,6 +1078,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       stateFor(adapter).ids.add(r.agentId)
       void ensureBegin($, adapter, r.agentId, task)
     }
+    if (!adapter && r.agentId) plain.add(r.agentId)
     return r
   })
 
@@ -1096,8 +1123,13 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     let adapter = owner(id)
     if (adapter === undefined) {
       // The spawn hook may not have recorded the id yet; the agent list knows the type.
-      const listed = await $.agent.list().then(l => l.find(a => a.id === id)?.type ?? '', () => null)
+      const listed = await $.agent.list().then(l => {
+        for (const a of l) if (a.id !== id && ENDED.has(a.status)) plain.delete(a.id)
+        return l.find(a => a.id === id)?.type ?? ''
+      }, () => null)
       if (listed === null) {
+        // The spawn hook saw this agent start as another type: its own model answers, as when the list works.
+        if (plain.has(id)) return yield* next(e)
         // Fail closed: a native step must never reach the placeholder model.
         const text = `${stateFor(live[0]).log} cannot identify agent ${id}; step not sent to the placeholder model`
         yield { kind: 'text', index: 0, text }
@@ -1521,9 +1553,10 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     const out: Reply = failure !== null ? handback({ say: failure, tools: [] }, hand) : handback(reply as Reply, hand)
     let index = 1 // block 0 is the live thinking line
     // FR-006: at or over the ceiling the result carries one advisory line; the handle is never retired automatically.
+    const shown = windowText(out)
     const say = st.charsSent >= CEILING
-      ? `${out.say}${out.say ? '\n' : ''}[agents-inc ${S.agent}] handle ${id} has been sent ${st.charsSent} chars (ceiling ${CEILING}): ask it for a handoff note, then start a new Agent with the note.`
-      : out.say
+      ? `${shown}${shown ? '\n' : ''}[agents-inc ${S.agent}] handle ${id} has been sent ${st.charsSent} chars (ceiling ${CEILING}): ask it for a handoff note, then start a new Agent with the note.`
+      : shown
     if (say) yield { kind: 'text', index: index++, text: say }
     for (const [n, tool] of out.tools.entries()) {
       yield { kind: 'tool', index, id: `${S.agent}_${e.turnId}_${e.index}_${n}`, name: tool.name }

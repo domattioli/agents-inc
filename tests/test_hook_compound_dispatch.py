@@ -35,6 +35,25 @@ class CompoundDispatchTest(unittest.TestCase):
         out = self._run(bash("agents-inc dispatch --model haiku slots.json"))
         self.assertNotIn("deny", out)
 
+    def test_assignment_after_a_keyword_is_not_the_command_word(self):
+        for command in ('for r in DomI agents-inc; do p=$(dirname "$r"); echo "$p"; done',
+                        "if true; then d=$(dirname agents-inc); ls; fi", "{ x=$(pwd); echo agents-inc; }"):
+            self.assertNotIn("deny", self._run(bash(command)), command)
+
+    def test_a_script_string_that_expands_but_never_names_the_launcher_is_allowed(self):
+        for command in ("bash -c '$CMD --version'", "sh -c \"$(cat build.sh)\"", "bash -c 'source .venv/bin/activate; pytest'"):
+            self.assertNotIn("deny", self._run(bash(command)), command)
+
+    def test_a_script_string_that_expands_and_names_the_launcher_is_denied(self):
+        for command in ("A=agents-inc bash -c '$A dispatch s.json'", "bash -c 'x=agents-inc; $x run s.json'"):
+            self._assert_denied(command)
+
+    def test_launcher_behind_a_keyword_and_an_assignment_is_denied(self):
+        for command in ("A=agents-inc; if true; then X=1 $A dispatch s.json; fi",
+                        "for i in 1; do X=1 agents-inc dispatch s.json; done",
+                        "{ X=1 $(which agents-inc) dispatch s.json; }"):
+            self._assert_denied(command)
+
     def test_spec051_read_only_and_data(self):
         for command in ("agents-inc dispatch --help | head", "agents-inc run -h > out", "agents-inc dispatch --rules; echo ok",
                         "rg 'agents-inc dispatch' $DIR | sort", "echo $(grep 'agents-inc dispatch' file)",
@@ -272,6 +291,19 @@ class CompoundDispatchTest(unittest.TestCase):
     def test_redirect_target_does_not_swallow_next_command(self):
         self._assert_denied("printf x >\nagents-inc dispatch s.json".replace("\\n", "\n"))
         self._assert_denied("cat <<EOF > out\nbody\nEOF\nagents-inc dispatch s.json")
+
+    def test_blank_and_comment_lines_around_the_launcher_are_not_compound(self):
+        run = "agents-inc dispatch --slots s.json --model haiku"
+        for command in (run + "\n", "\n" + run, run + "\n\n  \n", "# start the run\n" + run, run + " # note\n",
+                        run + "\n# note", "agents-inc run --model x < p.md\n", "agents-inc dispatch \\\n  --slots s.json\n"):
+            with self.subTest(command=command): self._assert_allowed(command)
+
+    def test_a_newline_between_commands_is_still_compound(self):
+        run = "agents-inc dispatch --slots s.json --model haiku"
+        for command in ("ls\n" + run, run + "\nls", run + "\n\n# note\nls", run + " # note\nrm -rf x", "cd /x\n\n" + run,
+                        "< x\n" + run, run + "\n> out", run + "\n(ls)", "agents-inc run --model x < p.md\nls",
+                        "$(\n" + run + "\n)", "sh -c '\n" + run + "\n'"):
+            with self.subTest(command=command): self._assert_denied(command)
 
 
 if __name__ == "__main__":

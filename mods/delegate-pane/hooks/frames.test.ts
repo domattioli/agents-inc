@@ -267,7 +267,8 @@ test('frames: colour pairs stay far under the 1024 palette; size and encoding', 
   expect(rasterColumns(RASTER_MIN_COLUMNS - 1)).toBe(0)
   expect(rasterColumns(RASTER_MIN_COLUMNS)).toBe(RASTER_MIN_COLUMNS)
   expect(rasterColumns(200)).toBe(RASTER_MAX_COLUMNS)
-  for (let i = 0; i < frame(busy, 0, 70).length; i += 3) expect(frame(busy, 0, 70)[i]! <= 0xffff).toBe(true)
+  const narrow = frame(busy, 0, 70)
+  for (let i = 0; i < narrow.length; i += 3) expect(narrow[i]! <= 0xffff).toBe(true)
 })
 
 

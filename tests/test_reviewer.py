@@ -55,6 +55,21 @@ class ReviewerTest(unittest.TestCase):
                      runner=runner_with({"verdicts":[],"omissions":[]}))
         self.assertEqual(res.status, "invalid")
 
+    def test_review_json_of_the_wrong_shape_is_invalid(self):
+        good = {"claim": 0, "ok": True, "issue": ""}
+        payloads = [
+            {"verdicts": None, "omissions": []},
+            {"verdicts": {"0": good}, "omissions": []},
+            {"verdicts": ["ok"], "omissions": []},
+            {"verdicts": [good], "omissions": None},
+            {"verdicts": [good], "omissions": "none"},
+            {"verdicts": [{"claim": False, "ok": True, "issue": ""}], "omissions": []},
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                res = review(SRC, "x", CLAIMS, "d", "claude", {"claude","codex"}, False, runner=runner_with(payload))
+                self.assertEqual(res.status, "invalid")
+
     def test_string_true_is_invalid(self):
         res = review(SRC, "x", CLAIMS, "d", "claude", {"claude","codex"}, False,
                      runner=runner_with({"verdicts":[{"claim":0,"ok":"true","issue":""}],"omissions":[]}))

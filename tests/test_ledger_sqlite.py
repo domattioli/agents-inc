@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from agents_inc import ledger
 
@@ -79,6 +80,16 @@ class SQLiteLintTest(unittest.TestCase):
         findings = ledger.lint(source="sqlite", workspace=self.workspace)
         cycle_nodes = {f.node_ids[0] for f in findings if f.rule == "depth"}
         self.assertEqual({"dom-root", "dom-correct", "dom-review"}, cycle_nodes)
+
+    def test_load_from_sqlite_keeps_the_gate_reason(self):
+        """Without it, lint reports frontier_without_gate for a run that had a reason."""
+        with mock.patch.dict(os.environ, {"WORKERBEES_STORE": "sqlite"}):
+            self._node("gated", "r", "opus", "executive", "claude", None, None, gate_reason="irreversible ruling")
+            self._node("open", "r", "opus", "executive", "claude", None, None)
+            loaded = ledger.load(self.workspace)
+        self.assertEqual({n.id: n.gate_reason for n in loaded.nodes.values()},
+                         {"gated": "irreversible ruling", "open": None})
+        self.assertEqual([(f.rule, f.node_ids) for f in ledger.lint(loaded)], [("frontier_without_gate", ["open"])])
 
     def test_source_validation(self):
         with self.assertRaisesRegex(ValueError, "Invalid lint source"):
