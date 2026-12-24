@@ -138,7 +138,8 @@ def _nudge_text(paths: InstallPaths, payload: dict) -> str:
 def _is_dispatch(payload: dict) -> bool:
     tool = str(payload.get("tool_name") or "")
     if tool in AGENT_TOOLS or DELEGATE_RE.match(tool): return True
-    return tool == "Bash" and bool(DISPATCH_RE.search(str(_tool_input(payload).get("command") or "")))
+    command = str(_tool_input(payload).get("command") or "")
+    return tool == "Bash" and bool(DISPATCH_RE.search(command)) and not _only_mentions(command)
 
 def _quickref_text(paths: InstallPaths, payload: dict) -> str:
     """Once per session, on the first dispatch-shaped call; a missing file yields a note, never an error."""
@@ -381,6 +382,13 @@ def _data_only(level, command: str) -> bool:
             continue
         if not allowed(rest): return False
     return all(_data_only(sub, command) for sub in subs) and all(allowed(owner) for owner, _ in _HEREDOC_BODIES)
+
+def _only_mentions(command: str) -> bool:
+    """True when every command in the call only reads or prints text (grep, cat, git log) and none is the launcher."""
+    _FLAGS.clear(); _HEREDOC_BODIES.clear(); _REDIR_TARGETS.clear()
+    try: level, _ = _parse(command, 0, "")
+    except (ValueError, RecursionError): return False
+    return _data_only(level, command) and not any(_words_dispatch(words) for words in level[0])
 
 def _read_only_launcher(words: list) -> bool:
     if len(words) != 3 or any(w.quoted or w.expands for w in words): return False
