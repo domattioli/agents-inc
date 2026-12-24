@@ -8,13 +8,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from agents_inc import doctor
+from agents_inc import doctor, worker_keys
+from agents_inc.adapters import claude as claude_adapter, codex as codex_adapter
 from agents_inc.adapters.base import run_worker
 
 CLAUDE_NAMES = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]
 CODEX_NAMES = ["CODEX_API_KEY", "OPENAI_API_KEY"]
 VALUES = {name: f"stub-value-{number}" for number, name in enumerate(CLAUDE_NAMES + CODEX_NAMES)}
-KEPT = {"CLAUDE_CODE_OAUTH_TOKEN": "stub-oauth", "ANTHROPIC_BASE_URL": "http://gateway.invalid"}
+KEPT = {"CLAUDE_CODE_OAUTH_TOKEN": "stub-oauth"}
+URLS = {"claude": "ANTHROPIC_BASE_URL", "codex": "OPENAI_BASE_URL"}
 NOTE = "WB_API_KEY_NOT_PASSED"
 ENV_DUMP = "import json, os; print(json.dumps(dict(os.environ)))"
 
@@ -54,9 +56,13 @@ class WorkerKeyTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content if isinstance(content, bytes) else json.dumps(content).encode("utf-8"))
 
-    def child_env(self, name):
-        exe = self.stub(name, ENV_DUMP, self.root / "dump")
-        result = run_worker([str(exe)], "")
+    @staticmethod
+    def cmd(vendor, exe):
+        return worker_keys.Command(vendor, [str(exe)])
+
+    def child_env(self, name, filename=None):
+        exe = self.stub(filename or name, ENV_DUMP, self.root / "dump")
+        result = run_worker(self.cmd(None if name == "other" else name, exe), "")
         self.assertEqual(result.status, "returned", result.stderr)
         return json.loads(result.output)
 
@@ -82,7 +88,7 @@ class WorkerKeyTest(unittest.TestCase):
                 self.assertNotIn(NOTE, record["detail"])
 
     def test_each_name_alone_is_named_before_opt_in_and_works_after(self):
-        """One sign-in name set at a time, which covers a gateway setup (ANTHROPIC_AUTH_TOKEN and a base URL)."""
+        """One sign-in name set at a time."""
         for provider, names in (("claude", CLAUDE_NAMES), ("codex", CODEX_NAMES)):
             for name in names:
                 with self.subTest(name=name), mock.patch.dict(os.environ):
@@ -131,7 +137,7 @@ class WorkerKeyTest(unittest.TestCase):
         for body, status, noted in cases:
             with self.subTest(status=status):
                 exe = self.stub("claude", body, self.root / status)
-                result = run_worker([str(exe)], "")
+                result = run_worker(self.cmd("claude", exe), "")
                 self.assertEqual(result.status, status)
                 self.assertIn("429" if status == "paused" else "own stderr line", result.stderr)
                 self.assertEqual(NOTE in result.stderr, noted)
@@ -142,7 +148,71 @@ class WorkerKeyTest(unittest.TestCase):
         exe = self.stub("claude", "sys.exit(1)", self.root / "unset")
         for name in CLAUDE_NAMES:
             os.environ.pop(name)
-        self.assertNotIn(NOTE, run_worker([str(exe)], "").stderr)
+        self.assertNotIn(NOTE, run_worker(self.cmd("claude", exe), "").stderr)
+
+    def test_the_adapter_names_the_vendor_whatever_the_program_is_called(self):
+        self.assertEqual(claude_adapter.build_cmd("haiku").vendor, "claude")
+        for filename in ("codex-aarch64-apple-darwin", "codex-0.179.0"):
+            with self.subTest(filename=filename):
+                exe = self.stub(filename, "sys.exit(1)", self.root / "renamed")
+                built = codex_adapter.build_cmd("m", str(exe), str(self.root))
+                self.assertIn(f"{NOTE}: ", run_worker(built, "").stderr)
+        self.settings({"worker_api_keys": sorted(VALUES)})
+        self.assertEqual(sorted(set(VALUES) & set(self.child_env("claude", "claude-wrapper"))), CLAUDE_NAMES)
+
+    def test_the_note_does_not_turn_a_failure_into_a_login_failure(self):
+        self.stub("claude", "print('model not found', file=sys.stderr); sys.exit(1)")
+        record = self.probe("claude")
+        self.assertEqual(record["status"], "WB_CLI_UNSUPPORTED")
+        self.assertIn(f"{NOTE}: ", record["detail"])
+
+    def test_a_base_url_with_a_withheld_name_starts_no_worker(self):
+        for vendor, names in (("claude", CLAUDE_NAMES), ("codex", CODEX_NAMES)):
+            mark = self.root / f"started-{vendor}"
+            exe = self.stub(vendor, f"open({str(mark)!r}, 'w').close()\nprint('PONG')", self.root / vendor)
+            for name in names:
+                with self.subTest(name=name), mock.patch.dict(os.environ, {URLS[vendor]: "http://gateway.invalid"}):
+                    for other in VALUES:
+                        if other != name:
+                            os.environ.pop(other)
+                    self.settings({})
+                    result = run_worker(self.cmd(vendor, exe), "")
+                    self.assertFalse(mark.exists())
+                    self.assertEqual(result.status, "failed")
+                    for part in (NOTE, name, URLS[vendor], "worker_api_keys"):
+                        self.assertIn(part, result.stderr)
+                    self.assertNotIn(VALUES[name], result.stderr)
+                    self.settings({"worker_api_keys": [name]})
+                    self.assertEqual(run_worker(self.cmd(vendor, exe), "").status, "returned")
+                    mark.unlink()
+
+    def test_a_base_url_without_any_name_set_starts_the_worker(self):
+        exe = self.stub("claude", "print('PONG')", self.root / "plain")
+        with mock.patch.dict(os.environ, {URLS["claude"]: "http://gateway.invalid"}):
+            for name in CLAUDE_NAMES:
+                os.environ.pop(name)
+            self.assertEqual(run_worker(self.cmd("claude", exe), "").status, "returned")
+
+    def test_a_settings_file_with_a_byte_order_mark_is_read(self):
+        self.settings(b"\xef\xbb\xbf" + json.dumps({"worker_api_keys": ["ANTHROPIC_API_KEY"]}).encode())
+        self.assertIn("ANTHROPIC_API_KEY", self.child_env("claude"))
+
+    def test_a_wrong_setting_is_named(self):
+        secretish = "sk-stub-not-a-real-value"
+        for content, part in (({"worker_api_keys": "ANTHROPIC_API_KEY"}, "must be a JSON list"),
+                              ({"worker_api_keys": ["ANTHROPIC_APIKEY"]}, "ANTHROPIC_APIKEY"),
+                              ({"worker_api_keys": [secretish]}, "not a variable name"),
+                              ({"worker_api_key": ["ANTHROPIC_API_KEY"]}, "worker_api_key"),
+                              (b"{", "cannot be read")):
+            with self.subTest(part=part):
+                self.settings(content)
+                problems = " ".join(worker_keys.problems())
+                self.assertIn(part, problems)
+                self.assertNotIn(secretish, problems)
+                record = self.probe("claude")
+                self.assertIn(part, record["detail"])
+        self.settings({"worker_api_keys": ["ANTHROPIC_API_KEY"], "other": 1})
+        self.assertEqual(worker_keys.problems(), [])
 
     def test_openrouter_probe_gets_none_of_the_names(self):
         self.settings({"worker_api_keys": sorted(VALUES)})

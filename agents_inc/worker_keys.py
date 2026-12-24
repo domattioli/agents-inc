@@ -1,34 +1,66 @@
 """Which API keys and tokens a worker process gets. By default none of the names below; the operator lists the ones to pass
 in `worker_api_keys` in ~/.config/agents-inc/settings.json. There is no environment switch."""
 from __future__ import annotations
-import json, os
+import difflib, json, os, re
 from pathlib import Path
 from typing import Mapping
 
 # A worker can get only its own vendor's names. Add a (vendor, name) pair to withhold another one.
 VENDOR_KEYS = (("claude", "ANTHROPIC_API_KEY"), ("claude", "ANTHROPIC_AUTH_TOKEN"),
                ("codex", "OPENAI_API_KEY"), ("codex", "CODEX_API_KEY"))
+BASE_URL = {"claude": "ANTHROPIC_BASE_URL", "codex": "OPENAI_BASE_URL"}
 WITHHELD = frozenset(name for _, name in VENDOR_KEYS)
 SETTING = "worker_api_keys"
 NOTE = "WB_API_KEY_NOT_PASSED"
 
 
-def listed() -> frozenset:
-    """Names the setting passes on. A missing or unusable settings file or value passes nothing."""
+class Command(list):
+    """A worker argv that names its vendor. The adapter that builds it knows the vendor; a program name does not."""
+    def __init__(self, vendor: str | None, argv):
+        super().__init__(argv)
+        self.vendor = vendor
+
+
+def _settings() -> tuple:
+    """(the settings object, None) or (None, why it cannot be used). No settings file is ({}, None)."""
     path = Path(os.path.expanduser("~")) / ".config" / "agents-inc" / "settings.json"
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))[SETTING]
-    except (OSError, ValueError, KeyError, TypeError):  # ValueError covers bad JSON and text that is not UTF-8
-        return frozenset()
+        value = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError, RecursionError):  # ValueError covers bad JSON and text that is not UTF-8
+        value = None
+    if not isinstance(value, dict):
+        return None, "settings.json cannot be read as a JSON object"
+    return value, None
+
+
+def listed() -> frozenset:
+    """Names the setting passes on. A missing or unusable settings file or value passes nothing."""
+    value = (_settings()[0] or {}).get(SETTING)
     if not isinstance(value, list):
         return frozenset()
     return frozenset(item for item in value if isinstance(item, str)) & WITHHELD
 
 
-def vendor_of(cmd: list) -> str | None:
-    """The vendor of a worker command, from the program name; None for any other program."""
-    name = Path(cmd[0]).stem.lower() if cmd else ""
-    return next((vendor for vendor, _ in VENDOR_KEYS if vendor == name), None)
+def problems() -> list:
+    """What is wrong with the setting, one short line each. Text that does not look like a variable name is not
+    repeated, because it could be a key that was pasted by mistake."""
+    data, why = _settings()
+    if why:
+        return [why]
+    found = [f"unknown setting {key}; did you mean {SETTING}?" for key in data
+             if key != SETTING and difflib.get_close_matches(key.lower(), [SETTING], 1, 0.8)]
+    value = data.get(SETTING, [])
+    if not isinstance(value, list):
+        return found + [f"{SETTING} must be a JSON list of names"]
+    for item in value:
+        if item in WITHHELD if isinstance(item, str) else False:
+            continue
+        shown = item if isinstance(item, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", item) else None
+        found.append(f"{SETTING}: {shown} is not a name it can pass" if shown
+                     else f"{SETTING} has an entry that is not a variable name")
+    return found
 
 
 def env_for(vendor: str | None, base: Mapping | None = None) -> dict:
@@ -45,8 +77,20 @@ def withheld(vendor: str | None, base: Mapping | None = None) -> list:
     return [name for v, name in VENDOR_KEYS if v == vendor and base.get(name) and name not in passed]
 
 
+def blocked(vendor: str | None, base: Mapping | None = None) -> list:
+    """Names that stop the worker from starting: its base URL is set and it would get none of the names that are
+    set, so its subscription login would go to that address."""
+    base = os.environ if base is None else base
+    names = withheld(vendor, base)
+    passed = env_for(vendor, base)
+    if names and base.get(BASE_URL[vendor]) and not any(passed.get(n) for v, n in VENDOR_KEYS if v == vendor):
+        return names
+    return []
+
+
 def note(names: list) -> str:
     """One line for a failed worker. It names the variables and never holds a value. It stays short so that
     the worker's own message still fits in a clipped detail."""
-    return (f"{NOTE}: {', '.join(names)} withheld from workers; with no other login, list it in {SETTING} "
+    line = (f"{NOTE}: {', '.join(names)} withheld from workers; with no other login, list it in {SETTING} "
             "(~/.config/agents-inc/settings.json)")
+    return "; ".join([line, *problems()])

@@ -15,11 +15,12 @@ class WorkerResult:
     stderr: str
     exit_code: int
     truncated: bool = False
+    note: str = ""  # the part of stderr that agents-inc added; it is not the worker's own text
 
 def _run(cmd: list[str], stdin_text: str, timeout: int, cwd: str | None) -> subprocess.CompletedProcess:
     """subprocess.run, but a timeout or Ctrl-C stops the whole process group: a CLI can be a wrapper whose child
     would go on using the subscription."""
-    env = worker_keys.env_for(worker_keys.vendor_of(cmd))  # API keys only when the operator listed them
+    env = worker_keys.env_for(getattr(cmd, "vendor", None))  # API keys only when the operator listed them
     env.pop("CODEX_HOME", None)  # D105: no inherited Codex profile
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                           errors="replace",
@@ -38,6 +39,12 @@ def _run(cmd: list[str], stdin_text: str, timeout: int, cwd: str | None) -> subp
     return subprocess.CompletedProcess(cmd, p.returncode, stdout, stderr)
 
 def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | None = None, max_output_bytes: int = 1_000_000) -> WorkerResult:
+    vendor = getattr(cmd, "vendor", None)
+    stop = worker_keys.blocked(vendor)
+    if stop:
+        note = (f"{worker_keys.note(stop)}. Not started: {worker_keys.BASE_URL[vendor]} is set "
+                "and would receive the subscription login")
+        return WorkerResult("failed", "", note, 126, note=note)
     try:
         p = _run(cmd, stdin_text, timeout, cwd)
     except FileNotFoundError as e:
@@ -60,7 +67,8 @@ def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | N
         return WorkerResult("returned", stdout, stderr, 0, truncated)
     if _QUOTA.search(f"{stdout}\n{stderr}"):  # claude prints its limit on stdout, codex on stderr
         return WorkerResult("paused", stdout, stderr, p.returncode, truncated)
-    names = worker_keys.withheld(worker_keys.vendor_of(cmd))
-    if names:
-        stderr = f"{stderr.rstrip()}\n{worker_keys.note(names)}".lstrip()
-    return WorkerResult("failed", stdout, stderr, p.returncode, truncated)
+    names = worker_keys.withheld(vendor)
+    note = worker_keys.note(names) if names else ""
+    if note:
+        stderr = f"{stderr.rstrip()}\n{note}".lstrip()
+    return WorkerResult("failed", stdout, stderr, p.returncode, truncated, note)

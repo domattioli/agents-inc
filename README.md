@@ -121,9 +121,9 @@ A worker does not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_A
 {"worker_api_keys": ["ANTHROPIC_API_KEY"]}
 ```
 
-A Claude worker can get only the two `ANTHROPIC_` names, and a Codex worker only the two others. Use of a listed key can be billed. `CLAUDE_CODE_OAUTH_TOKEN` is a subscription login and still passes. There is no environment switch. A worker that fails while a name was withheld from it prints `WB_API_KEY_NOT_PASSED` with that name. The handling of `ANTHROPIC_AUTH_TOKEN` and `CODEX_API_KEY` is tested with stub programs only, not against the real CLIs.
+A Claude worker can get only the two `ANTHROPIC_` names, and a Codex worker only the two others. Use of a listed key can be billed. `CLAUDE_CODE_OAUTH_TOKEN` is a subscription login and still passes. There is no environment switch. A worker that fails while a name was withheld from it prints `WB_API_KEY_NOT_PASSED` with that name. When `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` is set and the worker would get none of the names you have set for it, it is not started, because its subscription login would go to that address. A wrong value or an unknown name in `worker_api_keys` is named in the same message. The handling of `ANTHROPIC_AUTH_TOKEN` and `CODEX_API_KEY` is tested with stub programs only, not against the real CLIs.
 
-This covers the brief pipeline, reviewer, gateway and bench launches. The `dispatch` and `run` commands do not apply it yet.
+This covers the brief pipeline, reviewer, gateway and the bench in `agents_inc/bench.py`. `tools/delegation_bench.py` passes your environment on unchanged. The `dispatch` and `run` commands do not apply the setting yet. Broker Workers cannot sign in with a key, even when it is listed, so a user with only a key cannot use them.
 
 ### Hooks this installs
 
