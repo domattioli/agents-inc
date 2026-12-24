@@ -76,9 +76,9 @@ def check_draft(draft: str, anchored: set[str]) -> dict:
     # plain text, only a deeper one for a list item.
     blocks: list[str] = []
     for block in re.split(r"\s*\n(?=[ \t]*[-*+•]\s)", draft.strip("\n")):
-        lead = re.match(r"([ \t]*)[-*+•]\s", blocks[-1]) if blocks else None
+        items = re.findall(r"^([ \t]*)[-*+•]\s", blocks[-1], re.M) if blocks else []
         indent = len(block) - len(block.lstrip())
-        if blocks and blocks[-1].rstrip().endswith(":") and (lead is None or indent > len(lead[1])):
+        if blocks and blocks[-1].rstrip().endswith(":") and (not items or indent > len(items[-1])):
             blocks[-1] += "\n" + block
         else:
             blocks.append(block)

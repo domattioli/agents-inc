@@ -1143,12 +1143,10 @@ def _denied_parts(command: str) -> tuple[list, list, list]:
     """(word lists of the simple commands, assignments before them, files an output redirect writes) of one Bash call."""
     from . import hook
     hook._REDIR_TARGETS.clear()
-    try: (cmds, ops, _), _ = hook._parse(command, 0, "")
+    try: (cmds, _, _), _ = hook._parse(command, 0, "")
     except ValueError: return [command.split()], [], []
-    redirects = [op for op in ops if op in hook._REDIRECTS]
-    targets = [w.text for w in hook._REDIR_TARGETS if w.top]  # not those inside $( )
-    writes = [t for op, t in zip(redirects, targets, strict=False)
-              if op in (">", ">>", ">|", "&>", "&>>") and t != "/dev/null"]
+    writes = [w.text for w in hook._REDIR_TARGETS  # op is empty for a target inside $( )
+              if w.op in (">", ">>", ">|", "&>", "&>>") and w.text != "/dev/null"]
     parts, assigned = [], []
     for cmd in cmds:
         while cmd and cmd[0].text in hook._KEYWORD_HEADS: cmd = cmd[1:]
@@ -1165,7 +1163,7 @@ def _denied_parts(command: str) -> tuple[list, list, list]:
 
 def _has_substitution(command: str) -> bool:
     from . import hook
-    try: return bool(hook._parse(command, 0, "")[0][2])
+    try: return bool(hook._parse(re.sub(r"\$\(\(.*?\)\)", "0", command), 0, "")[0][2])  # $(( )) is arithmetic
     except ValueError: return False
 
 
@@ -1193,8 +1191,8 @@ def _denial_hint(command: str) -> str:
     for words in parts:
         prefix = _grant_prefix(words)
         if words[0] in _NEVER_A_PREFIX: continue
-        # `git -C` as a prefix would allow every git command, `git -C x push` too
-        bad = prefix.startswith("git -") or rd.DANGER_RE.search(" ".join(words)) or rd.bash_allow_list([prefix])[1]
+        # `git -C` or `/usr/bin/time git` as a prefix would allow every git command, a push too
+        bad = re.search(r"(?:^|[ /])git(?: -\S*)?$", prefix) or rd.DANGER_RE.search(" ".join(words)) or rd.bash_allow_list([prefix])[1]
         (refused if bad else prefixes).append(prefix)
     text = (f"to allow it add BASH_ALLOW {json.dumps(list(dict.fromkeys(prefixes)))} to the slots (the default allowlist does not change)"
             if prefixes else "no BASH_ALLOW entry can allow it")

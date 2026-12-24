@@ -37,7 +37,7 @@ import dispatch_schema  # noqa: E402  (#131: loaded from this directory, so a pi
 # agents_inc, so this table and format_refusal are copies of agents_inc/install/rules.py; tests/test_rules_quickref.py pins them equal.
 REFUSAL_RULES = {
     'slots-unreadable': ('--slots names a readable JSON object',
-        'write one JSON object to <repo>/.scratch/<task>/slots.json; agents-inc dispatch --print-template shows a valid file'),
+        'write one JSON object to <repo>/.scratch/<task>/slots.json, in a git-ignored .scratch; agents-inc dispatch --print-template shows a valid file'),
     'control-char': ('a slot may not hold a control or bidi character',
         'remove the named code point and resend'),
     'schema-invalid': ('the slots file matches dispatch_record.v1 (types and allowed values)',

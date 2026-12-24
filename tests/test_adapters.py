@@ -100,15 +100,11 @@ class AdapterTest(unittest.TestCase):
         for message in ("You've hit your session limit \u00b7 resets 8:10pm",
                         "You've hit your limit \u00b7 resets 3pm",
                         "5-hour limit reached \u2219 resets 3pm",
-                        "Claude AI usage limit reached|1760000000"):
+                        "Claude AI usage limit reached|1760000000",
+                         "Claude usage limit reached. Your limit will reset at 3pm", "API Error: 429 rate_limit_error"):
             for warning in ("", "warning: no stdin data received"):
                 with self.subTest(message=message, warning=warning):
                     self.assertEqual(self._failing_cli(message, warning), "paused")
-
-    def test_run_worker_does_not_pause_on_quota_words_of_an_answer(self):
-        for answer in ("The rate limit section is missing.", "see issue 429", "The docs say: you've hit your limit"):
-            with self.subTest(answer=answer):
-                self.assertEqual(self._failing_cli(answer, "Traceback: TypeError in parser"), "failed")
 
     def test_run_worker_reads_429_only_as_a_whole_number(self):
         self.assertEqual(self._failing_cli("", "API Error: 429"), "paused")

@@ -120,6 +120,14 @@ class LedgerFoundationTest(unittest.TestCase):
                 self.assertEqual(list(ledger.nodes), ["a", "b"])
                 self.assertEqual(ledger.warnings, ["Line 2: invalid JSON"])
 
+    def test_a_damaged_first_row_does_not_cost_the_good_row_of_the_same_id(self):
+        d = self.ws / ".workerbees"
+        d.mkdir(parents=True, exist_ok=True)
+        rows = [{"id": "a", "timestamp": 5}, {"id": "a", "status": "returned", "timestamp": "2026-12-23T00:00:00Z"}]
+        (d / "ledger.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        ledger = load(self.ws)
+        self.assertEqual((ledger.nodes["a"].status, ledger.warnings), ("returned", ["Line 1: invalid JSON"]))
+
     def test_load_dedup_last_write_wins(self):
         """T003: Dedup keeps node with latest timestamp."""
         d = self.ws / ".workerbees"

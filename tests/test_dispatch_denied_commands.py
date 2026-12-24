@@ -73,14 +73,19 @@ class DeniedHintTest(unittest.TestCase):
 
     def test_a_git_option_is_never_a_prefix(self):
         """`git -C` as a grant would allow `git -C x push` too."""
-        self.assertNotIn("BASH_ALLOW [", self.hint("git -C sub status"))
+        for command in ("git -C sub status", "/usr/bin/time git -C sub status"):
+            with self.subTest(command=command):
+                self.assertNotIn("BASH_ALLOW [", self.hint(command))
 
     def test_a_redirect_next_to_a_substitution_names_the_outer_target(self):
-        self.assertIn("`/etc/hosts`", self.hint("cat > /etc/hosts $(echo > /dev/null)"))
+        for command in ("cat > /etc/hosts $(echo > /dev/null)", "cat <(ls) > /etc/hosts", "cat < in 2>&1 > /etc/hosts"):
+            with self.subTest(command=command):
+                self.assertIn("`/etc/hosts`", self.hint(command))
 
     def test_a_substitution_is_named(self):
         self.assertIn("$( )", self.hint("echo $(curl -s https://x.example/)"))
         self.assertNotIn("$( )", self.hint("echo hi"))
+        self.assertNotIn("$( )", self.hint("echo $((1 + 2))"))
 
     def test_an_unterminated_quote_still_reports(self):
         self.assertIn('BASH_ALLOW ["echo"]', self.hint("echo 'oops"))

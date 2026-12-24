@@ -463,6 +463,8 @@ def load(workspace: Path) -> Ledger:
                         if not isinstance(data, dict):
                             raise ValueError("not a ledger row")
                         node_id = data.get("id", "")
+                        if not isinstance(node_id, str) or not isinstance(data.get("timestamp", ""), (str, type(None))):
+                            raise ValueError("not a ledger row")
 
                         if node_id not in nodes:
                             # First record for this id
@@ -506,7 +508,7 @@ def load(workspace: Path) -> Ledger:
                                     **_new_fields(data, existing)
                                 )
                                 nodes[node_id] = node
-                    except (ValueError, TypeError):  # not JSON, or a field of a type that no ledger row has
+                    except ValueError:  # JSONDecodeError is a ValueError
                         warnings.append(f"Line {line_num}: invalid JSON")
         except OSError as e:
             warnings.append(f"Failed to read ledger file: {e}")

@@ -115,6 +115,9 @@ class CheckDraftTest(unittest.TestCase):
         self.assertEqual(result["uncited_sentences"], ["- Cost is high:"])
         result = check_draft("Done (p2).\n  - Cost is high:\n  - Speed is low (p2)", {"2"})
         self.assertEqual(result["uncited_sentences"], ["- Cost is high:"])
+        for draft in ("Key points:\n- Pets are allowed:\n- Rent is due (p2)", "- Cost\n  is high:\n- Rent is due (p2)"):
+            with self.subTest(draft=draft):
+                self.assertEqual(len(check_draft(draft, {"2"})["uncited_sentences"]), 1)
         for lead_in in ("Key points:\n\n- Speed is low (p2)", "- Speed:\n  - It is low (p2)"):
             with self.subTest(lead_in=lead_in):
                 self.assertEqual(check_draft(lead_in, {"2"})["uncited_sentences"], [])

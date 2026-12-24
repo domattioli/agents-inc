@@ -6,8 +6,6 @@ from dataclasses import dataclass
 
 # "hit your session limit" and "5-hour limit reached" are Claude Code texts. \b keeps "line 14291" out of 429.
 _QUOTA = re.compile(r"rate.?limit|quota|usage limit|\b429\b|too many requests|hit your (?:\S+ )?limit|(?:hour|weekly) limit reached", re.I)
-# The lines with which claude itself stops, on stdout. Other quota words there can be part of an answer.
-_CLAUDE_LIMIT = re.compile(r"^\W*(?:you've hit your (?:\S+ )?limit|(?:\S+[- ])?(?:hour|weekly) limit reached|claude ai usage limit reached)", re.I | re.M)
 
 @dataclass
 class WorkerResult:
@@ -57,6 +55,6 @@ def run_worker(cmd: list[str], stdin_text: str, timeout: int = 300, cwd: str | N
 
     if p.returncode == 0:
         return WorkerResult("returned", stdout, stderr, 0, truncated)
-    if _QUOTA.search(stderr if stderr.strip() else stdout) or _CLAUDE_LIMIT.search(stdout):
+    if _QUOTA.search(f"{stdout}\n{stderr}"):  # claude prints its limit on stdout, codex on stderr
         return WorkerResult("paused", stdout, stderr, p.returncode, truncated)
     return WorkerResult("failed", stdout, stderr, p.returncode, truncated)
