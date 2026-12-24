@@ -2,7 +2,7 @@
 // Host loader rule: `$` appears only as `$.noun.event(...)` at call sites; never passed, bound or read as a value, and
 // every event name is a literal. The poll that feeds it starts in mod.ts's session.start (one registration per event).
 import type { Register } from 'claude-code'
-import { alias, board, buildBoard, clearHold, clip, noteHold, RUNS, STOP_TEXT } from './board-model'
+import { alias, board, buildBoard, clearHold, clip, noteHold, RUNS, STOP_TEXT, STOPPABLE } from './board-model'
 import { extractMainTurnAnswer, ingestTurn, itemKey } from './board-items'
 import { keyAction, renderBoard } from './board-render'
 import { afterFill, closesOnSubmit, regionLines, replyText } from './board-reply'
@@ -266,7 +266,7 @@ export const register: Register = on => {
       try {
         const listed = ((await $.agent.list()) as Array<{ id: string; status: string }>) ?? []
         const status = listed.find(a => a.id === agentId)?.status
-        if (status !== 'running') said = `not stopped: ${name}: ${status ? `worker is ${status}` : 'worker finished'}`
+        if (!status || !STOPPABLE.has(status)) said = `not stopped: ${name}: ${status ? `worker is ${status}` : 'worker finished'}`
         else {
           const sent = (await $.session.send({ to: { agentId }, text: STOP_TEXT })) as { isDelivered?: boolean; reason?: string } | undefined
           said = sent?.isDelivered === true ? `stop requested: ${name}` : `not stopped: ${name}: ${sent?.reason ?? 'no reason given'}`
@@ -352,7 +352,7 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {r.lines.map((l, i) => spans(l, 'l' + i))}
         {region.map((l, i) => spans(l, 'r' + i))}
-        {board.runsNote && !r.narrow ? <Text key="runs" dimColor>{clip(board.runsNote, columns)}</Text> : null}
+        {board.runsNote ? <Text key="runs" dimColor>{clip(board.runsNote, columns)}</Text> : null}
         {board.said && !r.narrow ? <Text key="said">{board.said}</Text> : null}
         {footer ? <Text key="gap"> </Text> : null}
         {footer && Client ? <Client key="footer" module="./board-footer.tsx" props={{ keys: footer, hint: r.hint }} height={1} /> : null}

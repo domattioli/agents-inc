@@ -2,7 +2,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { addFyi, newItems } from './board-items'
-import { STOP_TEXT } from './board-model'
+import { buildBoard, ingestAgents, newMem, STOP_TEXT } from './board-model'
 import { printsSecretVar, screenText, fillSend, parseSend, parseTell, planSend, settle, MEMO_PREFIX, summary, teamKey } from './board-teams'
 
 const T0 = Date.UTC(2099, 10, 12, 12, 0, 0)
@@ -315,6 +315,24 @@ test('stop on a running agent row sends the stop text once and says it was reque
   await stopRow($)
   expect(sends).toEqual([{ to: 'a8bb', text: STOP_TEXT }])
   expect(await saidLines($)).toContain('stop requested: haiku (scan)')
+})
+
+test('stop on a waiting agent row is sent: a waiting agent is held, not ended', async ($, on) => {
+  const sends: any[] = []
+  await start($, on, sends, () => ({ isDelivered: true }), () => 'waiting')
+  await stopRow($)
+  expect(sends).toEqual([{ to: 'a8bb', text: STOP_TEXT }])
+  expect(await saidLines($)).toContain('stop requested: haiku (scan)')
+})
+
+test('an idle or a not yet started agent row offers no stop, since a stop there is never sent', () => {
+  const actions = (status: string) => {
+    const m = newMem()
+    ingestAgents(m, [{ id: 'a1', type: 'agents-inc:haiku', description: 'scan', status }], T0)
+    return buildBoard(m, T0).working[0]!.actions
+  }
+  for (const status of ['idle', 'pending']) expect(actions(status)).toEqual(['open', 'memo'])
+  for (const status of ['running', 'waiting']) expect(actions(status)).toEqual(['open', 'stop', 'memo'])
 })
 
 test('stop on an agent row checks the agent again and sends nothing when it no longer runs', async ($, on) => {

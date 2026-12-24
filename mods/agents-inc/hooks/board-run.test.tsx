@@ -146,6 +146,27 @@ test('no such line when git cannot be run', async ($, on) => {
   expect(await texts($)).not.toContain(UNSEEN)
 })
 
+test('a folder where git cannot check .scratch is not called "not ignored"', async ($, on) => {
+  await start($, on, { ...world(), files: {}, ignore: () => 128 })
+  const t = await texts($)
+  expect(t).toContain('dispatch runs not visible: git cannot check .scratch')
+  expect(t).not.toContain(UNSEEN)
+})
+
+test('the line is checked again later, and goes once git ignores .scratch', async ($, on) => {
+  let code = 1
+  const clock = await start($, on, { ...world(), files: {}, ignore: () => code })
+  expect(await texts($)).toContain(UNSEEN)
+  code = 0
+  await clock.advance(40_000)
+  expect(await texts($)).not.toContain(UNSEEN)
+})
+
+test('a narrow pane shows the line too, cut to its width', async ($, on) => {
+  await start($, on, { ...world(), files: {}, ignore: () => 1 })
+  expect(await texts($, 30)).toContain(UNSEEN.slice(0, 29) + '…')
+})
+
 // --- stop ---------------------------------------------------------------------------------------------------------
 
 test('stop runs the dispatch cancel command once, on the selected run, and says what it answered', async ($, on) => {

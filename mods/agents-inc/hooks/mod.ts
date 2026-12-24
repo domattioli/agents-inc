@@ -9,6 +9,8 @@ import { board, buildBoard, dirTime, hasActivity, ingestAgents, noteStep, resetM
 // hooks.json allows one hooks module per plugin, and a module may register session.start once,
 // so this entry owns session.start and hands it to every feature.
 // The host hands back a Timer ({ cancel }); a plain function is accepted too.
+const RUNS_CHECK_MS = 30_000
+
 const cancelPoll = (h: unknown): void => {
   if (typeof h === 'function') h()
   else if (h && typeof (h as { cancel?: unknown }).cancel === 'function') (h as { cancel: () => void }).cancel()
@@ -58,19 +60,22 @@ export const register: Register = (on, options) => {
         }
         if (mine !== board.pollGen) return
         ingestAgents(board, listed, now)
-        // Once per session: dispatch keeps its runs under the cwd only when git ignores .scratch (dispatch.py
-        // default_parent). The folder it uses otherwise is not known here, so Board only says so.
-        if (board.runsNote === undefined) {
+        // Dispatch keeps its runs under the cwd only when git ignores .scratch (dispatch.py default_parent). The folder
+        // it uses otherwise is not known here, so Board only says so. Checked again now and then: .gitignore can change.
+        if (board.runsNote === undefined || now - board.runsAt >= RUNS_CHECK_MS) {
           let note = ''
           try {
             const cwd = String(await $.session.cwd())
             const r = await $.process.run(['git', '-C', cwd, 'check-ignore', '-q', '.scratch/'])
-            if (r.exitCode !== 0) note = 'dispatch runs not visible: .scratch not ignored'
+            if (r.exitCode === 1) note = 'dispatch runs not visible: .scratch not ignored'
+            else if (r.exitCode > 1) note = 'dispatch runs not visible: git cannot check .scratch'
           } catch {
             note = '' // unknown: say nothing
           }
           if (mine !== board.pollGen) return
+          if (note !== (board.runsNote ?? '')) $.ui.invalidate('ui.render')
           board.runsNote = note
+          board.runsAt = now
         }
         for (const a of listed) {
           if (a.status !== 'running' || !stepDue(board, a.id, now)) continue

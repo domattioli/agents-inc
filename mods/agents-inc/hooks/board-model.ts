@@ -66,6 +66,7 @@ export type Mem = {
   sig: string
   notice: string
   runsNote: string | undefined // one line when dispatch writes its runs where Board does not read; unset: not checked
+  runsAt: number // when that was last checked
   // CoS marker Items (spec 050 Phase 2).
   items: ItemStore
   // The open reply region and the reply waiting for the operator's own Enter (spec 050 T026, T027).
@@ -97,12 +98,14 @@ export const STEP_MS = 5000
 export const RUNS = '.scratch/agents-inc-runs'
 export const STOP_TEXT = 'Stop now and report what you have.'
 const LIVE = new Set(['pending', 'running', 'waiting', 'idle'])
+// A stop is a message. `waiting` is held, not ended. `idle` is woken by a message and `pending` has not started.
+export const STOPPABLE = new Set(['running', 'waiting'])
 const DONE = new Set(['completed', 'finished', 'done'])
 
 export const emptyBoard = (): Board => ({ needs: [], fyi: [], trouble: [], working: [], teams: [] })
 export const newMem = (): Mem => ({
   start: 0, agents: {}, steps: {}, holds: {}, runs: {}, dismissed: {}, selected: undefined, opened: false, closedByPerson: false,
-  busy: false, board: emptyBoard(), sig: '', notice: '', runsNote: undefined, items: newItems(), reply: undefined, sent: [],
+  busy: false, board: emptyBoard(), sig: '', notice: '', runsNote: undefined, runsAt: 0, items: newItems(), reply: undefined, sent: [],
   detail: undefined, stopping: {}, said: '',
   sessionId: '', teamName: '', teams: [], fillHint: false, pollGen: 0, stop: undefined, endedId: '',
 })
@@ -334,17 +337,18 @@ export function buildBoard(m: Mem, now: number): Board {
       continue
     }
     if (!live) continue
+    const stop: Action[] = STOPPABLE.has(a.status) ? ['stop'] : []
     const hold = m.holds[a.id]
     const hkey = hold ? `n:${a.id}@${hold.at}` : ''
     if (hold && !hidden(hkey)) {
-      b.needs.push({ key: hkey, section: 'needs', glyph: '!', alias: name, task: a.description, note: `${name} waits: ${hold.question}`, agentId: a.id, since: hold.at, actions: ['open', 'stop', 'dismiss'] })
+      b.needs.push({ key: hkey, section: 'needs', glyph: '!', alias: name, task: a.description, note: `${name} waits: ${hold.question}`, agentId: a.id, since: hold.at, actions: ['open', ...stop, 'dismiss'] })
       continue
     }
     const st = m.steps[a.id]
     const stepOk = a.status === 'running' && st && st.text && now - st.changedAt < QUIET_MS
     const quietSince = Math.max(a.since, st?.changedAt ?? 0)
     const note = a.status === 'waiting' ? 'waiting' : stepOk ? st!.text : quietNote(now - quietSince)
-    b.working.push({ key: `w:${a.id}`, section: 'working', glyph: stepOk ? '●' : '◌', alias: name, task: a.description, note, agentId: a.id, since: a.since, actions: ['open', 'stop', 'memo'] })
+    b.working.push({ key: `w:${a.id}`, section: 'working', glyph: stepOk ? '●' : '◌', alias: name, task: a.description, note, agentId: a.id, since: a.since, actions: ['open', ...stop, 'memo'] })
   }
   for (const r of Object.values(m.runs)) {
     const name = alias(r.model)
