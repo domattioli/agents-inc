@@ -505,7 +505,7 @@ Amended by D106 (2026-12-17 back-note, proposed: item 1 no longer keeps every he
 Source: operator grill of 2026-10-03 (operator as CEO, the fable session as CoS).
 Amended by D91 (2026-12-01 back-note): Board Memo from operator to native Worker; chain unchanged.
 Amended by D102 (2026-12-09 back-note: D46.3 now lets any rung call a higher rung, as far as the host allows).
-Amended by D111 (2026-12-20 back-note, proposed: D46.2 gains the explicit-Lead-choice sentences of D111 item 2; the rung limits and defaults are tabled in `docs/governance/DELEGATION-MODEL.md`).
+Amended by D111 (2026-12-20 back-note, accepted: D46.2 gains the explicit-Lead-choice sentences of D111 item 2; the rung limits and defaults are tabled in `docs/governance/DELEGATION-MODEL.md`).
 
 1. **Hierarchy recitation dropped.** The mandatory line "Executive is above Supervisor" before dispatch is removed from `QUICKREF.md` and `SKILL.md` Step 1. The ladder gives rank; the operator never types it.
 2. **Order resolution.** When the operator names two or more models, the ladder (`docs/governance/ROUTING-RANKING.md`) decides who manages: the higher rung manages and the lower reports to it. At the same rung, the CoS asks the operator one interactive question to name the Lead, recommended answer first. The CoS states the resolved chain in one line only when the result is surprising, with a discrete justification.
@@ -525,7 +525,7 @@ Amended by D59 (2026-12-01 back-note: the Agent tool is no longer a Lead sub-del
 
 Amended by D78 (2026-12-01 back-note: D46.5 stays; the small-edit delegate is a native workhorse subagent).
 
-Amended by D115 (2026-12-23 back-note, proposed: D46.5, "every edit goes through a delegate", is no longer the default).
+Amended by D115 (2026-12-23 back-note, accepted: D46.5, "every edit goes through a delegate", is no longer the default).
 
 Amended by D83 (2026-12-01 back-note: Lead and Worker aliases retired).
 
@@ -563,7 +563,7 @@ Overage: before going past either cap, the Lead asks the CoS one question, recom
 
 Count source: every Lead report carries the line `WORKERS SPAWNED: n`. `agents-inc dispatch` records it in `run.json` as `workers_spawned`, beside the `fan_out` budget, and marks the run red when n exceeds the total.
 
-Amended by D113 (2026-12-21 back-note, proposed: the rung default applies only when ALLOWLIST names models; a blank or `none` ALLOWLIST defaults to 0/0/0).
+Amended by D113 (2026-12-21 back-note, accepted: the rung default applies only when ALLOWLIST names models; a blank or `none` ALLOWLIST defaults to 0/0/0).
 
 ## D49 — Codex tool access by rung (2026-10-03, status: accepted)
 
@@ -703,7 +703,7 @@ Amended by D69 (2026-12-01 back-note: the gate passes `agents-inc:luna` in every
 
 Amended by D78 (2026-12-01 back-note: in enforce mode the gate denies the native edit route).
 
-Back-note 2026-12-24 (operator ruling): enforce mode also allows the Explore scout in the background when the call sets only description, prompt, subagent_type, run_in_background, model and effort, and the gate can check that no user or project agent file redefines Explore. Every other type keeps the earlier rule.
+Back-note 2026-12-24 (operator ruling): enforce mode also allows the Explore scout in the background when the call sets only description, prompt, subagent_type, run_in_background, model and effort, and the gate can check that no user or project agent file redefines Explore. Every other type keeps the earlier rule. This can stop a call that passed before: an Explore call without `run_in_background` now counts as background, so with another field, or with a user or project Explore file, it is refused.
 
 ## D62 — At-route persistence, async report-back, and a live view for every delegate (2026-10-18, status: accepted, amends D60)
 
@@ -921,7 +921,7 @@ Amended by D80 (2026-12-01 back-note: operator settings override the defaults).
 Amended by D89 (2026-12-01 back-note: rule 3, dispatch by size, is superseded for interactive native delegation; the host's native delegate is preferred where permitted).
 Amended by D95 (2026-12-01 back-note: the grunt read-only default in rule 1 is historical; a grunt writes when the task authorizes it).
 Amended by D108 (2026-12-20 back-note, proposed: rule 3 gains a read route; scouts over three calls, triage and test runs go to the grunt rung; code edits stay on the workhorse).
-Amended by D115 (2026-12-23 back-note, proposed: rule 2, judgment only, is no longer the default; the setting `executive_judgment_only: true` restores it).
+Amended by D115 (2026-12-23 back-note, accepted: rule 2, judgment only, is no longer the default; the setting `executive_judgment_only: true` restores it).
 
 ## D79 — Native agent types are the one user-facing route (2026-11-11, status: accepted 2026-11-17 by the operator, with D89; amends D59; spec 038 FR-016, FR-020, SC-004)
 
@@ -955,7 +955,7 @@ Grunt writes. The operator ruled on 2026-11-11: "read by default but if the user
 
 Superseded by D95 (2026-12-23 back-note: only the grunt read-only default; a grunt writes when the task authorizes it).
 Amended by D108 (2026-12-20 back-note, proposed: the `roles` object gains the item `read_delegate_model`).
-Amended by D115 (2026-12-23 back-note, proposed: the default of `executive_judgment_only` is `false`).
+Amended by D115 (2026-12-23 back-note, accepted: the default of `executive_judgment_only` is `false`).
 
 ## D81 — A slot may name the tool's own settings directory from a source checkout (2026-11-11, status: accepted 2026-11-11 (the operator approved it in the building session on 2026-11-11; an earlier "Fix the guard first" ruling reached that session only as a relay from another session and was not treated as approval), narrows D51 and the 025 slot screen)
 
@@ -1326,7 +1326,7 @@ Amends D77
 11. The `GEMINI` table holds what Antigravity served, Claude models included, split by backend and never by model id alone. A Claude call served this way is in no `CLAUDE` figure. Gemini names carry the version from the model id; an id without a version gets none. Usage that no store records is not estimated.
 12. Scope. `CONTEXT.md` follows this entry, and a term now has a row in one of its two tables only. Other docs, strings and identifiers are not rewritten here, so `tools/check_terms.py` gets no new pattern for these words. Earlier records stay unchanged.
 
-Amended by D112 (2026-12-20 back-note, proposed: item 9 now colors a model name by its rung, four shades of green plus a neutral, and not by six brightness tiers; the model names and the other items stand).
+Amended by D112 (2026-12-20 back-note, accepted: item 9 now colors a model name by its rung, four shades of green plus a neutral, and not by six brightness tiers; the model names and the other items stand).
 
 ## D108 — Scouts, triage and test runs go to the grunt rung; speckit implement runs on the workhorse (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D78 and D80)
 
@@ -1371,7 +1371,7 @@ The operator approved the rename on 2026-12-20, after a four-round debate betwee
 8. Left as written. Dated records, the CHANGELOG past entries, the entries before D110 in this file, `docs/reviews/**`, the stored-token schema notes and the rendered demo clip (its picture, the README alt text and `demo/clip/` still show the old labels until the clip is rendered again).
 9. Not in this entry. Parts 2 to 4 of issue #297: the rung-keyed value table, the amendment to D46.2 (explicit Lead choice) and the four rung colors for the status line.
 
-## D111 — One rung value table; explicit Lead choice (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D46.2; keeps D46.3, D48, D54 and D102; issue #297, parts 2 and 3)
+## D111 — One rung value table; explicit Lead choice (2026-12-20, status: accepted 2026-12-20, merged with PR #300; amends D46.2; keeps D46.3, D48, D54 and D102; issue #297, parts 2 and 3)
 
 Amends D46.2
 
@@ -1385,7 +1385,7 @@ Parts 2 and 3 of issue #297. No behavior changes: every value below is already i
 4. Resume caps stay as shipped (Junior 1, every other rung 2) until second-resume gains are measured. Measuring them is not part of this entry.
 5. Not in this entry. Code for explicit Lead choice. Today the choice is made in prose by the CoS (`skills/workerbee/SKILL.md`, `docs/HOW-IT-WORKS.md`), and no code ranks candidates. Part 4 of the issue (rung colors for the status line) is also separate.
 
-## D112 — Four rung colors in the status line (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D107.9; issue #297, part 4)
+## D112 — Four rung colors in the status line (2026-12-20, status: accepted 2026-12-20, merged with PR #301; amends D107.9; issue #297, part 4)
 
 Amends D107.9
 
@@ -1398,7 +1398,7 @@ Part 4 of issue #297. Presentation only: no routing, limit or gate changes.
 5. Values. Principal `CR1` 130,245,205; Senior `CR2` 95,182,167; Associate `CR3` 77,151,148; Junior `CR4` 60,120,130. The 256-color indices and the table are in `scripts/statusline.d/SPEC.md`, "Color model".
 6. No change. Item 9's rule that color is presentation only, D107 items 1 to 8 and 10 to 12, and the rung names of D110.
 
-## D113 — A dispatch with no allowed models defaults to no fan-out (2026-12-21, status: proposed 2026-12-21; accepted when the operator merges the PR; amends D48; issue #305)
+## D113 — A dispatch with no allowed models defaults to no fan-out (2026-12-21, status: accepted 2026-12-21, merged with PR #306; amends D48; issue #305)
 
 Amends D48
 
@@ -1409,14 +1409,14 @@ With ALLOWLIST and FAN_OUT both blank, the renderer told an Associate `none -- d
 3. Effect on the run check. A delegate that reports any Worker against a `none` ALLOWLIST now ends red `fan-out-over-total`. Before, up to 4 (Associate) or 6 passed that check.
 4. Unchanged. The D48 table, the lint ceilings, the verification rule and the roster floor.
 
-## D114 — One delegation skill: codex-bridge text moves into workerbee, ollama-guard is retired (2026-12-23, status: proposed 2026-12-23; accepted when the operator merges the PR; the operator chose this shape on 2026-12-23)
+## D114 — One delegation skill: codex-bridge text moves into workerbee, ollama-guard is retired (2026-12-23, status: accepted 2026-12-23, merged with PR #310; the operator chose this shape on 2026-12-23)
 
 1. `workerbee` is the only delegation skill. The text of `codex-bridge` that is still true is in `skills/workerbee/references/bridge-and-free-models.md`. Text that `workerbee`, `slots.md` or `docs/at-route/AT-ROUTE.md` already holds was not copied.
 2. The programs do not move. `skills/codex-bridge/` keeps `scripts/`, `mcp/`, `reference/` and `tests/`, because the hook path, the MCP server, the bundle and many tests name that folder. It has no `SKILL.md`, so no host loads it as a skill.
 3. Install and repair remove the two `codex-bridge` skill links that an older release made. A link that somebody changed, or a folder that agents-inc did not make, stays. Rollback to an older release puts the links back. Doctor warns `WB_SKILL_RETIRED` while a link is left.
 4. `ollama-guard` is retired and removed. The operator's session log, which is not complete, shows no use, and no other file here names it. The Ollama adapter is a separate part and does not change. The last commit on `development` that holds it is `bd5e849`.
 
-## D115 — The session may write; larger work still goes down (2026-12-23, status: proposed 2026-12-23; accepted when the operator merges the PR; the operator chose this rule on 2026-12-23; amends D46.5, D78.2 and D80)
+## D115 — The session may write; larger work still goes down (2026-12-23, status: accepted 2026-12-23, merged with PR #310; the operator chose this rule on 2026-12-23; amends D46.5, D78.2 and D80)
 
 D78 told the top rung to delegate all writing. The operator's own rule lets the session write a small edit itself. A session that loaded both got two answers.
 

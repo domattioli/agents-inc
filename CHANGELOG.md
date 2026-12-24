@@ -41,6 +41,7 @@ All notable changes to this project are recorded here. The format follows
 
 - Gates no longer get the full environment. They get a fixed list of names and never a name with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A gate that needs a parent variable fails until you set it with `argv: ["env", "NAME=value", ...]` (D103, #274).
 - A machine without `sandbox-exec` (Linux, Windows) ends `unverified` with reason `gates-unsandboxed` (exit 4) until you store consent: `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Consent labels the outcome line; it does not restrict code that runs as you (D103, #274).
+- In `enforce` mode the agent gate now also lets the built-in `Explore` scout run in the background. `Explore` has Bash; it lacks Edit, Write and NotebookEdit. This can stop a call that passed before: an `Explore` call without `run_in_background` now counts as background, so it is refused when it sets another field (such as `isolation`), when a user or project agent file may redefine `Explore`, or when the gate cannot check that. With `run_in_background: false` it passes as before.
 
 ### Changed
 
@@ -55,7 +56,6 @@ All notable changes to this project are recorded here. The format follows
 - README states the license limits, pipx and virtual-environment steps and what each operating system isolates (#281).
 - Status line table headers default to `CLAUDE`, `OPENAI` and `GEMINI`, and you can rename them.
 - Model names are colored by tier, and Gemini rows show the model version. Claude models served through `agy` count under `GEMINI`, not `CLAUDE`.
-- In `enforce` mode the agent gate also lets the read-only `Explore` scout run in the background. It stays in the foreground when the call sets extra fields, when a user or project agent file redefines that name, or when the gate cannot check this.
 - One word per concept (D107): `Planner`, `Executor`, `Reviewer` and `Scout` name tasks, "harness" names the agent CLI, and `Freehand` names only the Freehand harness.
 
 ### Fixed
@@ -112,6 +112,7 @@ All notable changes to this project are recorded here. The format follows
 
 - A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Any other value, or a file that cannot be read, means no grant.
 - Workspace records for free providers are read more strictly. A record file that cannot be read as valid records grants nothing, also under the `all` default, until it is repaired. The yes/no flags in `governance.json` must be JSON `true` or `false`.
+
 ## [0.10.0] — 2026-12-09
 
 This release lets a lower rung call a higher rung, and makes slot `EFFORT` set the real effort. Install now sets the guest agent type switches, and DelegateAgent saves each reply to a file and reports a usage limit first. It also fixes native delegates that stopped on the first classifier no-verdict error.
