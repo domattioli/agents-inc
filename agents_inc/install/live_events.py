@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import queue
 import selectors
 import signal
 import subprocess
@@ -21,6 +22,7 @@ TOTAL_CAP = 64 * 1024 * 1024  # bytes of events.jsonl before provider events sto
 EVENTS_FILE = "events.jsonl"
 DRAIN_IDLE_S = 1.0  # after the leader ended: stop reading a pipe that stays open and silent this long
 DRAIN_CAP_S = 10.0  # after the leader ended: stop reading a pipe that stays open, silent or not, after this long
+LATE_READS = 32  # after DRAIN_CAP_S: at most this many more reads, and only while bytes are waiting
 _POPEN = subprocess.Popen  # bound at import: tests patch subprocess.Popen with a Mock factory
 CHILD_START = None  # callable(pid) the dispatch run sets: told the pid of every delegate process once it runs (FR-012)
 
@@ -112,9 +114,23 @@ class EventSink:
             self._close_locked()
 
 
-def _kill_group(proc) -> None:
+def _kill_group(proc) -> bool:
+    """True when the signal reached the group."""
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(proc.pid, signal.SIGKILL)
+        return True
+    return False
+
+
+def _group_has_members(pid: int) -> bool:
+    """Asked right after the leader was reaped. False: the number is free for the system to reuse, never signal it."""
+    if os.name == "nt":
+        return False
+    try:
+        os.killpg(pid, 0)
+    except OSError:
+        return False
+    return True
 
 
 def _give_up_on_pipes(proc, busy=()) -> None:  # a grandchild may hold the pipes open
@@ -131,23 +147,72 @@ class _Drain:
         self.leader_gone = threading.Event()
         self.stop_at: float | None = None  # monotonic time at which the threads stop, data or not
         self.gave_up = False  # a pipe was still open when its thread stopped
+        self.capped = False  # an output pipe was still open at stop_at: its output is cut
+
+
+class _Viewer:
+    """Hands lines to on_line on its own thread, so that a slow callback never delays reading a pipe."""
+
+    def __init__(self, callback):
+        self._callback = callback
+        self._lines = queue.SimpleQueue()
+        self._lock = threading.Lock()
+        self._put = self._started = 0
+        self._stopped = False
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def add(self, line: str) -> None:
+        with self._lock:
+            self._put += 1
+        self._lines.put(line)
+
+    def _run(self) -> None:
+        for line in iter(self._lines.get, None):
+            with self._lock:
+                if self._stopped:
+                    return
+                self._started += 1
+            try:
+                self._callback(line.rstrip("\r\n"))
+            except Exception:
+                pass  # a broken viewer never stops the delegate
+
+    def close(self, wait: float) -> int:
+        """Give the callback `wait` seconds for the lines still queued. No call starts after this returns.
+        Returns the number of lines that were never handed over."""
+        self._lines.put(None)
+        if self.thread.ident is not None and wait > 0:
+            self.thread.join(wait)
+        with self._lock:
+            self._stopped = True
+            return self._put - self._started
 
 
 def _wait_ready(pipe, event, drain):
-    """Yield each time pipe is ready for event. End when the leader is gone and the pipe stayed idle, or at stop_at."""
+    """Yield each time pipe is ready for event. End when the leader is gone and the pipe stayed idle, or at stop_at.
+    Bytes already waiting in an output pipe at stop_at are still read (at most LATE_READS reads)."""
+    late_reads = LATE_READS if event == selectors.EVENT_READ else 0
     with selectors.DefaultSelector() as selector:
         selector.register(pipe.fileno(), event)
         idle_since = None
-        while drain.stop_at is None or time.monotonic() < drain.stop_at:
+        while True:
+            late = drain.stop_at is not None and time.monotonic() >= drain.stop_at
             gone = drain.leader_gone.is_set()
-            if selector.select(0.05):
+            if late and late_reads <= 0:
+                break
+            if selector.select(0 if late else 0.05):
+                late_reads -= late
                 idle_since = None
                 yield
+            elif late:
+                break
             elif gone:
                 idle_since = idle_since or time.monotonic()
                 if time.monotonic() - idle_since >= DRAIN_IDLE_S:
                     break
     drain.gave_up = True
+    if late and event == selectors.EVENT_READ:
+        drain.capped = True
 
 
 def _read_lines(pipe, drain):
@@ -159,15 +224,19 @@ def _read_lines(pipe, drain):
             pipe.close()
         return
     decoder = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder(pipe.encoding)(pipe.errors), translate=True)
-    partial = ""
+    parts: list[str] = []  # the pieces of a line that has no end yet; joined once, when it ends
     for _ in _wait_ready(pipe, selectors.EVENT_READ, drain):
         data = os.read(pipe.fileno(), 65536)
-        *lines, partial = (partial + decoder.decode(data, final=not data)).split("\n")
-        for line in lines:
-            yield line + "\n"
+        first, *rest = decoder.decode(data, final=not data).split("\n")
+        parts.append(first)
+        if rest:
+            yield "".join(parts) + "\n"
+            for line in rest[:-1]:
+                yield line + "\n"
+            parts = [rest[-1]]
         if not data:
             break
-    if partial:
+    if partial := "".join(parts):
         yield partial
 
 
@@ -217,9 +286,12 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
 
     limit seconds (None: no deadline): at expiry kill the process group, return rc 124 and stderr + "<mark> <limit> s",
     as launch() and run_codex always did. When the child ends but another process keeps a pipe open, read until the
-    pipe is silent for DRAIN_IDLE_S (at most DRAIN_CAP_S), kill what is left of the child's group and return the
-    child's exit code. Output already read is always returned. Any other exception (KeyboardInterrupt included) kills the group and reaps
-    the child before it propagates. on_start(pid) runs once the readers are up."""
+    pipe is silent for DRAIN_IDLE_S (at most DRAIN_CAP_S, plus the bytes then waiting), kill what is left of the
+    child's group and return the child's exit code. Output already read is always returned. on_line runs on its own
+    thread; it has the same DRAIN_CAP_S after the child ended, and no call starts after this function returns. Cut
+    output, a stopped group member and lines on_line never got each add an "agents-inc:" line to stderr. Any other
+    exception (KeyboardInterrupt included) kills the group and reaps the child before it propagates. on_start(pid)
+    runs once the readers are up."""
     if not isinstance(proc, _POPEN) or proc.stdout is None:
         return _communicate_run(proc, prompt, limit, on_line, mark)
     from .runtime import kill_and_reap  # runtime imports this module: resolve late
@@ -227,16 +299,14 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
     err_buf: list[str] = []
 
     drain = _Drain()
+    viewer = None if on_line is None else _Viewer(on_line)
 
-    def pump(pipe, buf, callback):
+    def pump(pipe, buf, view):
         try:
             for line in _read_lines(pipe, drain):
                 buf.append(line)
-                if callback is not None:
-                    try:
-                        callback(line.rstrip("\r\n"))
-                    except Exception:
-                        pass  # a broken viewer never stops the delegate
+                if view is not None:
+                    view.add(line)
         except (OSError, ValueError):
             pass
 
@@ -250,7 +320,7 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
                 proc.stdin.close()
 
     pipes = (proc.stdout, proc.stderr, proc.stdin)
-    threads = [threading.Thread(target=pump, args=(proc.stdout, out_buf, on_line), daemon=True),
+    threads = [threading.Thread(target=pump, args=(proc.stdout, out_buf, viewer), daemon=True),
                threading.Thread(target=pump, args=(proc.stderr, err_buf, None), daemon=True),
                threading.Thread(target=feed, daemon=True)]
 
@@ -263,7 +333,23 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
                 t.join(max(0.0, drain.stop_at - time.monotonic()) + 1)
         _give_up_on_pipes(proc, [pipe for t, pipe in zip(threads, pipes) if t.is_alive()])
 
+    def stderr_with_notes(stopped: bool, unseen: int) -> str:
+        notes = []
+        if drain.capped or any(t.is_alive() for t in threads[:2]):
+            notes.append(f"output cut: a process kept a pipe open {DRAIN_CAP_S:g} s after the delegate ended")
+        if stopped:
+            notes.append("stopped a process of the delegate that still held its output")
+        if unseen:
+            notes.append(f"live view: {unseen} lines not delivered")
+        text = "".join(err_buf)
+        for note in notes:
+            text += f"{'' if not text or text.endswith(chr(10)) else chr(10)}agents-inc: {note}\n"
+        return text
+
+    members = False  # the group still has members after the leader was reaped
     try:
+        if viewer is not None:
+            viewer.thread.start()
         for t in threads:
             t.start()
         for start in dict.fromkeys(f for f in (on_start, CHILD_START) if f is not None):  # both, each once
@@ -284,16 +370,26 @@ def _stream_run(proc, prompt: str, limit: float | None, on_line=None, mark: str 
                 with contextlib.suppress(subprocess.TimeoutExpired):
                     proc.wait(timeout=0.05)
         if expired:
-            _kill_group(proc)
+            _kill_group(proc)  # the leader is not reaped yet, so the group number is still its own
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=10)
+        else:
+            members = _group_has_members(proc.pid)
         finish(DRAIN_CAP_S)
+        # members of the child's own group that still hold a pipe
+        stopped = drain.gave_up and members and _kill_group(proc)
+        # what is left of DRAIN_CAP_S, and never so little that a quick callback cannot finish its queue
+        unseen = 0 if viewer is None else viewer.close(max(1.0, drain.stop_at - time.monotonic()))
+        err = stderr_with_notes(stopped, unseen)
         if expired:
-            return 124, "".join(out_buf), f"{''.join(err_buf)}{mark} {limit:g} s"
-        if drain.gave_up and os.name != "nt":
-            _kill_group(proc)  # members of the child's own group that still hold a pipe
-        return proc.returncode, "".join(out_buf), "".join(err_buf)
+            return 124, "".join(out_buf), f"{err}{mark} {limit:g} s"
+        return proc.returncode, "".join(out_buf), err
     except BaseException:
-        kill_and_reap(proc)
+        if proc.returncode is None:
+            kill_and_reap(proc)
+        elif members:
+            _kill_group(proc)
         finish(0)
+        if viewer is not None:
+            viewer.close(0)
         raise
