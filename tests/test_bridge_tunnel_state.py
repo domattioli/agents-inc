@@ -49,6 +49,23 @@ fi
 while :; do /bin/sleep 0.2; done
 '''
 
+# A server that is not a bridge: port, then seconds to wait before listening.
+SERVER = '''\
+import sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+time.sleep(float(sys.argv[2]) if len(sys.argv) > 2 else 0)
+HTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()
+'''
+
 # Shortens the URL wait once a silent tunnel has started.
 STUB_SLEEP = '''\
 #!/usr/bin/env bash
@@ -69,7 +86,7 @@ def free_port():
 
 
 def write(path, text, mode=0o644):
-    with open(path, "w") as handle:
+    with open(path, "w", encoding="utf-8") as handle:
         handle.write(text)
     os.chmod(path, mode)
 
@@ -81,7 +98,7 @@ def alive(pid):
         return False
     # A child of this test stays a zombie until it is waited for.
     state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
-                           stdout=subprocess.PIPE, text=True).stdout.strip()
+                           stdout=subprocess.PIPE, text=True, encoding="utf-8").stdout.strip()
     return bool(state) and not state.startswith("Z")
 
 
@@ -110,7 +127,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
 
     def _tunnel_pids(self):
         try:
-            with open(os.path.join(self.stub, "tunnel.pids")) as handle:
+            with open(os.path.join(self.stub, "tunnel.pids"), encoding="utf-8") as handle:
                 return [int(line) for line in handle.read().split()]
         except OSError:
             return []
@@ -121,8 +138,10 @@ class BridgeTunnelStateTest(unittest.TestCase):
             proc.wait()
         # A bridge that state.json lost is still found by its temp-folder path.
         found = subprocess.run(["pgrep", "-f", self.tmp], stdout=subprocess.PIPE,
-                               text=True).stdout.split()
-        for pid in (self._tunnel_pids() + sorted(self.bridge_pids)
+                               text=True, encoding="utf-8").stdout.split()
+        # A record may name one of this test's own processes, already waited for above.
+        recorded = self.bridge_pids - {proc.pid for proc in self.others}
+        for pid in (self._tunnel_pids() + sorted(recorded)
                     + [int(p) for p in found]):
             try:
                 os.kill(pid, signal.SIGKILL)
@@ -137,7 +156,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
 
     def _run(self, name, *args):
         # Output goes to a file: background children would hold a pipe open.
-        with tempfile.TemporaryFile("w+", dir=self.tmp) as out:
+        with tempfile.TemporaryFile("w+", dir=self.tmp, encoding="utf-8") as out:
             code = subprocess.run(self._argv(name, args), env=self.env,
                                   stdin=subprocess.DEVNULL, stdout=out,
                                   stderr=subprocess.STDOUT, timeout=60).returncode
@@ -155,9 +174,9 @@ class BridgeTunnelStateTest(unittest.TestCase):
 
     def _state(self):
         try:
-            with open(os.path.join(self.state_dir, "state.json")) as handle:
+            with open(os.path.join(self.state_dir, "state.json"), encoding="utf-8") as handle:
                 return json.load(handle)
-        except OSError:
+        except (OSError, ValueError):
             return None
 
     def _start_with_tunnel(self):
@@ -261,7 +280,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
     def test_tunnel_is_recorded_while_the_url_is_awaited(self):
         write(os.path.join(self.stub, "no-url"), "")
         os.remove(os.path.join(self.stub, "sleep"))
-        out = open(os.path.join(self.tmp, "up.out"), "w")
+        out = open(os.path.join(self.tmp, "up.out"), "w", encoding="utf-8")
         self.addCleanup(out.close)
         up = subprocess.Popen(
             self._argv("up.sh", ["--port", str(self.port), "--tunnel"]),
@@ -281,7 +300,7 @@ class BridgeTunnelStateTest(unittest.TestCase):
     def test_concurrent_starts_leave_no_unrecorded_tunnel(self):
         procs = []
         for i in range(2):
-            out = open(os.path.join(self.tmp, "up%d.out" % i), "w")
+            out = open(os.path.join(self.tmp, "up%d.out" % i), "w", encoding="utf-8")
             self.addCleanup(out.close)
             procs.append(subprocess.Popen(
                 self._argv("up.sh", ["--port", str(self.port), "--tunnel"]),
@@ -300,6 +319,148 @@ class BridgeTunnelStateTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("tunnel (PID %d)" % first["tunnel_pid"], out)
         self._wait_dead(first["tunnel_pid"])
+
+    # Records the scripts must not act on blindly. Every process named in a
+    # record below was started by this test.
+
+    def _record(self, **fields):
+        os.makedirs(self.state_dir, exist_ok=True)
+        text = json.dumps(fields)
+        write(os.path.join(self.state_dir, "state.json"), text)
+        return text
+
+    def _record_text(self):
+        with open(os.path.join(self.state_dir, "state.json"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def _own_process(self, *argv):
+        argv = list(argv) or ["-c", "import time; time.sleep(60)"]
+        proc = subprocess.Popen([sys.executable] + argv, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+        self.others.append(proc)
+        return proc
+
+    def _write_server(self):
+        path = os.path.join(self.tmp, "server.py")
+        write(path, SERVER)
+        return path
+
+    def _fake_kill(self, pid, condition, result):
+        """The scripts' `kill` does `result` for this one process when `condition` holds."""
+        self.env["BASH_FUNC_kill%%"] = (
+            '() { if [[ "$2" == "%d" && %s ]]; then %s; fi; builtin kill "$@"; }'
+            % (pid, condition, result))
+
+    def test_tunnel_that_may_not_be_signalled_stays_on_record(self):
+        first = self._start_with_tunnel()
+        pid = first["tunnel_pid"]
+        self._fake_kill(pid, '"$1" != ""',
+                        'echo "kill: ($2) - Operation not permitted" >&2; return 1')
+        code, out = self._up("--force", port=free_port())
+        self.assertNotEqual(code, 0, out)
+        self.assertEqual(self._state()["tunnel_pid"], pid, out)
+        code, out = self._run("down.sh")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("cannot verify tunnel PID %d" % pid, out)
+        self.assertEqual(self._state()["tunnel_pid"], pid, out)
+        self.assertTrue(alive(pid), out)
+
+    def test_tunnel_that_does_not_stop_is_not_reported_as_stopped(self):
+        first = self._start_with_tunnel()
+        pid = first["tunnel_pid"]
+        self._fake_kill(pid, '"$1" != "-0"', "return 0")
+        code, out = self._run("down.sh")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("could not stop tunnel PID %d" % pid, out)
+        self.assertNotIn("tunnel (PID %d)" % pid, out)
+        self.assertEqual(self._state()["tunnel_pid"], pid, out)
+
+    def test_unreadable_state_is_kept_and_nothing_starts(self):
+        os.makedirs(self.state_dir)
+        path = os.path.join(self.state_dir, "state.json")
+        for text in ("{", "", "[]", "{}{}"):
+            for script, args in (("up.sh", ()), ("up.sh", ("--tunnel", "--force")), ("down.sh", ())):
+                with self.subTest(text=text, script=script, args=args):
+                    write(path, text)
+                    code, out = self._up(*args) if script == "up.sh" else self._run(script)
+                    self.assertNotEqual(code, 0, out)
+                    self.assertEqual(self._record_text(), text, out)
+                    self.assertEqual(self._tunnel_pids(), [], out)
+
+    def test_bridge_that_is_gone_after_the_health_answer_fails_the_start(self):
+        server = self._write_server()
+        write(os.path.join(self.tmp, "bridge.py"),
+              "import subprocess, sys\n"
+              "subprocess.Popen([sys.executable, %r, sys.argv[sys.argv.index('--port') + 1], '1'],\n"
+              "                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)\n"
+              % server)
+        code, out = self._up()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("bridge failed to start", out)
+
+    def test_another_server_on_the_port_gets_no_tunnel(self):
+        self._own_process(self._write_server(), str(self.port))
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", self.port)) == 0:
+                    break
+            time.sleep(0.05)
+        code, out = self._up("--tunnel")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("no tunnel started", out)
+        self.assertEqual(self._tunnel_pids(), [], out)
+        code, out = self._up()
+        self.assertNotEqual(code, 0, out)
+        self.assertIsNone(self._state()["pid"], out)
+
+    def test_record_without_a_port_keeps_a_running_process(self):
+        other = self._own_process()
+        self._record(pid=other.pid)
+        code, out = self._run("down.sh")
+        self.assertNotEqual(code, 0, out)
+        self.assertIsNone(other.poll(), out)
+        self.assertEqual(self._state()["pid"], other.pid, out)
+
+    def test_refusal_says_when_the_tunnel_port_is_not_recorded(self):
+        other = self._own_process()
+        before = self._record(tunnel_pid=other.pid)
+        code, out = self._up()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("port not recorded", out)
+        self.assertEqual(self._record_text(), before, out)
+        self.assertIsNone(other.poll(), out)
+
+    def test_recorded_pid_of_another_program_does_not_block_a_port_change(self):
+        other = self._own_process()
+        self._record(pid=other.pid, port=free_port())
+        code, out = self._up()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self._state()["port"], self.port, out)
+        self.assertIsNone(other.poll(), out)
+
+    def test_recorded_bridge_stays_on_record_when_the_search_misses_it(self):
+        code, out = self._up()
+        self.assertEqual(code, 0, out)
+        pid = self._state()["pid"]
+        write(os.path.join(self.stub, "pgrep"), "#!/usr/bin/env bash\nexit 1\n", 0o755)
+        code, out = self._up()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self._state()["pid"], pid, out)
+
+    def test_down_stops_the_record_without_python3(self):
+        first = self._start_with_tunnel()
+        tools = os.path.join(self.tmp, "tools")
+        os.makedirs(tools)
+        for name in ("bash", "cat", "dirname", "jq", "mv", "ps", "rm", "sleep", "tr"):
+            # The system copy first: a wrapper found earlier on PATH may need more tools.
+            found = shutil.which(name, path="/bin:/usr/bin") or shutil.which(name)
+            os.symlink(found, os.path.join(tools, name))
+        self.env["PATH"] = self.stub + os.pathsep + tools
+        code, out = self._run("down.sh")
+        self.assertEqual(code, 0, out)
+        self._wait_dead(first["tunnel_pid"])
+        self._wait_dead(first["pid"])
 
 
 if __name__ == "__main__":
