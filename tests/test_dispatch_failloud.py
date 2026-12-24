@@ -287,9 +287,8 @@ class MirrorTest(DispatchBase):
     def test_read_only_destination_keeps_exit_code(self):
         home = self.root / "home-repo"
         runs = home / "specs/consumers/repo/runs"
-        runs.mkdir(parents=True)
-        runs.chmod(0o500)
-        self.addCleanup(runs.chmod, 0o700)
+        runs.parent.mkdir(parents=True)
+        runs.write_text("", encoding="utf-8")  # no directory can be made below a file; a file mode does not stop root
         rc, out, err = self.dispatch(launch_result(GOOD_REPORT), extra=("--home-repo", str(home)))
         self.assertEqual(rc, 0, out)
         self.assertTrue(self.spec()["mirror_error"].startswith("OSError"))
