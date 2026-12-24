@@ -309,7 +309,7 @@ class TestFanOutAndReport(unittest.TestCase):
         self._read_alike(self.REPORT + "- ```\n  WORKERS SPAWNED: 1\n  ```\n", None)
 
     def test_only_a_known_note_may_follow_the_count(self):
-        for note in ("none", "haiku", "haiku, luna", "2 haiku, 1 luna", "haiku x2 and sonnet: 1", "gemini-3.8-flash"):
+        for note in ("haiku", "haiku, luna", "2 haiku, 1 luna", "haiku x2 and sonnet: 1", "gemini-3.8-flash"):
             with self.subTest(note=note):
                 self._read_alike(self.REPORT + f"WORKERS SPAWNED: 2 ({note})\n", 2)
         for note in ("but 2 were started", "actually 3", "unknown", "not sure", "corrected", "haiku, maybe more"):
@@ -335,7 +335,9 @@ class TestFanOutAndReport(unittest.TestCase):
 
     def test_both_copies_of_the_workers_line_pattern_read_alike(self):
         from agents_inc.install import dispatch
-        self.assertEqual(cdp.WORKERS_LINE_RE.pattern.replace(r"\d+", r"(\d+)", 1), dispatch.WORKERS_SPAWNED_RE.pattern)
+        self.assertEqual(cdp.WORKERS_LINE_RE.pattern, dispatch.WORKERS_SPAWNED_RE.pattern)
+        self.assertEqual(cdp._WORKER_ITEM_RE.pattern, dispatch._WORKER_ITEM_RE.pattern)
+        self.assertEqual(cdp._UNSURE_RE.pattern, dispatch._UNSURE_RE.pattern)
         self.assertEqual(cdp.WORKERS_LINE_RE.flags, dispatch.WORKERS_SPAWNED_RE.flags)
         table = ["WORKERS SPAWNED: 0", "- **WORKERS SPAWNED:** 2 (haiku) [verified]", "> WORKERS SPAWNED: 1", "WORKERS SPAWNED: 2+",
                  "WORKERS SPAWNED: 0 (unknown)", "WORKERS SPAWNED: 0 this turn (1 total)", "- ```", "```", "output"]
@@ -345,6 +347,52 @@ class TestFanOutAndReport(unittest.TestCase):
         for text in ("\n".join(table), "```\nWORKERS SPAWNED: 1\n```", "- ```\nx\n```\ny"):
             with self.subTest(text=text):
                 self.assertEqual(list(cdp._unfenced_lines(text)), list(dispatch._unfenced_lines(text)))
+
+    def test_a_very_long_note_is_read_in_little_time(self):
+        """In a child process, so that a reader that never returns fails the test instead of stopping the run."""
+        import subprocess
+        scripts = Path(cdp.__file__).resolve().parent
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import check_dispatch_prompt as c\n"
+                "from agents_inc.install import dispatch as d\n"
+                "for tail, want in ((' maybe)', None), (' luna)', 2)):\n"
+                "    line = 'WORKERS SPAWNED: 2 (' + '1 haiku 1, ' * 3000 + tail\n"
+                "    assert d.parse_workers_spawned(line) == want\n"
+                "    assert ('workers-spawned' in c.check_report(line)) == (want is None)\n")
+        done = subprocess.run([sys.executable, "-c", code, str(scripts)], cwd=Path(__file__).resolve().parent.parent,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-400:])
+
+    def test_a_count_of_zero_allows_no_named_worker(self):
+        for note in ("2 haiku", "haiku 2", "actually-3-gemini", "maybe:dots", "haiku", "none, haiku"):
+            with self.subTest(note=note):
+                self._read_alike(self.REPORT + f"WORKERS SPAWNED: 0 ({note})\n", None)
+        self._read_alike(self.REPORT + "WORKERS SPAWNED: 0 (none)\n", 0)
+        self._read_alike(self.REPORT + "WORKERS SPAWNED: 2 (none)\n", None)
+        for note in ("actually-3-gemini", "maybe:dots"):
+            with self.subTest(note=note):
+                self._read_alike(self.REPORT + f"WORKERS SPAWNED: 2 ({note})\n", None)
+
+    def test_a_report_mostly_inside_a_fence_is_read(self):
+        fenced = f"```\n{self.REPORT}WORKERS SPAWNED: 0\n```\n"
+        for text in ("Here is my report:\n\n" + fenced, "Here is my report:\n" + fenced + "Done.\n"):
+            with self.subTest(text=text[:20]):
+                self._read_alike(text, 0)
+        self._read_alike("Here:\n" + fenced.replace("WORKERS SPAWNED: 0\n", "WORKERS SPAWNED: 0\nWORKERS SPAWNED: 1\n"), None)
+        self._read_alike("Here:\n" + fenced + fenced, None)
+        self._read_alike("WORKERS SPAWNED: unknown\n" + fenced, None)
+        self._read_alike("The format is:\n```\nWORKERS SPAWNED: 0\n```\n" + self.REPORT, None)
+
+    def test_real_model_names_are_accepted_in_the_note(self):
+        for count, note in ((1, "gpt-6-luna"), (1, "claude-haiku-4-5-20251001"), (1, "Haiku 4.5"), (2, "Explore"),
+                            (1, "google/gemma-4-31b-it:free")):
+            with self.subTest(note=note):
+                self._read_alike(self.REPORT + f"WORKERS SPAWNED: {count} ({note})\n", count)
+
+    def test_an_unsure_turn_count_or_a_second_line_is_not_read(self):
+        for line in ("WORKERS SPAWNED: 0 this turn, maybe 3", "WORKERS SPAWNED: 0 this turn (maybe 3)",
+                     "WORKERS SPAWNED: 2\nWORKERS SPAWNED: 0"):
+            with self.subTest(line=line):
+                self._read_alike(self.REPORT + line + "\n", None)
 
     def test_verified_exit_needs_code(self):
         self.assertEqual(cdp.check_report(self.REPORT + "[verified] gate exit code N/A\nWORKERS SPAWNED: 0\n"), [])
