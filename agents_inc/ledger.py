@@ -118,6 +118,17 @@ def _now_iso() -> str:
     return dt.isoformat(timespec='microseconds').replace('+00:00', 'Z')
 
 
+def append_line(path: Path, line: str) -> None:
+    """Append one JSONL row in one write. A crash or a full disk can leave a cut last row without its newline;
+    the new row then starts on its own line, so that only the cut row is lost."""
+    with open(path, "ab+") as f:
+        cut = False
+        if f.seek(0, os.SEEK_END):
+            f.seek(-1, os.SEEK_END)
+            cut = f.read(1) != b"\n"
+        f.write((b"\n" if cut else b"") + line.encode("utf-8") + b"\n")
+
+
 def record_dispatch(workspace: Path, *, node_id: str, run_id: str, model: str, tier: str,
                     task: str, provider: str, parent_id: str | None, edge_type: str | None,
                     gate_reason: str | None = None,
@@ -167,8 +178,7 @@ def record_dispatch(workspace: Path, *, node_id: str, run_id: str, model: str, t
                 "source": source,
                 "timestamp": _now_iso()
             })
-            with open(ledger_file, "a", encoding="utf-8") as f:
-                f.write(line + "\n")
+            append_line(ledger_file, line)
 
         # Write to sqlite if requested (both or sqlite modes)
         if store_mode in ("sqlite", "both"):
@@ -349,8 +359,7 @@ def record_return(workspace: Path, *, node_id: str, status: str, seconds: float 
                 "timestamp": _now_iso(),
                 **({"evidence": list(evidence)} if evidence is not None else {}),
             })
-            with open(ledger_file, "a", encoding="utf-8") as f:
-                f.write(line + "\n")
+            append_line(ledger_file, line)
 
         # Write to sqlite if requested (both or sqlite modes)
         if store_mode in ("sqlite", "both"):
@@ -445,13 +454,17 @@ def load(workspace: Path) -> Ledger:
     # Selected backend is authoritative. Both preserves JSONL compatibility.
     if ledger_file.exists() and store_mode != "sqlite":
         try:
-            with open(ledger_file, encoding="utf-8") as f:
+            with open(ledger_file, encoding="utf-8", errors="replace") as f:
                 for line_num, line in enumerate(f, 1):
                     if not line.strip():
                         continue
                     try:
                         data = json.loads(line)
+                        if not isinstance(data, dict):
+                            raise ValueError("not a ledger row")
                         node_id = data.get("id", "")
+                        if not isinstance(node_id, str) or not isinstance(data.get("timestamp", ""), (str, type(None))):
+                            raise ValueError("not a ledger row")
 
                         if node_id not in nodes:
                             # First record for this id
@@ -495,7 +508,7 @@ def load(workspace: Path) -> Ledger:
                                     **_new_fields(data, existing)
                                 )
                                 nodes[node_id] = node
-                    except json.JSONDecodeError:
+                    except ValueError:  # JSONDecodeError is a ValueError
                         warnings.append(f"Line {line_num}: invalid JSON")
         except OSError as e:
             warnings.append(f"Failed to read ledger file: {e}")
@@ -516,6 +529,7 @@ def load(workspace: Path) -> Ledger:
             rows = cursor.execute("""
                 SELECT n.node_id, n.route_id, n.tier, n.task, n.created_at,
                        r.model_id, r.provider_id,
+                       (SELECT fg.reason FROM frontier_gate fg WHERE fg.node_id = n.node_id) as gate_reason,
                        (SELECT f.run_id FROM request req
                         JOIN family f ON req.family_id = f.family_id
                         WHERE req.request_id = n.node_id) as run_id
@@ -580,7 +594,7 @@ def load(workspace: Path) -> Ledger:
                     status=status,
                     seconds=seconds,
                     subscription_calls=subscription_calls,
-                    gate_reason=None,
+                    gate_reason=row["gate_reason"],
                     timestamp=row["created_at"] or ""
                 )
                 nodes[node_id] = node

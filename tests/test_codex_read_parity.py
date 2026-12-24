@@ -236,3 +236,95 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             self.assertEqual(profile[f'"{os.path.realpath(link)}"'], 'none')
             self.assertEqual(profile[f'"{os.path.realpath(target)}"'], 'none')
             self.assertEqual(os.path.realpath(link), os.path.realpath(target))
+
+
+@unittest.skipIf(os.name == "nt", "Codex permission profiles use POSIX paths (/opt/homebrew, /tmp); Windows realpath adds a drive and backslashes")
+class LinuxGrantsTest(unittest.TestCase):
+    """The Linux sandbox of Codex refuses the D93 profile as a whole (#114): these are the shapes that stop it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name))
+        self.home, self.cwd = self.root / 'home', self.root / 'cwd'
+        self.home.mkdir()
+        self.cwd.mkdir()
+        env = {k: v for k, v in os.environ.items() if k != 'CODEX_HOME' and not k.startswith('AGENTS_INC_')}
+        patcher = mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _linux(self, cwd=None, write=True, executable=None, **kw):
+        from agents_inc.install.runtime import linux_grants
+        cwd = cwd or self.cwd
+        grants = permission_profile(cwd, write, home=self.home, read_parity=kw.pop('read_parity', True), **kw)
+        return linux_grants(grants, cwd, executable)
+
+    def _walls(self, grants):
+        return [Path(k.strip('"')) for k, v in grants.items() if v == 'none' and '*' not in k]
+
+    def test_no_read_on_the_whole_disk_and_every_glob_guards_cwd(self):
+        grants = self._linux()
+        self.assertNotIn('"/"', grants)
+        self.assertNotIn(f'"{os.path.realpath("/tmp")}"', grants)  # no glob can guard it, so it is not readable
+        self.assertEqual([k for k in grants if k.startswith('"/**')], [])
+        for glob in SECRET_READ_GLOBS:
+            self.assertEqual(grants[f'"{self.cwd}/{glob}"'], 'none')
+        self.assertEqual(grants[f'"{self.cwd}"'], 'write')
+
+    def test_no_wall_sits_below_another_wall(self):
+        for cwd in (self.cwd, self.root):  # home beside cwd, and home inside a writable cwd
+            walls = self._walls(self._linux(cwd=cwd, extra_deny=(self.root / 'run', self.root / 'run' / 'workers')))
+            self.assertEqual([(a, b) for a in walls for b in walls if a != b and a.is_relative_to(b)], [])
+            self.assertIn(self.root / 'run', walls)
+
+    def test_wall_stays_when_a_write_grant_opens_the_folder_between(self):
+        run, inner = self.root / 'run', self.root / 'run' / 'open'
+        inner.mkdir(parents=True)
+        walls = self._walls(self._linux(cwd=self.root, extra_deny=(run, inner / 'secret'), extra_write=(inner,)))
+        self.assertIn(run, walls)
+        self.assertIn(inner / 'secret', walls)
+
+    def test_wall_around_a_read_grant(self):
+        run = self.root / 'run'
+        run.mkdir()
+        (run / 'snapshot.json').write_text('{}')
+        kw = {'extra_deny': (run,), 'extra_read': (run / 'snapshot.json',)}
+        beside = self._linux(**kw)
+        self.assertNotIn(run, self._walls(beside))  # no readable folder holds run, so it is invisible without a wall
+        self.assertEqual(beside[f'"{run / "snapshot.json"}"'], 'read')
+        self.assertIn(run, self._walls(self._linux(cwd=self.root, **kw)))  # cwd holds run, so the wall must stay
+
+    def test_missing_folders_in_a_writable_cwd_give_one_wall(self):
+        walls = self._walls(self._linux(cwd=self.root))
+        self.assertIn(self.home / 'Library', walls)
+        self.assertEqual(len(walls), len(set(walls)))
+
+    def test_codex_program_is_readable_and_nothing_beside_it(self):
+        scope = self.home / '.local' / 'lib' / 'node_modules' / '@openai'
+        launcher = scope / 'codex' / 'bin' / 'codex.js'
+        platform_package = self.home / 'store' / 'codex-linux-x64'
+        launcher.parent.mkdir(parents=True)
+        platform_package.mkdir(parents=True)
+        launcher.write_text('')
+        (scope / 'codex-linux-x64').symlink_to(platform_package)  # the pnpm layout
+        grants = self._linux(executable=launcher)
+        self.assertEqual(grants[f'"{scope / "codex"}"'], 'read')
+        self.assertEqual(grants[f'"{platform_package}"'], 'read')
+        for closed in (scope, self.home / 'store', self.home / '.local', self.home):
+            self.assertNotEqual(grants.get(f'"{closed}"'), 'read')
+        self.assertNotIn(self.home / '.local', self._walls(grants))  # a wall here would hide the program
+        single = self.home / 'bin' / 'codex'
+        self.assertEqual(self._linux(executable=single)[f'"{single}"'], 'read')
+
+    def test_run_route_keeps_its_own_read_set(self):
+        grants = self._linux(read_parity=False)
+        self.assertEqual(grants[f'"{os.path.realpath("/tmp")}"'], 'read')
+        self.assertEqual([k for k in grants if '*' in k], [])
+
+    def test_only_linux_uses_this_shape(self):
+        for platform, whole_disk in (('linux', False), ('darwin', True)):
+            with mock.patch.object(sys, 'platform', platform):
+                body = ' '.join(permission_args(self.cwd, True, home=self.home, read_parity=True))
+            self.assertEqual('"/"="read"' in body, whole_disk)
+            self.assertEqual('"/**/.env"="none"' in body, whole_disk)

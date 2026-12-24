@@ -76,10 +76,9 @@ class CodexHomeTest(unittest.TestCase):
 class WorkerEnvTest(unittest.TestCase):
     def test_run_worker_child_does_not_inherit_codex_home(self):
         from agents_inc.adapters import base
-        with mock.patch.dict(os.environ, {"CODEX_HOME": "/other"}), mock.patch.object(base.subprocess, "run") as run:
-            run.return_value = mock.Mock(stdout="x", stderr="", returncode=0)
-            base.run_worker(["true"], "")
-        self.assertNotIn("CODEX_HOME", run.call_args.kwargs["env"])
+        with mock.patch.dict(os.environ, {"CODEX_HOME": "/other"}):
+            result = base.run_worker([sys.executable, "-c", "import os; print(os.environ.get('CODEX_HOME'))"], "")
+        self.assertEqual((result.status, result.output.strip()), ("returned", "None"))
 
 
 class DoctorCodexHomeTest(unittest.TestCase):

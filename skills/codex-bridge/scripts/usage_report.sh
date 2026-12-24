@@ -99,8 +99,7 @@ def load_claude_transcripts(since_date=None, until_date=None, until_days_ago=Non
                             continue
                         if until_days_ago is not None and ts:
                             import datetime as dt_module
-                            cutoff = (datetime.now().replace(tzinfo=ts.tzinfo) if ts.tzinfo else datetime.now())
-                            cutoff = cutoff - dt_module.timedelta(days=until_days_ago)
+                            cutoff = datetime.now(ts.tzinfo) - dt_module.timedelta(days=until_days_ago)
                             if ts < cutoff:
                                 continue
 
@@ -145,7 +144,7 @@ def load_delegated_usage(since_date=None, until_date=None, until_days_ago=None):
                         continue
                     if until_days_ago is not None and ts:
                         import datetime as dt_module
-                        cutoff = (datetime.now().replace(tzinfo=ts.tzinfo) if ts.tzinfo else datetime.now()) - dt_module.timedelta(days=until_days_ago)
+                        cutoff = datetime.now(ts.tzinfo) - dt_module.timedelta(days=until_days_ago)
                         if ts < cutoff:
                             continue
 
@@ -292,6 +291,10 @@ def compute_cost(usage_dict, model_prices):
 
     return cost
 
+def sorted_rows(by_model):
+    """Rows by backend, then model. The bridge records model null for its default model, so None sorts as ''."""
+    return sorted(by_model.items(), key=lambda item: (item[0][0], item[0][1] or ''))
+
 def format_table(by_model, prices_models, subscriptions, first_ts, last_ts, count_records, count_files, count_dupe):
     """Format as fixed-width table. Deterministic sort: cost desc, then model asc."""
     rows = []
@@ -299,7 +302,7 @@ def format_table(by_model, prices_models, subscriptions, first_ts, last_ts, coun
     count_priced = 0
     total_cost = 0.0
 
-    for (backend, model), usage in sorted(by_model.items()):
+    for (backend, model), usage in sorted_rows(by_model):
         # Skip synthetic models and empty strings (but allow None for backends like codex)
         if model == '<synthetic>' or model == '':
             continue
@@ -418,7 +421,7 @@ def format_table(by_model, prices_models, subscriptions, first_ts, last_ts, coun
                 if cover.endswith('*'):
                     # Prefix match: 'gemini-*' matches backend 'gemini' or model starting with 'gemini'
                     prefix = cover[:-1]
-                    if backend.startswith(prefix) or model.startswith(prefix):
+                    if backend.startswith(prefix) or (model or '').startswith(prefix):
                         matched = True
                 elif cover == backend:
                     # Backend match: 'codex' matches backend 'codex'
@@ -458,7 +461,7 @@ def format_json(by_model, prices_models, first_ts, last_ts):
         'usage_by_model': {}
     }
 
-    for (backend, model), usage in sorted(by_model.items()):
+    for (backend, model), usage in sorted_rows(by_model):
         result['usage_by_model'][f'{backend}:{model}'] = {
             'input_tokens': usage['input_tokens'],
             'output_tokens': usage['output_tokens'],
