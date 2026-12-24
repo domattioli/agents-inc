@@ -168,6 +168,72 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             self.assertEqual(profile[f'"{os.path.realpath(store)}"'], 'none')
             self.assertEqual(profile[f'"{os.path.realpath(proj)}"'], 'none')
 
+    def test_denied_path_with_a_glob_character_is_refused(self):
+        # Codex reads a "none" key with * ? [ ] as a glob, which does not match the folder of that very name: the deny
+        # would silently cover nothing. No profile is safer than one with a hole.
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('[id]', 'a*', 'b?'):
+                folder = Path(d) / name
+                with self.subTest(name=name):
+                    with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                        permission_profile(Path(d), True, home=Path(d) / 'h', extra_deny=(folder / 'run',))
+                    with mock.patch.dict(os.environ, {'AGENTS_INC_KEY_STORE': str(folder / 'store')}), \
+                            self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                        permission_profile(Path(d), False, home=Path(d) / 'h', read_parity=True)
+
+    def test_working_folder_with_a_glob_character_is_refused(self):
+        # Codex takes a glob key with "deny" only, so it cannot grant read or write on such a folder either.
+        with tempfile.TemporaryDirectory() as d:
+            for write in (False, True):
+                with self.subTest(write=write), self.assertRaisesRegex(ValueError, r'\* \? \[ \]'):
+                    permission_profile(Path(d) / '[slug]', write, home=Path(d) / 'h')
+
+    def test_home_with_a_glob_character_is_refused(self):
+        # The fixed deny entries under home are built from its path, also when CODEX_HOME points elsewhere.
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'CODEX_HOME': str(Path(d) / 'ch')}):
+            for parity in (False, True):
+                with self.subTest(read_parity=parity), \
+                        self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                    permission_profile(Path(d), True, home=Path(d) / '[h]', read_parity=parity)
+
+    def test_home_is_checked_when_its_readable_folders_resolve_elsewhere(self):
+        with tempfile.TemporaryDirectory() as d:
+            home, plain = Path(d) / '[h]', Path(d) / 'plain'
+            plain.mkdir()
+            (home / '.codex').mkdir(parents=True)
+            for name in ('generated_images', 'skills'):
+                (home / '.codex' / name).symlink_to(plain)
+            with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                permission_profile(Path(d), False, home=home, read_parity=False)
+
+    def test_brace_in_home_is_refused_only_where_a_key_under_it_is_a_glob(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d) / '{a,b}'
+            with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                permission_profile(Path(d), False, home=home, read_parity=True)
+            self.assertNotIn('.claude.json*', str(permission_profile(Path(d), False, home=home, read_parity=False)))
+            work = Path(d) / '{{cookiecutter.name}}'
+            profile = permission_profile(work, True, home=Path(d) / 'h', read_parity=True)
+            self.assertEqual(profile[f'"{os.path.realpath(work)}"'], 'write')
+
+    def test_refusal_names_the_characters_within_the_first_200(self):
+        with tempfile.TemporaryDirectory() as d:
+            for path, parity, named in ((Path(d) / ('x' * 200) / '[id]', False, '* ? [ ]'),
+                                        (Path(d) / ('x' * 200) / '{a}', True, '{')):
+                with self.subTest(named=named), self.assertRaises(ValueError) as caught:
+                    permission_profile(Path(d), False, home=path if parity else Path(d) / 'h', read_parity=parity,
+                                       extra_deny=() if parity else (path,))
+                self.assertIn(named, f'ValueError: {caught.exception}'[:200])
+
+    def test_braces_and_other_punctuation_stay_exact_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('{a,b}', '!x', '(group)', '@slot'):
+                with self.subTest(name=name):
+                    folder = Path(d) / name
+                    profile = permission_profile(folder, True, home=Path(d) / 'h', extra_deny=(folder / 'run',))
+                    self.assertEqual(profile[f'"{os.path.realpath(folder)}"'], 'write')
+                    self.assertEqual(profile[f'"{os.path.realpath(folder / "run")}"'], 'none')
+
     def test_carried_deny_paths_denied_without_override_vars(self):
         # A scrubbed broker env has no override variable; the resolved paths ride in AGENTS_INC_DENY_PATHS.
         with tempfile.TemporaryDirectory() as d:
