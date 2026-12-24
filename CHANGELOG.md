@@ -83,6 +83,7 @@ All notable changes to this project are recorded here. The format follows
 - The Windows test job now fails the workflow run, and text files are read as UTF-8 on Windows (#138).
 - The `up.sh` and `down.sh` scripts of `codex-bridge` keep the tunnel record across restarts, stop only processes they can identify, report "stopped" only when the process is gone, and keep a record they cannot read.
 - Session start stays inside its time budget: release verification and the stale-install check are bounded, a stale install is still reported when git is slow, and a skipped required check is named.
+- The check for duplicate MCP servers now runs only in `agents-inc doctor`, not at session start (#267).
 - Board: stop checks the agent again before sending and says what happened; a failed check is read from the reason code; a line says when dispatch runs are not visible.
 - The DelegateAgent relay gives `agents-inc dispatch` the full `slots` and `cwd` paths that it checked, and names a bad one.
 - The old delegate pane, which a session can no longer open, reads the agent list and run files only while open. Before, it did so every second of every session (#192).
