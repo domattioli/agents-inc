@@ -281,9 +281,10 @@ GASK_CLEANUP_FILES+=("$RESPONSE_FILE" "$HTTP_CODE_FILE")
 
 GASK_ATTEMPTED=true
 set +e
+# The key goes in on a pipe: every local user can read the arguments of a running program.
 curl -s -o "$RESPONSE_FILE" -w '%{http_code}' \
   -H "Content-Type: application/json" \
-  -H "x-goog-api-key: $KEY" \
+  -H @<(printf 'x-goog-api-key: %s\n' "$KEY") \
   --connect-timeout "$GASK_CONNECT_TIMEOUT" \
   --max-time "$GASK_TIMEOUT" \
   -X POST \

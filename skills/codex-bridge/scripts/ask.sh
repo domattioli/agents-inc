@@ -119,8 +119,9 @@ PYTHON
 
 # POST to /prompt
 CURL_MAX_TIME=$((TIMEOUT + 30))
+# The token goes in on a pipe: every local user can read the arguments of a running program.
 RESPONSE=$(curl -s -w '\n%{http_code}' \
-  -H "X-Auth-Token: $TOKEN" \
+  -H @<(printf 'X-Auth-Token: %s\n' "$TOKEN") \
   -H "Content-Type: application/json" \
   --max-time "$CURL_MAX_TIME" \
   -X POST \
