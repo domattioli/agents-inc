@@ -95,7 +95,7 @@ A dispatch that starts inside the Claude Code Bash sandbox, with the provider AP
 | Codex delegate | The Codex CLI's sandbox (`read-only` or `workspace-write`, set by agents-inc). | The Codex CLI's sandbox. Not tested here. | The Codex CLI's sandbox. Not tested here. |
 | Guest agent type in Claude Code (`agents-inc:luna` and others) | The host runs the tools, under Claude Code's permission rules and Bash sandbox. agents-inc adds no wrapper. | Same. Not tested. | Same. Not tested. |
 
-On Windows, `agents-inc dispatch --cancel` cannot signal a delegate. It prints `nothing to cancel`. The test suite runs on Windows in CI. Tests that need POSIX features are skipped there, among them most dispatch, broker and install tests.
+On Windows, `agents-inc dispatch --cancel` cannot signal a delegate. It prints `nothing to cancel`. The test suite runs on Windows in CI. Tests that need POSIX features are skipped there, about a quarter of the suite, among them many dispatch, broker and install tests.
 
 Only a route with a review step records a reviewing model. Dispatch records `review=none` and `accepted=not-recorded`. The governed path has a reviewer, and it is off by default.
 
