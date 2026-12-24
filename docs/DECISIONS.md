@@ -1435,3 +1435,12 @@ D64 counts a Codex `ERROR:` line with "model is at capacity" as a quota pause on
 3. Unchanged. Every other quota text keeps its D64 rule on a finished run too: a Codex `ERROR:` line with a usage limit, a rate limit or a 429, the limit line of `run_codex`, and a Claude CLI limit sentence.
 
 Evidence: the public Codex source (`openai/codex`, `main`, read 2026-12-23) repeats an overloaded request, prints `Reconnecting... 1/5 (Selected model is at capacity. Please try a different model.)` as an error event for the repeat, and exits 1 only when an error was not repeated or the turn failed. Tests: `tests/test_capacity_not_a_pause.py`.
+
+## D117 — Workers do not inherit API keys (2026-12-24, status: accepted 2026-12-24 by operator ruling)
+
+1. Decision. agents-inc removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` and `CODEX_API_KEY` from the environment of every worker it starts. A user passes a name by listing it in `worker_api_keys`, and it reaches only a worker of its own vendor.
+2. Still passed. `CLAUDE_CODE_OAUTH_TOKEN` and the free providers' own keys pass. There is no environment switch.
+3. Base URL. When the vendor's base URL is set and the worker would get none of the set keys, it is not started.
+4. Failed worker. A failed worker names the withheld variable and the setting, never a value.
+5. Reason. A key in the environment can bill a paid account in place of a subscription login. Other users sign in only with a key, so each name can be switched back on.
+6. Limits. Broker Workers get a minimal environment and cannot use a key. Sessions the user or host starts, and `tools/delegation_bench.py`, are not covered.
