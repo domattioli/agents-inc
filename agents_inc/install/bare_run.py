@@ -34,7 +34,8 @@ def _write_json_file(path: Path, data: dict) -> None:
     """Write one JSON object and a newline, mode 0600 even when the file already exists."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        os.fchmod(fh.fileno(), 0o600)
+        if hasattr(os, "fchmod"):  # Windows has none before Python 3.13
+            os.fchmod(fh.fileno(), 0o600)
         fh.write(json.dumps(data) + "\n")
 
 

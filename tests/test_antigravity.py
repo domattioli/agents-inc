@@ -93,7 +93,7 @@ class AntigravityTests(unittest.TestCase):
             binary.write_text('#!' + sys.executable + '\nimport sys,json\n' +
                 'if sys.argv[1:]==["login","--status"]: print("Signed in as test (Google OAuth).")\n' +
                 'elif sys.argv[1:]==["usage","--json"]: print(' + repr(QUOTA) + ')\n' +
-                'else:\n p=json.loads(sys.stdin.readline());assert p["message"]["content"]=="hello"\n print(' + repr(result({'total_tokens': 7})) + ')\n')
+                'else:\n p=json.loads(sys.stdin.readline());assert p["message"]["content"]=="hello"\n print(' + repr(result({'total_tokens': 7})) + ')\n', encoding="utf-8")
             binary.chmod(0o700)
             r = a.delegate(MODEL, d, d, io.StringIO('hello'), executable=str(binary))
             self.assertEqual(r['usage']['total_tokens'], 7)
