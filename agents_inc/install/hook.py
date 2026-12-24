@@ -88,9 +88,11 @@ def session_start(paths: InstallPaths, host: str) -> str:
         text += (' WB_SANDBOX_EXCLUDE_MISSING: a sandboxed Bash cannot start a dispatch. Ask the operator once, before the'
                  ' first dispatch, to run `agents-inc repair --yes`, which adds "agents-inc dispatch *" and the other narrow entries to'
                  ' sandbox.excludedCommands in ~/.claude/settings.json.')
-    from .update_check import notice  # at most one PyPI request a day; silent on any failure
-    update, _ = budget.call(lambda: notice(paths.state))  # out of time: no claim about updates
+    from .update_check import OPT_OUT, notice  # at most one PyPI request a day; silent on any failure
+    update, finished = budget.call(lambda: notice(paths.state))
     if update: text += " " + update + " Tell the operator once; do not update without their go-ahead."
+    elif not finished and os.environ.get(OPT_OUT, "").strip() in ("", "0"):
+        text += " The update check did not finish at session start."
     if host == "claude":
         return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
     return text

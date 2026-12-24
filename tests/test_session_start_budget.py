@@ -147,6 +147,14 @@ class HungClaudeTest(unittest.TestCase):
         self.assertNotIn("doctor: READY", text)
         self.assertIn("could not test dispatch-path", text)
 
+    def test_an_update_check_out_of_time_is_reported_unless_switched_off(self):
+        class NoTime(budget.Budget):
+            def call(self, probe, late=None): return late, False
+        paths, said = InstallPaths.for_home(self.home), "update check did not finish"
+        for value, expected in (("0", True), ("1", False)):
+            with self.subTest(opt_out=value), mock.patch.object(hook, "Budget", NoTime), mock.patch.dict(os.environ, {update_check.OPT_OUT: value}):
+                self.assertEqual(said in hook.session_start(paths, "codex"), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
