@@ -65,7 +65,7 @@ function row(s: Entry['section'], e: Entry, n: number, width: number, selected: 
   if (s === 'team') return [{ t: clip(`${selected ? '▸ ' : ''}${e.glyph} ${e.alias.padEnd(NAME_W)}${e.note}`, width), color: e.glyph === '!' ? 'yellow' : undefined, dim: e.glyph === '◌' || undefined }]
   if (s === 'needs') return [{ t: clip(`${lead}${n} ${e.note}`, width), color }]
   if (s === 'fyi') return [{ t: clip(`${lead}· ${e.note}`, width) }]
-  const head = `${lead}${e.glyph} ${e.alias.padEnd(ALIAS_W)}`
+  const head = `${lead}${e.glyph} ${e.alias.padEnd(ALIAS_W - 1)} ` // a name longer than its column still keeps one blank
   const room = Math.max(0, width - head.length)
   const task = `${e.task.padEnd(TASK_W)} `
   const tail = clip(task + e.note, room)

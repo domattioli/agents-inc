@@ -1,0 +1,44 @@
+name: mods
+
+# The tests of the two Claude Code mods. They have their own workflow because they need the Claude Code CLI
+# and no Python: `claude plugin test` runs each test file inside that binary.
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+    branches: [main, development]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mod-tests:
+    name: mod tests (${{ matrix.mod }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mod: [agents-inc, delegate-pane]
+    env:
+      # Pinned: the CLI holds the mod runtime and the test kit, and a new release can change both. With `latest`, a
+      # release could turn a pull request red that did not touch the mods. Raise the version in a pull request of its own.
+      CLAUDE_CODE_VERSION: 2.1.357
+      DISABLE_AUTOUPDATER: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install the pinned Claude Code CLI
+        run: npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
+      # No login and no secret: both commands only read the mod folder, call no model and need no network.
+      # Checked with this version in an empty home folder, without credentials and without network.
+      - name: Validate the mod
+        run: claude plugin validate "mods/${{ matrix.mod }}"
+      - name: Run the mod tests
+        run: claude plugin test "mods/${{ matrix.mod }}"

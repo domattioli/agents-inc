@@ -61,7 +61,8 @@ class QuotaBlockedTest(DispatchBase):
     def test_green_turn_with_incidental_429_or_rate_limit_stderr_is_not_a_pause(self):
         """fable F3: a bare 429 or "rate limit" on stderr of a clean, reported turn is noise."""
         shapes = {"traceback-line-429": 'Traceback (most recent call last):\n  File "x.py", line 429, in main\n',
-                  "retried-429": "API Error (429 rate limit) · Retrying in 2 seconds... (attempt 1/10)\n"}
+                  "retried-429": "API Error (429 rate limit) · Retrying in 2 seconds... (attempt 1/10)\n",
+                  "retried-capacity": "ERROR: Selected model is at capacity. Please try again.\n"}  # D116
         for name, stderr in shapes.items():
             with self.subTest(name=name):
                 if self.runs.exists():
@@ -72,7 +73,7 @@ class QuotaBlockedTest(DispatchBase):
                 self.assertNotEqual(self.spec().get("reason"), "quota-paused")
 
     def test_green_turn_anchored_quota_lines_are_still_a_pause(self):
-        lines = ("ERROR: 429 Too Many Requests\n", "ERROR: Selected model is at capacity. Please try again.\n",
+        lines = ("ERROR: 429 Too Many Requests\n",
                  "agents-inc run: codex terra hit a usage or rate limit; retry at unknown\n", QUOTA + "\n")
         for stderr in lines:
             with self.subTest(stderr=stderr):
@@ -286,9 +287,8 @@ class MirrorTest(DispatchBase):
     def test_read_only_destination_keeps_exit_code(self):
         home = self.root / "home-repo"
         runs = home / "specs/consumers/repo/runs"
-        runs.mkdir(parents=True)
-        runs.chmod(0o500)
-        self.addCleanup(runs.chmod, 0o700)
+        runs.parent.mkdir(parents=True)
+        runs.write_text("", encoding="utf-8")  # no directory can be made below a file; a file mode does not stop root
         rc, out, err = self.dispatch(launch_result(GOOD_REPORT), extra=("--home-repo", str(home)))
         self.assertEqual(rc, 0, out)
         self.assertTrue(self.spec()["mirror_error"].startswith("OSError"))

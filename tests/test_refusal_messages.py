@@ -57,6 +57,12 @@ class RegistryHelper(Shape):
         self.assertLessEqual(len(lines[1][len("value: "):].encode()), 203)
         self.assertNotIn("abcdef123456", rules.refuse("scope-glob", "api_key=abcdef123456"))
 
+    def test_half_an_emoji_in_the_value_still_gives_a_refusal(self):
+        text = rules.refuse("scope-glob", "src/\ud83d")
+        self.assert_refusal(text, "scope-glob", "src/?")
+        text.encode("utf-8")
+        self.assertIn("value: é✓\n", rules.refuse("scope-glob", "é✓"))  # valid text does not change
+
     def test_every_rule_has_screen_summary_fix(self):
         for rid, rule in rules.RULES.items():
             with self.subTest(rule=rid):
@@ -164,6 +170,18 @@ class RenderMessages(Shape):
                              capture_output=True, text=True, encoding="utf-8")
         self.assert_refusal(res.stderr, "slots-unreadable", "/nonexistent/s.json", "agents-inc dispatch --print-template")
 
+    def test_slots_file_with_bad_bytes_or_a_directory_is_a_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "latin1.json"
+            bad.write_bytes(b'{"TASK": "caf\xe9"}')
+            for path in (bad, Path(tmp)):
+                with self.subTest(path=path.name):
+                    res = subprocess.run([sys.executable, str(SCRIPTS / "render_dispatch.py"), "--slots", str(path)],
+                                         capture_output=True, text=True, encoding="utf-8", check=False)
+                    self.assertEqual(res.returncode, 2, res.stderr)
+                    self.assertNotIn("Traceback", res.stderr)
+                    self.assert_refusal(res.stderr, "slots-unreadable", path.name, ".scratch/<task>/slots.json")
+
 
 class DispatchMessages(DispatchBase, Shape):
     def _refused(self, rule_id, want_rc=3, value=None, fix_has=None, **extra):
@@ -171,6 +189,18 @@ class DispatchMessages(DispatchBase, Shape):
         self.assertEqual(rc, want_rc, out + err)
         self.assert_refusal(err, rule_id, value, fix_has)
         return out, err
+
+    def test_unusable_slots_file_names_the_folder_and_the_template(self):
+        # #135 item 2: slots live in the repo's own .scratch/. The refusal says so, and how to see a valid file.
+        not_json, a_list = self.root / "not-json.json", self.root / "list.json"
+        not_json.write_text("{oops", encoding="utf-8")
+        a_list.write_text("[]", encoding="utf-8")
+        for path in (self.root / "missing.json", not_json, a_list):
+            with self.subTest(path=path.name):
+                rc, out, err = self.main("--slots", str(path), "--model", "sonnet")
+                self.assertEqual(rc, 2, out + err)
+                self.assert_refusal(err, "slots-unreadable", path.name, "<repo>/.scratch/<task>/slots.json")
+                self.assertIn("agents-inc dispatch --print-template", err)
 
     def test_scope_glob(self):
         out, _ = self._refused("scope-glob", value="src/*.py", fix_has="exact paths", FILES_IN_SCOPE="src/*.py")

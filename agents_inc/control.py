@@ -8,7 +8,7 @@ When both: writes to both control.sqlite and normalized schema.
 All operations follow FR-008 (swallow store errors, never break caller).
 """
 from __future__ import annotations
-import sqlite3, json, os, uuid
+import sqlite3, json, os, socket, uuid
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +22,9 @@ class ControlError(Exception):
 class ReplayResult:
     def __init__(self, state: str, artifact_ref: Optional[str]=None, reason: str=""):
         self.state, self.artifact_ref, self.reason = state, artifact_ref, reason
+
+def _lease_owner() -> str:
+    return f"{socket.gethostname()}:{os.getpid()}"
 
 class Control:
     def __init__(self, workspace: Path):
@@ -60,6 +63,8 @@ class Control:
                 for name in ("sender", "recipient", "operation"):
                     if name not in cols:
                         c.execute(f"ALTER TABLE decisions ADD COLUMN {name} TEXT")
+                if "owner" not in {r[1] for r in c.execute("PRAGMA table_info(run_lease)")}:
+                    c.execute("ALTER TABLE run_lease ADD COLUMN owner TEXT")
         except sqlite3.Error:
             pass
 
@@ -164,7 +169,11 @@ class Control:
                 row = c.execute("SELECT max_calls,max_seconds FROM run_budgets WHERE run_id=?", (run_id,)).fetchone()
             durable = {"max_calls": row["max_calls"], "max_seconds": row["max_seconds"]}
             if _store_enabled():
-                _dual_write_run_budget(self.workspace, run_id, durable)
+                try:
+                    _dual_write_run_budget(self.workspace, run_id, durable)
+                except Exception:
+                    # Swallow store errors per FR-008
+                    pass
             return durable
         except sqlite3.Error as e:
             raise ControlError(f"Failed to record run budget: {e}")
@@ -222,12 +231,27 @@ class Control:
         except sqlite3.Error as e:
             raise ControlError(f"Failed bounded reservation: {e}")
 
+    def _drop_dead_lease(self, c: sqlite3.Connection) -> None:
+        """Drop the lease of a killed process, which would block the workspace for good. The lease stays when this
+        host cannot prove that its owner is gone."""
+        row = c.execute("SELECT owner FROM run_lease WHERE workspace_key='default'").fetchone()
+        host, _, pid = ((row and row["owner"]) or "").rpartition(":")
+        if os.name == "nt" or not pid.isdigit() or host != socket.gethostname():  # os.kill(pid, 0) kills on Windows
+            return
+        try:
+            os.kill(int(pid), 0)
+        except ProcessLookupError:
+            c.execute("DELETE FROM run_lease WHERE workspace_key='default'")
+        except PermissionError:
+            pass  # alive, another user
+
     def _claim_run_for_reservation(self, c: sqlite3.Connection, run_id: str, node_id: str) -> bool:
         """Claim the workspace call slot. Busy attempts are denied and audited atomically."""
         now = datetime.utcnow().isoformat() + "Z"
-        cur = c.execute("INSERT INTO run_lease(workspace_key,run_id,acquired_at) "
-                        "SELECT 'default',?,? WHERE NOT EXISTS "
-                        "(SELECT 1 FROM run_lease WHERE workspace_key='default')", (run_id, now))
+        self._drop_dead_lease(c)
+        cur = c.execute("INSERT INTO run_lease(workspace_key,run_id,acquired_at,owner) "
+                        "SELECT 'default',?,?,? WHERE NOT EXISTS "
+                        "(SELECT 1 FROM run_lease WHERE workspace_key='default')", (run_id, now, _lease_owner()))
         if cur.rowcount:
             return True
         c.execute("INSERT INTO decisions(decision_id,run_id,node_id,envelope_hash,allowed,reason_code,"
@@ -293,7 +317,8 @@ class Control:
                 c.execute("BEGIN IMMEDIATE")
                 now = datetime.utcnow().isoformat() + "Z"
                 workspace_key = "default"
-                cur = c.execute("INSERT INTO run_lease (workspace_key,run_id,acquired_at) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM run_lease WHERE workspace_key=?)", (workspace_key, run_id, now, workspace_key))
+                self._drop_dead_lease(c)
+                cur = c.execute("INSERT INTO run_lease (workspace_key,run_id,acquired_at,owner) SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM run_lease WHERE workspace_key=?)", (workspace_key, run_id, now, _lease_owner(), workspace_key))
                 if cur.rowcount == 0:
                     row = c.execute("SELECT run_id FROM run_lease WHERE workspace_key=?", (workspace_key,)).fetchone()
                     if row and row["run_id"] == run_id:
@@ -426,9 +451,13 @@ def _store_enabled() -> bool:
 
 def _dual_write_transition(workspace: Path, operation) -> None:
     from agents_inc.store import Store
-    with Store(workspace / ".workerbees" / "workerbees.db") as store:
-        operation(store)
-        store.conn.commit()
+    try:
+        with Store(workspace / ".workerbees" / "workerbees.db") as store:
+            operation(store)
+            store.conn.commit()
+    except Exception:
+        # Swallow store errors per FR-008
+        pass
 
 
 def _ensure_normalized_request(store, run_id: str, node_id: str, now: str) -> None:
@@ -471,8 +500,9 @@ def _dual_write_decision(workspace: Path, decision: Decision, run_id: str, node_
             store.insert_decision(decision.decision_id, node_id, decision.reason_code,
                                  reason=None, policy_version=decision.policy_version,
                                  created_at=now)
-        except sqlite3.IntegrityError:
-            pass
+        except sqlite3.IntegrityError:  # a run stopped after it was allowed: the row takes the new code, as in control.sqlite
+            store.conn.execute("UPDATE decision SET reason_code=?, policy_version=?, created_at=? WHERE decision_id=?",
+                               (decision.reason_code, decision.policy_version, now, decision.decision_id))
 
         for ordinal, rule in enumerate(rules):
             try:

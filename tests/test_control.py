@@ -1,3 +1,4 @@
+import contextlib
 import os
 import unittest
 import tempfile
@@ -6,11 +7,27 @@ import sqlite3
 import json
 from pathlib import Path
 import sys
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from agents_inc.control import Control, ReplayResult
 from agents_inc.envelope import Decision
+
+
+@contextlib.contextmanager
+def _database_out_of_reach(control):
+    """Put a file where the database directory is, so sqlite3 raises "unable to open database file". That is the error
+    of a directory without access, and unlike a file mode it also stops root."""
+    db_dir = control.db_path.parent
+    aside = db_dir.with_name("aside")
+    db_dir.rename(aside)
+    db_dir.write_text("", encoding="utf-8")
+    try:
+        yield
+    finally:
+        db_dir.unlink()
+        aside.rename(db_dir)
 
 
 class TestControlDecisions(unittest.TestCase):
@@ -166,15 +183,9 @@ class TestControlReplay(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", 'SQLite file stays locked or read-only chmod is not honoured on Windows')
     def test_replay_readonly_returns_error(self):
         """Test that readonly DB returns error state, not new."""
-        # Make DB directory read-only
-        db_dir = self.control.db_path.parent
-        db_dir.chmod(0o444)
-
-        try:
+        with _database_out_of_reach(self.control):
             result = self.control.check_replay("msg-001", "hash-abc123")
-            self.assertEqual(result.state, "error")
-        finally:
-            db_dir.chmod(0o755)
+        self.assertEqual(result.state, "error")
 
     def test_replay_duplicate_message(self):
         """Test detecting a duplicate (same ID and hash)."""
@@ -223,15 +234,9 @@ class TestControlCancellation(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", 'SQLite file stays locked or read-only chmod is not honoured on Windows')
     def test_is_cancelled_on_readonly_returns_true(self):
         """Test that is_cancelled returns True on readonly DB (fail closed)."""
-        # Make DB directory read-only
-        db_dir = self.control.db_path.parent
-        db_dir.chmod(0o444)
-
-        try:
+        with _database_out_of_reach(self.control):
             result = self.control.is_cancelled("run-001")
-            self.assertTrue(result)  # Fail closed: treat as cancelled
-        finally:
-            db_dir.chmod(0o755)
+        self.assertTrue(result)  # Fail closed: treat as cancelled
 
 
 class TestControlLease(unittest.TestCase):
@@ -287,25 +292,23 @@ class TestControlErrorHandling(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", 'SQLite file stays locked or read-only chmod is not honoured on Windows')
     def test_record_decision_readonly_db_returns_false(self):
         """Test that recording to read-only DB returns False, doesn't raise."""
-        # Make DB directory read-only
-        db_dir = self.control.db_path.parent
-        db_dir.chmod(0o444)
+        decision = Decision(
+            allowed=True,
+            decision_id="dec-003",
+            reason_code="TEST",
+            reason="test",
+            policy_version="v1.0"
+        )
 
-        try:
-            decision = Decision(
-                allowed=True,
-                decision_id="dec-003",
-                reason_code="TEST",
-                reason="test",
-                policy_version="v1.0"
-            )
+        def read_only():  # sqlite3 refuses the write itself: "attempt to write a readonly database"
+            return sqlite3.connect(f"{self.control.db_path.as_uri()}?mode=ro", uri=True)
 
-            # Should return False, not raise
-            result = self.control.record_decision(decision, "run-003", "node-003", "hash-xyz")
-            self.assertFalse(result)
-        finally:
-            # Restore permissions for cleanup
-            db_dir.chmod(0o755)
+        # Should return False, not raise
+        with mock.patch.object(self.control, "_conn", side_effect=read_only) as conn:
+            self.assertFalse(self.control.record_decision(decision, "run-003", "node-003", "hash-xyz"))
+        conn.assert_called_once()
+        with _database_out_of_reach(self.control):
+            self.assertFalse(self.control.record_decision(decision, "run-003", "node-003", "hash-xyz"))
 
     def test_record_decision_with_sqlite_error_raises(self):
         """Test that non-readonly sqlite errors raise ControlError."""

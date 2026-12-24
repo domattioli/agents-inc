@@ -318,7 +318,7 @@ Every dispatch prompt carries a line of the form `REPORTING CHAIN: <delegate> re
 The delegation prompt contract is a binding list of 14 elements in [../skills/workerbee/SKILL.md](../skills/workerbee/SKILL.md) Step 11. Five come up often:
 
 - **Success gate and failure gate**, stated separately. A delegate's own PASS is never the final word.
-- **Effort**: `low|medium|high|xhigh|max` (Claude) or the same plus `ultra` (Codex). Medium is the default.
+- **Effort**: `low|medium|high|max`, plus `ultra` on Codex models that support it. Medium is the default. A native Claude Code Agent call takes its level in the tool's `effort` input (Claude Code 2.1.292 or later). An older host has no such input: the agent runs at its definition's `effort`, else at the session's level.
 - **Scope boilerplate**: repo-scoped writes only, no credential or cross-repo writes. Only the CoS commits and pushes.
 - **CONSTRAINTS and OUT OF SCOPE**: what the delegate must not do and what it must leave alone.
 - **Evidence tags** on every factual claim.
@@ -416,7 +416,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
   - A cancelled run has `rc` 130.
   - A cancel during a resumed turn stops that turn and keeps the older outcome. The resuming process writes the result of its turn.
   - On Windows there is no process group to signal, so cancel prints `nothing to cancel`.
-  - In a container without an init process, a killed delegate can stay a zombie. Cancel then reports `cancel-unknown`. Start the container with `docker run --init`.
+  - In a container without an init process, a killed delegate can stay a zombie. On Linux cancel reads `/proc` and counts a group of zombies as gone. When `/proc` is hidden or unreadable, cancel reports `cancel-unknown`.
 
 ## Speckit pipeline and grilling
 

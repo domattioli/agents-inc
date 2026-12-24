@@ -138,7 +138,8 @@ def _nudge_text(paths: InstallPaths, payload: dict) -> str:
 def _is_dispatch(payload: dict) -> bool:
     tool = str(payload.get("tool_name") or "")
     if tool in AGENT_TOOLS or DELEGATE_RE.match(tool): return True
-    return tool == "Bash" and bool(DISPATCH_RE.search(str(_tool_input(payload).get("command") or "")))
+    command = str(_tool_input(payload).get("command") or "")
+    return tool == "Bash" and bool(DISPATCH_RE.search(command)) and not _only_mentions(command)
 
 def _quickref_text(paths: InstallPaths, payload: dict) -> str:
     """Once per session, on the first dispatch-shaped call; a missing file yields a note, never an error."""
@@ -244,12 +245,12 @@ def _parse(s: str, i: int, mode: str):
     backtick). Raises ValueError on an unterminated quote. A heuristic, not a full shell grammar."""
     cmds, ops, subs, cur = [], [], [], []
     word, depth, pending, delim, target, n = None, 0, [], None, False, len(s)
-    herestr = False
+    herestr = newline = False  # newline: a line ended after a command or operator; it counts as `;` only when more follows
     def end_word():
         nonlocal word, delim, target, herestr
         if word is None: return
         if target:  # a redirection operand or heredoc delimiter: data, not a word of the command
-            target = False; _REDIR_TARGETS.append(word)
+            target = False; word.op = ops[-1] if mode == "" and ops else ""; _REDIR_TARGETS.append(word)
             if delim is not None: pending.append((word.text, delim, word.quoted, cur)); delim = None
             elif herestr: _HEREDOC_BODIES.append((cur, word.text))
         else: cur.append(word)
@@ -262,11 +263,12 @@ def _parse(s: str, i: int, mode: str):
         cur = []
     while i < n:
         c = s[i]
+        if newline and c not in " \t\n#": ops.append(";"); newline = False
         if (mode == "tick" and c == "`") or (mode == "paren" and c == ")" and depth == 0):
             end_cmd(); return (cmds, ops, subs), i + 1
         if c in " \t": end_word(); i += 1
         elif c == "\n":
-            end_cmd(); ops.append(";"); i += 1
+            end_cmd(); newline = bool(cmds or ops); i += 1
             if pending: i = _heredocs(s, i, pending, subs); pending = []
         elif c == "#" and word is None:
             i = s.find("\n", i)
@@ -380,6 +382,13 @@ def _data_only(level, command: str) -> bool:
             continue
         if not allowed(rest): return False
     return all(_data_only(sub, command) for sub in subs) and all(allowed(owner) for owner, _ in _HEREDOC_BODIES)
+
+def _only_mentions(command: str) -> bool:
+    """True when every command in the call only reads or prints text (grep, cat, git log) and none is the launcher."""
+    _FLAGS.clear(); _HEREDOC_BODIES.clear(); _REDIR_TARGETS.clear()
+    try: level, _ = _parse(command, 0, "")
+    except (ValueError, RecursionError): return False
+    return _data_only(level, command) and not any(_words_dispatch(words) for words in level[0])
 
 def _read_only_launcher(words: list) -> bool:
     if len(words) != 3 or any(w.quoted or w.expands for w in words): return False
@@ -664,7 +673,7 @@ def gate_notice(paths: InstallPaths) -> str:
 def task_key(payload: dict) -> str:
     def norm(value): return " ".join(str(value or "").lower().split())
     tool_input = _tool_input(payload)
-    return hashlib.sha256((norm(tool_input.get("description")) + "\n" + norm(tool_input.get("prompt"))).encode()).hexdigest()[:16]
+    return hashlib.sha256((norm(tool_input.get("description")) + "\n" + norm(tool_input.get("prompt"))).encode("utf-8", "replace")).hexdigest()[:16]
 
 def _inflight(paths: InstallPaths, key: str): return paths.state / "inflight" / f"{key}.json"
 
@@ -709,6 +718,8 @@ def agent_done(paths: InstallPaths, payload: dict) -> None:
     except Exception:
         pass
     if payload.get("tool_name") not in AGENT_TOOLS or _tool_input(payload).get("run_in_background") is True: return
+    response = payload.get("tool_response")  # the host may run it in the background although the call did not ask for it
+    if isinstance(response, dict) and response.get("status") == "async_launched": return
     path = _inflight(paths, task_key(payload))
     entry = _read_entry(path)
     if entry and entry.get("session_id") == _session(payload): path.unlink(missing_ok=True)
