@@ -91,6 +91,24 @@ class AdapterTest(unittest.TestCase):
                 finally:
                     subprocess.run(["kill", "-9", pid], capture_output=True)
 
+    def _failing_cli(self, stdout, stderr):
+        code = "import sys; print(sys.argv[1]); print(sys.argv[2], file=sys.stderr); sys.exit(1)"
+        return run_worker([sys.executable, "-X", "utf8", "-c", code, stdout, stderr], "").status
+
+    def test_run_worker_pauses_on_the_limit_messages_of_claude(self):
+        # `claude -p` prints its limit on stdout, also when a warning goes to stderr.
+        for message in ("You've hit your session limit \u00b7 resets 8:10pm",
+                        "You've hit your limit \u00b7 resets 3pm",
+                        "5-hour limit reached \u2219 resets 3pm",
+                        "Claude AI usage limit reached|1760000000"):
+            for warning in ("", "warning: no stdin data received"):
+                with self.subTest(message=message, warning=warning):
+                    self.assertEqual(self._failing_cli(message, warning), "paused")
+
+    def test_run_worker_reads_429_only_as_a_whole_number(self):
+        self.assertEqual(self._failing_cli("", "API Error: 429"), "paused")
+        self.assertEqual(self._failing_cli("", "TypeError at bundle.js line 14291"), "failed")
+
     def test_codex_cmd_has_isolated_cwd_and_no_env(self):
         cmd = codex.build_cmd("gpt-5.4-mini", CODEX_EXECUTABLE, cwd="/tmp/x")
         self.assertIn("-C", cmd); self.assertEqual(cmd[cmd.index("-C")+1], "/tmp/x")

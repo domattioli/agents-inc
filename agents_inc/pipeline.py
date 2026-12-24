@@ -119,7 +119,7 @@ def _process_worker_result(source: str, source_id: str, res: WorkerResult) -> tu
         tail = _paused_tail(res.stderr)
         receipt = {"stderr": tail}
         if res.status == "paused":
-            receipt["paused_reason"] = tail
+            receipt["paused_reason"] = "\n".join(t for t in (_paused_tail(res.output), tail) if t.strip())
         return res.status, None, [], "", receipt
     try:
         stripped = _strip_fence(res.output)
