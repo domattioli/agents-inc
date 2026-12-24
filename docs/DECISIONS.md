@@ -675,6 +675,8 @@ Amended by D67 (2026-12-01 back-note: a gate that writes is red (since retired b
 
 Amended by D70 (2026-12-01 back-note: slots file schema `dispatch_record.v1`).
 
+Amended by D84 (2026-12-23 back-note: gate rows carry `state`, `reason` and `last_line`; `gate-missing` is retired).
+
 Amended by D103 (2026-12-16 back-note, proposed: gates get a fixed environment; no `env` key stays, set values with `argv: ["env", "NAME=value", ...]`).
 
 ## D59 — Sub-delegation only via agents-inc dispatch (2026-10-15, status: accepted, amends D46.3)
@@ -772,11 +774,15 @@ Issues #94 and #95. A dispatch started inside the Claude Code Bash sandbox (`SAN
 
 Amended by D66 (2026-12-01 back-note: fix text names the route that works).
 
+Amended by D71 (2026-12-23 back-note: the check probes the API host through the proxy; a Claude rung proceeds when it is reachable).
+
 Amended by D98 (2026-12-01 back-note: the supported exclusion pattern is `agents-inc dispatch *`).
 
 ## D66 — Sandboxed-caller fix text names the route that works (2026-10-22, status: accepted, amends D65)
 
 D65's fix text offered `dangerouslyDisableSandbox` beside `sandbox.excludedCommands`. In an auto-mode session the permission classifier refuses `dangerouslyDisableSandbox` as a safety bypass, so the advice sent sessions to a dead end. A live check on 2026-10-22 found three facts. First, `agents-inc dispatch` started as one plain command runs outside the sandbox when `"agents-inc *"` is in `sandbox.excludedCommands`, and a luna ping returned pong that way. Second, an env prefix such as `AGENTS_INC_ALLOW_SANDBOXED=1`, a `cd`, or `&&` changes the command text, so the exclusion no longer matches. Third, a Codex delegate started inside the sandbox with `AGENTS_INC_ALLOW_SANDBOXED=1` fails with `sandbox-exec: sandbox_apply: Operation not permitted` (rc 71), because macOS refuses a nested sandbox. `SANDBOX_FIX`, QUICKREF and SKILL.md now name only the exclusion route and its plain-command condition. Open, not covered here: the check still keys on `SANDBOX_RUNTIME` instead of probing provider reachability, and `doctor` does not report a missing exclusion. Origin: operator, 2026-10-22, token bench session. Amended by D71 (2026-11-06): "names only the exclusion route" is replaced; the fix text, QUICKREF and the hook now name two routes (plain command, or `sandbox.network.allowedDomains`), and the "open" items above are built.
+
+Amended by D71 (2026-12-23 back-note: the fix text names two routes; D98 later retired the second one).
 
 Amended by D98 (2026-12-01 back-note: refusal and doctor name `agents-inc dispatch *`; the broad entry no longer counts).
 
@@ -943,6 +949,7 @@ Operator surface. `agents-inc doctor` prints one line per item with its effectiv
 
 Grunt writes. The operator ruled on 2026-11-11: "read by default but if the user wants they can write". Superseded by D95 (2026-11-17): the grunt default is write-when-authorized and `grunt_read_only: true` is the opt-in restriction. Original 2026-11-11 text: the grunt rung is read-only by default. The operator opted in to grunt writes in three ways: `grunt_read_only: false`, `--tools --write` for luna (D49.1 stays), or an authorized directory for a free guest agent (D76 stays).
 
+Superseded by D95 (2026-12-23 back-note: only the grunt read-only default; a grunt writes when the task authorizes it).
 Amended by D108 (2026-12-20 back-note, proposed: the `roles` object gains the item `read_delegate_model`).
 Amended by D115 (2026-12-23 back-note, proposed: the default of `executive_judgment_only` is `false`).
 
@@ -977,7 +984,7 @@ Amended by D97 (2026-12-01 back-note: the SUPERVISOR slot default and the parse-
 
 Amended by D107 (2026-12-20 back-note: task words are a third axis; more retired names).
 
-Superseded in part by D110 (2026-12-20 back-note: items 1, 8 and 11 now use the rung names Principal, Senior, Associate and Junior; the other items stand).
+Superseded by D110 (2026-12-20 back-note, in part: items 1, 8 and 11 now use the rung names Principal, Senior, Associate and Junior; the other items stand).
 
 ## D84 — Measured verdicts: a run reports passed, failed or not checked, and `unverified` exits 4 (2026-11-15, status: accepted by the operator 2026-11-16, amends D64, D67 Q7, D58 and the D70 2026-11-09 amendment; spec 042)
 
