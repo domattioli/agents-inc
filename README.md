@@ -113,6 +113,18 @@ Dispatch reads the file before each launch. If the file changes between the laun
 
 Consent is a label. It makes the outcome line honest. It is not a barrier against code that runs as you. The gate environment filter does not restrict file access.
 
+### API keys and workers
+
+A worker does not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them instead of a subscription login, list it in `~/.config/agents-inc/settings.json`. Merge it into the existing content.
+
+```json
+{"worker_api_keys": ["ANTHROPIC_API_KEY"]}
+```
+
+A Claude worker can get only the two `ANTHROPIC_` names, and a Codex worker only the two others. Use of a listed key can be billed. `CLAUDE_CODE_OAUTH_TOKEN` is a subscription login and still passes. There is no environment switch. A worker that fails while a name was withheld from it prints `WB_API_KEY_NOT_PASSED` with that name. The handling of `ANTHROPIC_AUTH_TOKEN` and `CODEX_API_KEY` is tested with stub programs only, not against the real CLIs.
+
+This covers the brief pipeline, reviewer, gateway and bench launches. The `dispatch` and `run` commands do not apply it yet.
+
 ### Hooks this installs
 
 `agents-inc install` adds these hooks to `~/.claude/settings.json`, plus `"agents-inc dispatch *"` (the only pattern) under `sandbox.excludedCommands` so a sandboxed Bash can start a dispatch (a broker Claude Worker runs under `sandbox-exec`; a direct Claude delegate runs without a wrapper and is limited by its tool permissions; a Codex delegate uses the Codex sandbox; on macOS each gate runs under `sandbox-exec`, and on Linux and Windows gates run without one). It prints the entries first and asks before writing; `--yes` skips the question, and with no terminal and no `--yes` it writes nothing and prints the command to run. `--no-sandbox-exclude` leaves the exclusion out. `install` and `repair` replace an older `"agents-inc *"` entry and the dropped `run`, `repair` and `install` entries with that one. `agents-inc run`, `repair` and `install` are run by the operator in a terminal; from a sandboxed session they refuse (exit 69) and print the command line to run. `agents-inc unwire` removes only these entries.

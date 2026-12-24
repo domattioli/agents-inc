@@ -7,7 +7,7 @@ from .adapters import claude, codex, ollama
 from .adapters.base import run_worker
 from .keys import ENV_PATH, available_providers, REQUIRED
 from .router import _TABLE, _CATALOG
-from . import ledger
+from . import ledger, worker_keys
 from .datafiles import repo_file
 
 _OR_PROMPT = "Reply with exactly two lines: PONG\\nPOSITIVE\\nClassify this text as POSITIVE or NEGATIVE: I enjoyed the clear answer."
@@ -150,7 +150,7 @@ def probe_openrouter_models(workspace: Path, runner=subprocess.run) -> dict:
     for model, profile in _CATALOG.items():
         if profile.get("provider") != "openrouter":
             continue
-        env = os.environ.copy()
+        env = worker_keys.env_for(None)
         env["MODEL"] = model
         started = time.monotonic()
         try:
