@@ -148,7 +148,8 @@ class GateDenyTest(_Gate):
     def test_deny_background_explore_for_each_way_of_writing_the_name(self):
         lines = ("name: Explore # mine", "name : Explore", "\"name\": Explore", "'name': 'Explore'", "name: >\n  Explore",
                  "name: |-\n  Explore", "name:\n  Explore", "name: !!str Explore", "name: \"\\x45xplore\"",
-                 "{name: Explore, tools: Write}")
+                 "{name: Explore, tools: Write}",
+                 "description: |\n  ---\nname: Explore")
         for i, line in enumerate(lines):
             path = self.agent_file(self.home / ".claude/agents", f"---\n{line}\n---\nbody\n")
             with self.subTest(line=line):
@@ -174,6 +175,30 @@ class GateDenyTest(_Gate):
         self.agent_file(project / ".claude/agents", "---\nname: Explore\n---\n")
         with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project)}):
             self.assertEqual(self.background("Explore"), "deny")
+
+    def test_only_the_top_level_name_counts(self):
+        texts = ("name: helper\nmetadata:\n  name: Explore", "name: helper\ndescription: |\n  name: Explore\n  { x }",
+                 "name: helper\nhooks:\n  {a: b}", "# about\nname: helper\ninput:\n  name:\n    type: string")
+        for i, text in enumerate(texts):
+            self.agent_file(self.home / ".claude/agents", f"---\n{text}\n---\n")
+            with self.subTest(text=text):
+                self.assertNotEqual(self.background("Explore", session=f"t{i}"), "deny")
+
+    def background_reason(self, extra=None, cwd=None):
+        data = payload("Explore", background=True)
+        data["tool_input"].update(extra or {})
+        if cwd is not False: data["cwd"] = str(cwd or self.workdir)
+        reason = self.reason(self.run_hook(data))
+        self.assertNotIn("also in the background", reason)
+        return reason
+
+    def test_background_explore_denial_names_the_cause(self):
+        self.assertIn("the call also sets isolation", self.background_reason({"isolation": "remote"}))
+        self.assertIn("no usable working folder", self.background_reason(cwd=False))
+        path = self.agent_file(self.home / ".claude/agents", "---\nname: Explore\n---\n")
+        self.assertIn(f"agent file {path} may redefine Explore", self.background_reason())
+        path.write_bytes(b"\xff\xfe")
+        self.assertIn(f"{path} cannot be read", self.background_reason())
 
     def test_deny_background_explore_through_a_linked_subfolder(self):
         shared = Path(self.tmp.name) / "shared"

@@ -106,7 +106,7 @@ RULES: dict[str, dict] = {
                         "a pipe, ;, &&, cd, $(...) or output redirect (>, >>, 2>&1) counts as compound; a single < file input is allowed; use plain launcher words"),
     "hook-persona": _r("hook", "an Agent/Task description must identify the delegate's actual provider",
                        "use the actual Claude rung or the matching registered guest type"),
-    "hook-agent-gate": _r("hook", "enforce mode allows foreground scouts, the read-only Explore scout also in the background, and registered agents-inc types",
+    "hook-agent-gate": _r("hook", "enforce mode allows foreground scouts and registered agents-inc types",
                           "report the blocked step and continue independent work"),
     "broker-owned-slot": _r("broker", "BASH_ALLOW and PERMISSION_MODE belong to the broker", "remove BASH_ALLOW or PERMISSION_MODE from the request"),
     "broker-bad-slots": _r("broker", "request slots are a non-empty object of string values", 'slots: {"ROLE": "...", "TASK": "..."}'),

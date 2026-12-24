@@ -148,7 +148,8 @@ Claude Agent calls. `off` also leaves these calls to the host. `enforce`
 allows the foreground types `Explore`, `Plan`, `claude-code-guide`, and
 `statusline-setup`, plus the registered agents-inc types. `Explore` may also
 run in the background, unless a user or project agent file redefines that
-name, or the gate cannot check: the call names no working folder, or an agent
+name, the call sets another field such as `isolation`, or the gate cannot check:
+the call names no working folder, or an agent
 file or folder cannot be read. The gate checks user and project agent files
 only. All modes retain
 the persona guard. Check the effective mode with `agents-inc doctor` and

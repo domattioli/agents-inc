@@ -43,8 +43,8 @@ GATE_BACKGROUND_FIELDS = frozenset({"description", "prompt", "subagent_type", "r
 # reads (agents_inc/native_names.py), plus the relay type; no hand-kept literal.
 NATIVE_TYPES = native_names.guest_types() | {native_names.RELAY_TYPE}
 GATE_DENY_REASON = ("agents-inc agent gate: this Agent/Task call is blocked (subagent_type: {subagent}; background: {background}). "
-                    "Enforce mode allows {allowed} in the foreground, " + GATE_BACKGROUND + " also in the background, and registered agents-inc types. "
-                    "Respect this denial and continue independent authorized work.")
+                    "Enforce mode allows {allowed} in the foreground and registered agents-inc types. "
+                    "{note}Respect this denial and continue independent authorized work.")
 FAN_OUT = "agents-inc: fan-out"
 INFLIGHT_TTL_S = 7200  # a spawn that never reports done stops warning after 2 h
 DISPATCH_RE = re.compile(r"agents-inc\s+dispatch|\b(?:gask|mask|oask|agent)\.sh\b|\bcodex\s+exec\b")
@@ -645,14 +645,27 @@ def write_setting(paths: InstallPaths, key: str, value: object) -> None:
 _NAME_KEY_RE = re.compile(r"""\A\s*(["']?)name\1\s*:(?=\s|\Z)(.*)""")
 
 def _may_name(line: str, name: str) -> bool:
-    """True when this frontmatter line sets `name` to the given name, or to a value that one line does not show.
-    A `{ }` mapping is not read, so it counts too."""
-    if line.lstrip().startswith("{"): return True
+    """True when this frontmatter line sets `name` to the given name, or to a value that one line does not show."""
     match = _NAME_KEY_RE.match(line)
     if match is None: return False
     value = re.sub(r"(?:\A|\s)#.*", "", match.group(2)).strip()
     if not value or value[0] in ">|&*!{[" or "\\" in value: return True  # block, anchor, tag or escape
     return value.strip("\"'").strip() == name
+
+def _front_matter_names(lines: list, name: str) -> bool:
+    """True when the top-level `name` of this frontmatter is, or may be, the given name. Nested keys do not count.
+    A frontmatter that is not a plain block mapping is not read, so it counts."""
+    top = None
+    for line in lines:
+        if line.rstrip() == "---": break  # an indented `---` belongs to a value
+        text = line.lstrip()
+        if not text or text.startswith("#"): continue
+        indent = len(line) - len(text)
+        if top is None:
+            if text[0] in "{[!&*?|>": return True
+            top = indent
+        if indent <= top and _may_name(line, name): return True
+    return False
 
 def _agent_files(folder: Path):
     """Every .md file below folder, linked subfolders included; raises OSError when a folder cannot be listed."""
@@ -665,25 +678,27 @@ def _agent_files(folder: Path):
         seen.add(real)
         yield from (Path(top) / file for file in files if file.lower().endswith(".md"))
 
-def _redefines_agent(paths: InstallPaths, name: str, cwd: object) -> bool:
-    """True when a user or project agent file may carry this name: Claude Code then runs that definition, with its own
-    tools, in place of the built-in type. Also True when this cannot be checked: no usable cwd, or a file or folder that
-    cannot be read. The gate checks user and project agent files only."""
+def _redefined_by(paths: InstallPaths, name: str, cwd: object) -> str:
+    """Why this name may not mean the built-in type, else "". A user or project agent file that may carry the name makes
+    Claude Code run that definition, with its own tools. A missing working folder, or a file or folder that cannot be
+    read, counts too. The gate checks user and project agent files only."""
+    where = "the agent folders"
     try:
-        if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd): return True
+        if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd):
+            return "the call names no usable working folder, so agent files cannot be checked"
         roots = [Path(os.environ.get("CLAUDE_CONFIG_DIR") or paths.home / ".claude")]
         for start in (cwd, os.environ.get("CLAUDE_PROJECT_DIR")):
             if start: roots += [folder / ".claude" for folder in (Path(start), *Path(start).parents)]
         for root in roots:
+            where = root / "agents"
             for file in _agent_files(root / "agents"):
+                where = file
                 lines = file.read_text(encoding="utf-8").lstrip("\ufeff").splitlines()
-                if not lines or lines[0].strip() != "---": continue
-                for line in lines[1:]:
-                    if line.strip() == "---": break
-                    if _may_name(line, name): return True
-        return False
-    except Exception:
-        return True
+                if lines and lines[0].strip() == "---" and _front_matter_names(lines[1:], name):
+                    return f"the agent file {file} may redefine {name}"
+        return ""
+    except Exception as error:
+        return f"{getattr(error, 'filename', None) or where} cannot be read"
 
 def gate_deny(paths: InstallPaths, payload: object) -> str:
     """Second blocking path: under mode 'enforce', only foreground allowlisted subagent types pass, and the built-in
@@ -694,10 +709,15 @@ def gate_deny(paths: InstallPaths, payload: object) -> str:
         if not isinstance(tool_input, dict) or agent_gate_mode(paths)[0] != "enforce": return ""
         subagent, background = tool_input.get("subagent_type"), tool_input.get("run_in_background") is True
         if isinstance(subagent, str) and subagent in GATE_ALLOW and not background: return ""
-        if (subagent == GATE_BACKGROUND and tool_input.keys() <= GATE_BACKGROUND_FIELDS
-                and not _redefines_agent(paths, subagent, payload.get("cwd"))): return ""
+        note = ""
+        if subagent == GATE_BACKGROUND:
+            extra = ", ".join(sorted(str(key) for key in tool_input.keys() - GATE_BACKGROUND_FIELDS))
+            cause = (f"the call also sets {extra[:200]}" if extra
+                     else _redefined_by(paths, subagent, payload.get("cwd")))
+            if not cause: return ""
+            if background: note = f"{subagent} was refused in the background because {cause}. "
         if _is_native(tool_input): return ""
-        reason = GATE_DENY_REASON.format(subagent=subagent if isinstance(subagent, str) else "omitted",
+        reason = GATE_DENY_REASON.format(subagent=subagent if isinstance(subagent, str) else "omitted", note=note,
                                          background="yes" if background else "no", allowed=", ".join(sorted(GATE_ALLOW)))
         reason = f"{reason} {rules.one_line('hook-agent-gate', subagent if isinstance(subagent, str) else 'omitted')}"
         return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
