@@ -32,6 +32,23 @@ let sessionCwd = ''
 const isInside = (real: string | undefined, root: string | undefined): boolean =>
   real !== undefined && root !== undefined && (real === root || real.startsWith(root.replace(/\/$/, '') + '/'))
 
+const isAbsolute = (path: string): boolean => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
+
+// The host resolves a relative path from the directory the call works in, the dispatch child from its own start
+// directory. Make each path absolute once, so the path that is checked is the path that dispatch gets.
+async function absolutePath(
+  $: { env: { get: (name: string) => Promise<string | undefined> }; session: { cwd: () => Promise<string> } },
+  path: string,
+): Promise<string> {
+  if (path === '~' || path.startsWith('~/')) {
+    const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
+    return home ? home + path.slice(1) : path
+  }
+  if (path === '' || isAbsolute(path)) return path
+  const base = await $.session.cwd().catch(() => sessionCwd)
+  return `${base.replace(/[\\/]$/, '')}/${path}`
+}
+
 // Called from mod.ts: a plugin's hooks.json names one module, and a module may register session.start once.
 export async function registerRelay(
   $: {
@@ -75,18 +92,20 @@ export const register: Register = on => {
   on('tool.call', { tool: TOOL }, async ($, e, next) => {
     const agentId = e.agentId as string | undefined
     const model = String(e.model ?? '')
-    const slots = String(e.slots ?? '')
+    const slots = await absolutePath($, String(e.slots ?? ''))
     const effort = e.effort === undefined ? undefined : String(e.effort)
 
     // No agentId: the main session called the tool directly (no haiku relay). Rows go to the main transcript, capped lower.
     const cap = agentId ? MAX_NOTICES : MAX_DIRECT_NOTICES
     if (!MODELS.includes(model) && !FREE_MODELS.includes(model))
       return { deny: `unknown model ${model}; use one of ${MODELS.join(' ')} or a free slug: ${FREE_MODELS.join(' ')}` }
-    const slotsReal = (await $.fs.stat(slots, { resolve: true }).catch(() => undefined))?.realPath
+    const slotsStat = await $.fs.stat(slots, { resolve: true }).catch(() => undefined)
+    if (!slotsStat) return { deny: `slots file not found: ${slots.slice(0, 200)}. refused: slots-not-found (the slots file exists before the call) value: ${slots.slice(0, 200)} fix: write it to ${sessionCwd}/.scratch/<task>/slots.json, then call again` }
+    const slotsReal = slotsStat.realPath
     const rootReal = (await $.fs.stat(sessionCwd, { resolve: true }).catch(() => undefined))?.realPath
     if (!isInside(slotsReal, rootReal)) return { deny: `slots must be a file inside ${sessionCwd}: write it to ${sessionCwd}/.scratch/<task>/slots.json (not the scratchpad or /tmp), then call again. refused: slots-outside-repo (the slots file is inside the dispatch cwd, in a git-ignored .scratch/<task>/) value: ${slots.slice(0, 200)} fix: write it to ${sessionCwd}/.scratch/<task>/slots.json` }
 
-    const runCwd = e.cwd === undefined ? sessionCwd : String(e.cwd)
+    const runCwd = e.cwd === undefined ? sessionCwd : await absolutePath($, String(e.cwd))
     if (runCwd !== sessionCwd) {
       const cwdReal = (await $.fs.stat(runCwd, { resolve: true }).catch(() => undefined))?.realPath
       if (!isInside(cwdReal, rootReal)) return { deny: `cwd must be a directory inside ${sessionCwd}` }
