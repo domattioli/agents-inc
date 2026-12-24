@@ -301,6 +301,7 @@ export function sessionRunNames(names: string[], start: number): string[] {
 
 const quietNote = (ms: number): string => (ms < 60_000 ? 'quiet <1m' : `quiet ${ago(ms)}`)
 const COND_AGO = new Set(['died', 'killed', 'timed out', 'failed check'])
+const FAILED_GATE = new Set(['gate-failed', 'gate-timeout', 'gate-refused']) // dispatch's red gate reason codes
 
 function runCondition(r: RunRec): { section: 'needs' | 'trouble' | 'working' | 'hidden'; cond: string } {
   const o = r.outcome
@@ -310,7 +311,7 @@ function runCondition(r: RunRec): { section: 'needs' | 'trouble' | 'working' | '
   if (o === 'unverified' || o === 'needs-review') return { section: 'trouble', cond: 'needs review' }
   if (o === 'cancelled') return { section: 'trouble', cond: 'killed' }
   if (r.reason === 'timeout') return { section: 'trouble', cond: 'timed out' }
-  if (/gate|check/.test(r.reason)) return { section: 'trouble', cond: 'failed check' }
+  if (FAILED_GATE.has(r.reason)) return { section: 'trouble', cond: 'failed check' }
   return { section: 'trouble', cond: 'died' }
 }
 

@@ -307,6 +307,17 @@ test('the recorded reason: detail, a check that did not start, a silent check, a
   expect(why({})).toBe('')
 })
 
+test('a red run reads as a failed check by its reason code only, never by a word in other text', () => {
+  const note = (reason: string) => {
+    const m = newMem()
+    m.runs[A] = runFrom(A, { runJson: runFile(A, 'luna', { outcome: 'red', reason }) }, T0)
+    return buildBoard(m, T0).trouble[0]!.note.replace(/ \S+ ago$/, '')
+  }
+  for (const code of ['gate-failed', 'gate-timeout', 'gate-refused']) expect(note(code)).toBe('failed check')
+  for (const text of ['refused: /work/agents-inc-base-check is not a repository', 'cannot read /work/gate/notes', 'launch-failed', 'rc-nonzero'])
+    expect(note(text)).toBe('died')
+})
+
 test('a resumed run is running, whatever its older outcome: a row in WORKING with stop', () => {
   for (const outcome of ['green', 'red']) {
     const m = newMem()
