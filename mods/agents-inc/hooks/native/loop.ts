@@ -1040,9 +1040,14 @@ export function registerLoop(on: Parameters<Register>[0], adapter: Adapter): voi
 // (`on("agent.spawn") registered twice`), so one set of hooks serves all adapters and picks the one that owns the agent.
 export const AUTO_NOTE = '\n\nNote: in auto mode the host refuses your Bash calls (no classifier verdict); a retry or an allow rule does not change that. Write and Edit work inside this session\'s working directories. Do read and review work and write files there, such as in a git-ignored .scratch/ folder, and leave work that needs Bash to a Claude agent: say in your report what you could not run.'
 
+const ENDED: ReadonlySet<string> = new Set(['completed', 'failed', 'killed'])
+
 export function registerLoops(on: Parameters<Register>[0], adapters: readonly Adapter[]): void {
   const byType = new Map<string, Adapter>(adapters.map(a => [stateFor(a).types[0], a]))
   const owner = (id: string) => adapters.find(a => stateFor(a).ids.has(id))
+  // Agents the spawn hook saw start as another type (a plain Claude subagent). Read only when the agent list fails; an
+  // ended agent drops out at the next step that gets a list, and a resume spawns it again.
+  const plain = new Set<string>()
 
   on('agent.spawn', async ($, e, next) => {
     const adapter = byType.get(e.subagentType)
@@ -1052,6 +1057,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       stateFor(adapter).ids.add(r.agentId)
       void ensureBegin($, adapter, r.agentId, task)
     }
+    if (!adapter && r.agentId) plain.add(r.agentId)
     return r
   })
 
@@ -1096,8 +1102,13 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     let adapter = owner(id)
     if (adapter === undefined) {
       // The spawn hook may not have recorded the id yet; the agent list knows the type.
-      const listed = await $.agent.list().then(l => l.find(a => a.id === id)?.type ?? '', () => null)
+      const listed = await $.agent.list().then(l => {
+        for (const a of l) if (a.id !== id && ENDED.has(a.status)) plain.delete(a.id)
+        return l.find(a => a.id === id)?.type ?? ''
+      }, () => null)
       if (listed === null) {
+        // The spawn hook saw this agent start as another type: its own model answers, as when the list works.
+        if (plain.has(id)) return yield* next(e)
         // Fail closed: a native step must never reach the placeholder model.
         const text = `${stateFor(live[0]).log} cannot identify agent ${id}; step not sent to the placeholder model`
         yield { kind: 'text', index: 0, text }
