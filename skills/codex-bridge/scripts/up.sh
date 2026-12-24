@@ -60,6 +60,69 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Is PID $1 still the tunnel started for local port $2? A recorded PID can be
+# handed to another program, so the command line must be a cloudflared quick
+# tunnel to that port. `ps -ww -o command=` behaves the same on macOS and Linux.
+# Returns 0: our tunnel. 1: gone or another program. 2: cannot tell.
+tunnel_check() {
+  local cmd
+  [[ "$1" =~ ^[0-9]+$ && "$1" -gt 1 ]] || return 1
+  kill -0 "$1" 2>/dev/null || return 1
+  cmd=$(ps -ww -o command= -p "$1" 2>/dev/null) || return 2
+  [[ -n "$cmd" ]] || return 2
+  case "$cmd " in
+    *cloudflared*" tunnel --url http://localhost:$2 "*) return 0 ;;
+  esac
+  return 1
+}
+
+stop_tunnel() {
+  kill -TERM "$1" 2>/dev/null || true
+  sleep 1
+  if tunnel_check "$1" "$2"; then
+    kill -KILL "$1" 2>/dev/null || true
+  fi
+}
+
+# One up.sh or down.sh at a time. The kernel releases the lock when the shell
+# exits, so it cannot go stale. Long-lived children must not inherit fd 9.
+lock_state() {
+  exec 9>>"$STATE_DIR/lock"
+  python3 -c '
+import fcntl, sys, time
+for _ in range(600):
+    try:
+        fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        sys.exit(0)
+    except OSError:
+        time.sleep(0.1)
+sys.exit("error: another codex-bridge start or stop still holds the lock")
+'
+}
+
+# Create state dir
+mkdir -p "$STATE_DIR"
+chmod 700 "$STATE_DIR"
+lock_state
+
+# Read the recorded tunnel before anything rewrites state.json.
+OLD_PORT=""
+OLD_TUNNEL_PID=""
+OLD_TUNNEL_URL=""
+if [[ -f "$STATE_FILE" ]]; then
+  OLD_PORT=$(jq -r '.port // empty' "$STATE_FILE" 2>/dev/null || echo "")
+  OLD_TUNNEL_PID=$(jq -r '.tunnel_pid // empty' "$STATE_FILE" 2>/dev/null || echo "")
+  OLD_TUNNEL_URL=$(jq -r '.tunnel_url // empty' "$STATE_FILE" 2>/dev/null || echo "")
+fi
+OLD_TUNNEL=1
+if [[ -n "$OLD_TUNNEL_PID" ]]; then
+  tunnel_check "$OLD_TUNNEL_PID" "$OLD_PORT" && OLD_TUNNEL=0 || OLD_TUNNEL=$?
+fi
+if [[ "$OLD_TUNNEL" == 2 && "$OLD_PORT" != "$PORT" ]]; then
+  echo "error: cannot verify the recorded tunnel (PID $OLD_TUNNEL_PID, port $OLD_PORT); stop it before changing ports" >&2
+  exit 1
+fi
+
 # Protect the one shared state file from silently retargeting ask.sh/status.sh.
 if [[ -f "$STATE_FILE" && "$FORCE" != true ]]; then
   RECORDED_PORT=$(jq -r '.port // empty' "$STATE_FILE" 2>/dev/null || echo "")
@@ -70,10 +133,6 @@ if [[ -f "$STATE_FILE" && "$FORCE" != true ]]; then
     exit 1
   fi
 fi
-
-# Create state dir
-mkdir -p "$STATE_DIR"
-chmod 700 "$STATE_DIR"
 
 # Create token file if missing
 if [[ ! -f "$TOKEN_FILE" ]]; then
@@ -109,7 +168,7 @@ else
     BRIDGE_CMD="$BRIDGE_CMD --model $MODEL"
   fi
 
-  nohup $BRIDGE_CMD >> "$BRIDGE_LOG" 2>&1 &
+  nohup $BRIDGE_CMD >> "$BRIDGE_LOG" 2>&1 9>&- &
   BRIDGE_PID=$!
 
   # Poll for health (up to 10s)
@@ -138,30 +197,25 @@ BRIDGE_PID=$(pgrep -f "bridge.py.*--port $PORT" | head -1 || echo "")
 # Tunnel setup
 TUNNEL_PID=""
 TUNNEL_URL=""
-if [[ "$TUNNEL" == true ]]; then
-  if ! command -v cloudflared &>/dev/null; then
-    echo "tunnel skipped: cloudflared not installed (brew install cloudflared)"
-  else
-    # Start tunnel
-    nohup cloudflared tunnel --url "http://localhost:$PORT" >> "$TUNNEL_LOG" 2>&1 &
-    TUNNEL_PID=$!
-
-    # Poll for tunnel URL (up to 30s)
-    for i in {1..60}; do
-      if [[ -f "$TUNNEL_LOG" ]] && grep -q "https://[a-z0-9-]*\.trycloudflare\.com" "$TUNNEL_LOG" 2>/dev/null; then
-        TUNNEL_URL=$(grep -o "https://[a-z0-9-]*\.trycloudflare\.com" "$TUNNEL_LOG" | head -1)
-        break
-      fi
-      sleep 0.5
-    done
-
-    if [[ -z "$TUNNEL_URL" ]]; then
-      echo "tunnel started but URL not found after 30s (PID $TUNNEL_PID, see $TUNNEL_LOG)"
+if [[ "$OLD_TUNNEL" != 1 ]]; then
+  if [[ "$OLD_PORT" == "$PORT" ]]; then
+    # Still running for this port (or unverifiable): keep it on record.
+    TUNNEL_PID="$OLD_TUNNEL_PID"
+    TUNNEL_URL="$OLD_TUNNEL_URL"
+    if [[ "$OLD_TUNNEL" == 2 ]]; then
+      echo "warn: cannot verify the recorded tunnel (PID $TUNNEL_PID); keeping its record" >&2
+    elif [[ -z "$TUNNEL_URL" ]]; then
+      echo "warn: the running tunnel (PID $TUNNEL_PID) has no recorded URL; see $TUNNEL_LOG, or run down.sh and start again" >&2
     fi
+  else
+    # It forwards to a port that state.json is about to stop describing.
+    stop_tunnel "$OLD_TUNNEL_PID" "$OLD_PORT"
+    echo "stopped tunnel (PID $OLD_TUNNEL_PID) for old port $OLD_PORT"
   fi
 fi
 
 # Write state.json
+write_state() {
 STATE_JSON=$(python3 - "$BASE" "$PORT" "$BRIDGE_PID" "$TUNNEL_PID" "$TUNNEL_URL" "$WORKDIR" "$SANDBOX" "$TIMEOUT" "$MODEL" << 'PYTHON'
 import json
 import sys
@@ -194,8 +248,47 @@ print(json.dumps(state, indent=2))
 PYTHON
 )
 
-echo "$STATE_JSON" > "$STATE_FILE"
-chmod 600 "$STATE_FILE"
+(umask 077 && echo "$STATE_JSON" > "$STATE_FILE.tmp")
+mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+}
+
+if [[ "$TUNNEL" == true && -z "$TUNNEL_PID" ]]; then
+  if ! command -v cloudflared &>/dev/null; then
+    echo "tunnel skipped: cloudflared not installed (brew install cloudflared)"
+  else
+    # The log is appended to, so read only what this start adds.
+    LOG_SIZE=0
+    if [[ -f "$TUNNEL_LOG" ]]; then
+      LOG_SIZE=$(wc -c < "$TUNNEL_LOG")
+    fi
+
+    # Start tunnel
+    nohup cloudflared tunnel --url "http://localhost:$PORT" >> "$TUNNEL_LOG" 2>&1 9>&- &
+    TUNNEL_PID=$!
+    # Record it now, in case this script is interrupted during the wait.
+    write_state
+
+    # Poll for tunnel URL (up to 30s)
+    for i in {1..60}; do
+      TUNNEL_URL=$(tail -c +$((LOG_SIZE + 1)) "$TUNNEL_LOG" 2>/dev/null | grep -o "https://[a-z0-9-]*\.trycloudflare\.com" | head -1 || true)
+      if [[ -n "$TUNNEL_URL" ]] || ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+        break
+      fi
+      sleep 0.5
+    done
+
+    if [[ -z "$TUNNEL_URL" ]]; then
+      if kill -0 "$TUNNEL_PID" 2>/dev/null; then
+        echo "tunnel started but URL not found after 30s (PID $TUNNEL_PID, see $TUNNEL_LOG)"
+      else
+        echo "tunnel exited before reporting a URL (see $TUNNEL_LOG)"
+        TUNNEL_PID=""
+      fi
+    fi
+  fi
+fi
+
+write_state
 
 # Self-check: verify state.json is valid and non-null pid
 if ! echo "$STATE_JSON" | jq . >/dev/null 2>&1; then
