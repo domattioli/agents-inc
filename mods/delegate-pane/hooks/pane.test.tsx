@@ -940,6 +940,22 @@ test('the poll runs only while the pane or a run pane is open, and once a second
   expect(world.polls).toBe(12) // opened again: one at once, then one a second
 })
 
+test('closing and opening again within a second leaves one poll, not two', async ($, on) => {
+  const world: World = { agents: [], dirs: [], files: {}, opens: [], panes: [] }
+  const clock = await start($, on, world)
+  const open = () => $.command.run({ command: 'delegate-pane', args: '', origin: { kind: 'composer' } } as any)
+  await open()
+  world.panes = [PANE]
+  await clock.advance(1500)
+  world.panes = []
+  await clock.advance(200) // closed, and no tick has seen it yet
+  await open()
+  world.panes = [PANE]
+  world.polls = 0
+  await clock.advance(5000)
+  expect(world.polls).toBe(5)
+})
+
 test('a second session start in one process leaves one poll, not two', async ($, on) => {
   const world: World = { agents: [], dirs: [], files: {} }
   const clock = await start($, on, world)

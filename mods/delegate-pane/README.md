@@ -25,6 +25,8 @@ One poll a second feeds the tree, the map, the status line, the feed and the run
 
 The poll runs only while this pane or one of its run panes is open. Nothing else needs it: the status line named here is a line in the pane, and neither `scripts/statusline.sh` nor the Board reads this pane's rows. When the last of these panes closes, the poll stops within a second. When the pane opens, one poll runs at once.
 
+Nothing is watched while the panes are closed, and the next opening cannot report what came and went in between. A subagent that the engine no longer lists by then is missing from the map. A subagent that failed, was acknowledged, resumed and failed again while the panes were closed still counts as acknowledged.
+
 ## Mission map
 
 At the top the pane draws a mission map (spec 039): the animated map, one dim roles line, and six stations. Delegates show on the map and in the feed below it, not as lines under a station.
