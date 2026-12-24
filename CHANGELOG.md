@@ -85,8 +85,8 @@ All notable changes to this project are recorded here. The format follows
 - The checks at session start share one time budget. Checks that did not finish are named, the update check included. The check for duplicate MCP servers now runs only in `agents-inc doctor`.
 - Workers: a rate-limit or 429 message before a finished reply no longer pauses the provider (D116).
 - The DelegateAgent relay gives `agents-inc dispatch` the full `slots` and `cwd` paths that it checked, and names a bad one.
-- The delegate pane reads the agent list and run files only while its pane is open. Before, it did so every second of every session (#192).
-- A worker turn ends on time when another process keeps its pipes open, and the output already read is kept.
+- The old delegate pane, which a session can no longer open, reads the agent list and run files only while open. Before, it did so every second of every session (#192).
+- On macOS and Linux, a worker turn ends on time when another process keeps its pipes open, and the output already read is kept.
 - The `WORKERS SPAWNED` line is read more exactly by dispatch and the report lint: long notes take little time, a count of 0 takes only `(none)`, two readable lines give no count, and a report that is mostly inside a code fence is read.
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
