@@ -81,7 +81,12 @@ export function eventLines(text: string): string[] {
 // The region under the Board, like the reply region: what the run is, its state, its last events.
 export function runRegion(run: RunRec, name: string, d: Detail, now: number, width: number): Line[] {
   const dim = (t: string): Line => [{ t: clip(t, width), dim: true }]
-  const state = run.outcome || (now - run.newest >= LOST_MS ? `no update ${ago(now - run.newest)}` : `running ${ago(now - run.startedAt)}`)
+  // The row says the class of trouble; the reason itself is said here, once.
+  const state = run.outcome
+    ? [run.outcome, run.why].filter(Boolean).join(': ').replace(SECRET, '[redacted]')
+    : now - run.newest >= LOST_MS
+      ? `no update ${ago(now - run.newest)}`
+      : `running ${ago(now - run.startedAt)}`
   const lines: Line[] = [[], dim('RUN'), [{ t: clip(`${name}  ${run.task}`.trim(), width) }], dim(run.id), [{ t: clip(state, width) }], dim('last events')]
   if (!d.lines) lines.push(dim('  reading…'))
   else if (!d.lines.length) lines.push(dim('  none yet'))

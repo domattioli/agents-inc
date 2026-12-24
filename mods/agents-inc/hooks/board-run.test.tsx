@@ -268,3 +268,41 @@ test('the run region fits 80, 34 and 30 columns', () => {
   const run = runFrom(A, { runJson: runFile(A, 'luna'), slotsJson: '{"TASK":"refactor the entire authentication subsystem and its tests"}' }, T0)
   for (const width of [80, 34, 30]) for (const l of runRegion(run, 'luna', { runId: A, lines: ['run ' + 'x'.repeat(200)] }, T0, width)) expect(plain(l).length).toBeLessThanOrEqual(width)
 })
+
+// --- why ----------------------------------------------------------------------------------------------------------
+
+test('a TROUBLE row keeps its class; the run region says the recorded reason once, cut like the task', async ($, on) => {
+  const w = world()
+  w.files[`${ROOT}/${B}/run.json`] = runFile(B, 'terra', {
+    outcome: 'red', reason: 'gate-failed',
+    gate_results: [
+      { argv: ['ruff', 'check', '.'], state: 'passed', rc: 0, last_line: 'ok' },
+      { argv: ['pytest', '-q'], state: 'failed', reason: 'gate-failed', rc: 1, last_line: '3 failed, 40 passed' },
+    ],
+  })
+  await start($, on, w)
+  await pick($, 'terra')
+  const row = (await texts($)).find(t => t.startsWith('▸'))!
+  expect(row).toContain('failed check')
+  expect(row).not.toContain('pytest')
+  await key($, 'o')
+  const t = await texts($)
+  expect(t).toContain('red: gate-failed: pytest -q: 3 failed, 40 passed')
+  expect(t.filter(x => x.includes('gate-failed'))).toHaveLength(1)
+  for (const width of [80, 34, 30]) {
+    const run = runFrom(B, { runJson: w.files[`${ROOT}/${B}/run.json`] }, T0)
+    const line = runRegion(run, 'terra', { runId: B, lines: [] }, T0, width).map(plain).find(l => l.startsWith('red'))!
+    expect(line).toBe(width === 80 ? 'red: gate-failed: pytest -q: 3 failed, 40 passed' : 'red: gate-failed: pytest -q: 3 failed, 40 passed'.slice(0, width - 1) + '…')
+  }
+})
+
+test('the recorded reason: detail, a check that did not start, a silent check, a refusal, none', () => {
+  const why = (extra: object) => runFrom(A, { runJson: runFile(A, 'luna', extra) }, T0).why
+  expect(why({ outcome: 'red', reason: 'rc-nonzero', reason_detail: 'error:_model\u001b[31m_not_found' })).toBe('rc-nonzero: error:_model [31m_not_found')
+  expect(why({ outcome: 'unverified', reason: 'gate-not-runnable', gate_results: [{ argv: ['npm', 'test'], state: 'not-checked', rc: null, error: 'FileNotFoundError', last_line: '' }] })).toBe('gate-not-runnable: npm test: FileNotFoundError')
+  expect(why({ outcome: 'red', reason: 'gate-failed', gate_results: [{ argv: ['make'], state: 'failed', rc: 2, last_line: '' }] })).toBe('gate-failed: make: exit 2')
+  expect(why({ outcome: 'refused-render', reason_detail: 'slot TASK is empty' })).toBe('slot TASK is empty')
+  expect(why({ outcome: 'unverified', reason: 'no-gates' })).toBe('no-gates')
+  expect(why({ outcome: 'cancelled' })).toBe('')
+  expect(why({})).toBe('')
+})
