@@ -82,12 +82,12 @@ All notable changes to this project are recorded here. The format follows
 - On macOS and Linux, a free run that times out or is stopped with Ctrl-C now also stops its provider call.
 - The Windows test job now fails the workflow run, and text files are read as UTF-8 on Windows (#138).
 - The `up.sh` and `down.sh` scripts of `codex-bridge` keep the tunnel record across restarts, stop only processes they can identify, report "stopped" only when the process is gone, and keep a record they cannot read.
-- The checks at session start share one time budget. Checks that did not finish are named, the update check included. The check for duplicate MCP servers now runs only in `agents-inc doctor`.
-- Workers: a rate-limit or 429 message before a finished reply no longer pauses the provider (D116).
+- Session start stays inside its time budget: release verification and the stale-install check are bounded, a stale install is still reported when git is slow, and a skipped required check is named.
+- Board: stop checks the agent again before sending and says what happened; a failed check is read from the reason code; a line says when dispatch runs are not visible.
 - The DelegateAgent relay gives `agents-inc dispatch` the full `slots` and `cwd` paths that it checked, and names a bad one.
 - The old delegate pane, which a session can no longer open, reads the agent list and run files only while open. Before, it did so every second of every session (#192).
 - On macOS and Linux, a worker turn ends on time when another process keeps its pipes open, and the output already read is kept.
-- The `WORKERS SPAWNED` line is read more exactly by dispatch and the report lint: long notes take little time, a count of 0 takes only `(none)`, two readable lines give no count, and a report that is mostly inside a code fence is read.
+- The `WORKERS SPAWNED` line is read more exactly by dispatch and the report lint: two lines that name the count must give the same count, a count of 0 takes only a `none` kind of note, a report inside a code fence is read only when that block holds the report itself, long notes are read fast, and the brief header says how to write the line.
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
 - A brief draft with both a bad citation and an uncited sentence ends `returned`, not `needs-review`. The receipt still lists the uncited sentences (#255).
@@ -111,8 +111,6 @@ All notable changes to this project are recorded here. The format follows
 
 - A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Any other value, or a file that cannot be read, means no grant.
 - Workspace records for free providers are read more strictly. A record file that cannot be read as valid records grants nothing, also under the `all` default, until it is repaired. The yes/no flags in `governance.json` must be JSON `true` or `false`.
-- Breaking: workers of the brief pipeline, reviewer, gateway and bench launches no longer inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in only with one of them, you must list it in `worker_api_keys` in `~/.config/agents-inc/settings.json`. The value is a JSON list of names, for example `["ANTHROPIC_API_KEY"]`, and a name reaches only a worker of its own vendor. Such a worker is not started when a base URL is set for its vendor and it would get none of your listed names. Other launch routes, `agents-inc dispatch` and `agents-inc run` among them, are not covered yet.
-
 ## [0.10.0] — 2026-12-09
 
 This release lets a lower rung call a higher rung, and makes slot `EFFORT` set the real effort. Install now sets the guest agent type switches, and DelegateAgent saves each reply to a file and reports a usage limit first. It also fixes native delegates that stopped on the first classifier no-verdict error.
