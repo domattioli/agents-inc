@@ -18,7 +18,7 @@ class DiscoveryTests(unittest.TestCase):
             plugin = home / ".claude/plugins/cache/vendor/plugin/1/skills/speckit-plan/SKILL.md"
             for path in (first, plugin):
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("fixture")
+                path.write_text("fixture", encoding="utf-8")
             with patch.dict(os.environ, {"SPECKIT_SKILL_ROOTS": str(configured)}):
                 self.assertEqual(RESOLVE("plan", home), first)
                 first.unlink()
