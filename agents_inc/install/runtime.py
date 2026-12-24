@@ -141,9 +141,13 @@ def tools_for(model: str, no_tools: bool = False, tools: bool = False) -> bool:
 
 
 def _toml_key(path) -> str:
+    """Profile key of one exact path. Codex reads a key with * ? [ ] as a glob, so a "none" on a folder named `[id]`
+    would deny nothing, and it takes no "read" or "write" on a glob at all; such a path is refused like one that TOML
+    cannot hold. In such an exact key, braces and `!` are read as part of the name; in a key that already is a glob,
+    `{a,b}` means either name (seen with codex-cli 0.179.0 on macOS)."""
     text = os.path.realpath(str(path))
-    if any(ch in text for ch in ('"', "\\", "\n")):
-        raise ValueError(f"path not expressible in permission profile: {text!r}")
+    if any(ch in text for ch in ('"', "\\", "\n", "*", "?", "[", "]")):
+        raise ValueError(f'path not expressible in permission profile (no quote, backslash, newline or * ? [ ]): {text!r}')
     return f'"{text}"'
 
 
@@ -160,6 +164,7 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     D51: with write_dir (the Lead's run directory), write goes to write_dir/inbox only; write_dir and cwd stay
     read, so run.json, workers/ and results are broker-owned. Without it, --write grants cwd (legacy)."""
     home = Path(home or Path.home())
+    _toml_key(home)  # the deny keys under home are built from it
     grants ={'":minimal"': "read", _toml_key("/opt/homebrew"): "read", _toml_key("/tmp"): "read",
               _toml_key("/private/tmp"): "read",
               _toml_key("/System/Library/Perl"): "read",  # /usr/bin/shasum and other perl tools need libperl
@@ -168,6 +173,8 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
         grants[_toml_key("/")] = "read"
         real_home = Path(os.path.realpath(home))
         for name in PARITY_HOME_DENY:
+            if name.endswith("*") and "{" in str(real_home):  # in a glob key, braces are alternatives
+                raise ValueError(f"path not expressible in permission profile (no {{ in the home path): {str(real_home)!r}")
             grants[f'"{real_home}/{name}"' if name.endswith("*") else _toml_key(real_home / name)] = "none"
         # A CODEX_HOME outside ~/.codex holds auth.json too; deny it unless it is cwd or a granted folder (sol D93 review).
         custom = os.environ.get("CODEX_HOME")

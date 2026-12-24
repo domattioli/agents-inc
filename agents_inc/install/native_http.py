@@ -252,21 +252,25 @@ def pace_gap(provider: str, env: dict | None = None) -> float:
 
 def pace(provider: str, state: Path, gap: float, sleep=time.sleep, clock=time.time) -> None:
     """Wait until `gap` seconds after the last request to this provider, then stamp now. The stamp file is locked, so
-    parallel agents queue behind each other. Best effort: a lock or file error skips the pacing."""
+    parallel agents queue behind each other. Windows has no fcntl: there one agent still paces its own requests, but
+    parallel agents do not queue. Best effort: a lock or file error skips the pacing."""
     if gap <= 0: return
     try:
         import fcntl
+    except ImportError:
+        fcntl = None
+    try:
         folder = Path(state) / PACE_DIR_NAME
         folder.mkdir(parents=True, exist_ok=True)
         with open(folder / provider, "a+", encoding="utf-8") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
+            if fcntl is not None: fcntl.flock(fh, fcntl.LOCK_EX)
             fh.seek(0)
             try: last = float(fh.read().strip() or 0)
             except ValueError: last = 0.0
             wait = last + gap - clock()
             if 0 < wait <= gap: sleep(wait)
             fh.seek(0); fh.truncate(); fh.write(repr(clock()))
-    except (OSError, ImportError):
+    except OSError:
         return
 
 

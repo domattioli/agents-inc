@@ -14,16 +14,16 @@ class PanelInstallTests(unittest.TestCase):
         self.package = Path(self.temp.name) / 'package'
         self.package.mkdir()
         self.original = 'def f():\n    if True:\n        return [\n' + ANCHOR + '\n                filter=Condition(lambda: True)),\n        ]\n'
-        (self.package / 'tui.py').write_text(self.original)
+        (self.package / 'tui.py').write_text(self.original, encoding="utf-8")
         self.source = Path(__file__).resolve().parents[1]
 
     def test_round_trip_restores_bytes_and_absent_config(self):
         state = install(self.home, self.package, self.source)
         self.assertTrue((state / 'statusline.d/quota_snapshot.py').exists())
-        compile((self.package / 'tui.py').read_text(), 'tui', 'exec')
-        self.assertIn('statusline_command', json.loads((self.home / '.freehand/config.json').read_text()))
+        compile((self.package / 'tui.py').read_text(encoding="utf-8"), 'tui', 'exec')
+        self.assertIn('statusline_command', json.loads((self.home / '.freehand/config.json').read_text(encoding="utf-8")))
         remove(self.home)
-        self.assertEqual((self.package / 'tui.py').read_text(), self.original)
+        self.assertEqual((self.package / 'tui.py').read_text(encoding="utf-8"), self.original)
         self.assertFalse((self.home / '.freehand/config.json').exists())
         self.assertFalse((self.package / 'local_statusline.py').exists())
 
@@ -31,22 +31,22 @@ class PanelInstallTests(unittest.TestCase):
         root = self.home / '.freehand'
         root.mkdir(parents=True)
         before = '{"model":"test", "custom": true}\n'
-        (root / 'config.json').write_text(before)
-        (self.package / 'local_statusline.py').write_text('# original\n')
+        (root / 'config.json').write_text(before, encoding="utf-8")
+        (self.package / 'local_statusline.py').write_text('# original\n', encoding="utf-8")
         install(self.home, self.package, self.source)
         remove(self.home)
-        self.assertEqual((root / 'config.json').read_text(), before)
-        self.assertEqual((self.package / 'local_statusline.py').read_text(), '# original\n')
+        self.assertEqual((root / 'config.json').read_text(encoding="utf-8"), before)
+        self.assertEqual((self.package / 'local_statusline.py').read_text(encoding="utf-8"), '# original\n')
 
     def test_changed_files_refuse_removal(self):
         install(self.home, self.package, self.source)
-        (self.package / 'tui.py').write_text('# user edit\n')
+        (self.package / 'tui.py').write_text('# user edit\n', encoding="utf-8")
         with self.assertRaisesRegex(ValueError, 'changed'):
             remove(self.home)
-        self.assertEqual((self.package / 'tui.py').read_text(), '# user edit\n')
+        self.assertEqual((self.package / 'tui.py').read_text(encoding="utf-8"), '# user edit\n')
 
     def test_unknown_layout_leaves_no_state(self):
-        (self.package / 'tui.py').write_text('# unknown\n')
+        (self.package / 'tui.py').write_text('# unknown\n', encoding="utf-8")
         with self.assertRaises(ValueError):
             install(self.home, self.package, self.source)
         self.assertFalse((self.home / '.freehand/agents-inc-panel').exists())
@@ -54,7 +54,7 @@ class PanelInstallTests(unittest.TestCase):
     def test_existing_command_not_overwritten(self):
         root = self.home / '.freehand'
         root.mkdir(parents=True)
-        (root / 'config.json').write_text('{"statusline_command":"custom"}')
+        (root / 'config.json').write_text('{"statusline_command":"custom"}', encoding="utf-8")
         with self.assertRaisesRegex(ValueError, 'existing statusline'):
             install(self.home, self.package, self.source)
 
@@ -63,7 +63,7 @@ class PanelInstallTests(unittest.TestCase):
         with mock.patch('agents_inc.install.freehand_panel.replace_bytes', side_effect=PermissionError('read-only')):
             with self.assertRaises(PermissionError):
                 install(self.home, self.package, self.source)
-        self.assertEqual((self.package / 'tui.py').read_text(), self.original)
+        self.assertEqual((self.package / 'tui.py').read_text(encoding="utf-8"), self.original)
         self.assertFalse((self.home / '.freehand/agents-inc-panel').exists())
 
     def test_duplicate_install_refused(self):
@@ -81,9 +81,9 @@ class SessionUsageTests(unittest.TestCase):
             (root / 'log').mkdir()
             event = {'kind': 'model_call', 'request_model': 'gpt-example', 'input_tokens': 100, 'cached_tokens': 80, 'output_tokens': 10, 'cost_usd': 0.2}
             path = root / 'log/journal.jsonl'
-            path.write_text(json.dumps(event) + '\n')
+            path.write_text(json.dumps(event) + '\n', encoding="utf-8")
             self.assertEqual(usage(root)['gpt-example'], {'tokens': 110, 'tokens_noncache': 30, 'cost': 0.2})
-            path.write_text(json.dumps(event) + '\ninvalid\n')
+            path.write_text(json.dumps(event) + '\ninvalid\n', encoding="utf-8")
             self.assertEqual(usage(root), {})
             self.assertEqual(usage(root / 'other-session'), {})
 
@@ -93,11 +93,11 @@ class PanelSettingsTests(unittest.TestCase):
     def test_normal_settings_edit_preserved_on_remove(self):
         install(self.home, self.package, self.source)
         config = self.home / '.freehand/config.json'
-        value = json.loads(config.read_text())
+        value = json.loads(config.read_text(encoding="utf-8"))
         value['model'] = 'new-model'
-        config.write_text(json.dumps(value))
+        config.write_text(json.dumps(value), encoding="utf-8")
         remove(self.home)
-        self.assertEqual(json.loads(config.read_text()), {'model': 'new-model'})
+        self.assertEqual(json.loads(config.read_text(encoding="utf-8")), {'model': 'new-model'})
 
 
 class RendererSessionTests(unittest.TestCase):
@@ -113,9 +113,9 @@ class RendererSessionTests(unittest.TestCase):
             cache = home / '.claude/statusline-cache'
             cache.mkdir(parents=True)
             model = {'session': {'tokens': 999999, 'cost': 99}, 'd1': {}, 'd7': {}, 'd28': {}, 'all': {}}
-            (cache / 'fixture.json').write_text(json.dumps({'session_id': 'fixture', 'generated_at': int(time.time()), 'models': {'gpt-6.2-sol': model}, 'free_top4_d7': [{'model':'gemini-4-neon-medium','session':{'tokens':None},'h5':{'tokens':12345},'d1':{'tokens':20000},'d7':{'tokens':30000},'d28':{'tokens':40000},'all':{'tokens':50000}}], 'cache_pct': {'claude': 25, 'openai': 80}}))
+            (cache / 'fixture.json').write_text(json.dumps({'session_id': 'fixture', 'generated_at': int(time.time()), 'models': {'gpt-6.2-sol': model}, 'free_top4_d7': [{'model':'gemini-4-neon-medium','session':{'tokens':None},'h5':{'tokens':12345},'d1':{'tokens':20000},'d7':{'tokens':30000},'d28':{'tokens':40000},'all':{'tokens':50000}}], 'cache_pct': {'claude': 25, 'openai': 80}}), encoding="utf-8")
             payload = {'cwd': tmp, 'session_id': 'fixture', 'model': {'id': 'gpt-6.2-sol'}, '_freehand_session': {'cache': {'hit':100,'avg':80,'read':10000,'new':1000}, 'models': {'gpt-6.2-sol': {'tokens': 110, 'tokens_noncache': 30, 'cost': 0.2}}}}
-            result = subprocess.run(['bash', str(root / 'scripts/statusline.sh')], input=json.dumps(payload), capture_output=True, text=True, env=dict(os.environ, HOME=tmp), timeout=15)
+            result = subprocess.run(['bash', str(root / 'scripts/statusline.sh')], input=json.dumps(payload), capture_output=True, text=True, env=dict(os.environ, HOME=tmp), timeout=15, encoding="utf-8")
             self.assertEqual(result.returncode, 0, result.stderr)
             text = re.sub(r'\x1b\[[0-9;]*m', '', result.stdout)
             self.assertIn('110', text)
@@ -138,10 +138,10 @@ class CacheMetricTests(unittest.TestCase):
             (root/'log').mkdir()
             events = [{'kind':'model_call','input_tokens':100,'cached_tokens':80,'cache_write_tokens':0}, {'kind':'model_call','input_tokens':900,'cached_tokens':450,'cache_write_tokens':50}]
             path = root/'log/journal.jsonl'
-            path.write_text('\n'.join(json.dumps(e) for e in events))
+            path.write_text('\n'.join(json.dumps(e) for e in events), encoding="utf-8")
             self.assertEqual(metrics(root), {'hit':50,'avg':53,'read':530,'new':420})
             del events[1]['cache_write_tokens']
-            path.write_text('\n'.join(json.dumps(e) for e in events))
+            path.write_text('\n'.join(json.dumps(e) for e in events), encoding="utf-8")
             self.assertIsNone(metrics(root)['new'])
             self.assertEqual(metrics(root)['avg'],53)
             self.assertEqual(metrics(root/'missing'),dict.fromkeys(('hit','avg','read','new')))
