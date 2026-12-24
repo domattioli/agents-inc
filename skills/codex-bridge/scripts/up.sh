@@ -109,6 +109,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 lock_state
+require_readable_state
 
 # Read the recorded tunnel before anything rewrites state.json.
 OLD_PORT=""
@@ -130,7 +131,7 @@ if [[ -n "$OLD_TUNNEL_PID" ]]; then
       OLD_TUNNEL=2
     fi
   fi
-  if [[ "$OLD_TUNNEL" == 1 ]] && pid_state "$OLD_TUNNEL_PID"; then
+  if [[ "$OLD_TUNNEL" == 1 ]] && pid_live "$OLD_TUNNEL_PID"; then
     echo "tunnel PID $OLD_TUNNEL_PID is no longer our tunnel; dropped from the record"
   fi
 fi
@@ -209,6 +210,15 @@ else
     fi
     sleep 0.5
   done
+
+  # Another server may be the one that answered: the bridge must still be there.
+  if [[ "$HEALTH_OK" == true ]]; then
+    STARTED=0
+    bridge_check "$BRIDGE_PID" "$PORT" || STARTED=$?
+    if [[ "$STARTED" == 1 ]]; then
+      HEALTH_OK=false
+    fi
+  fi
 
   if [[ "$HEALTH_OK" != true ]]; then
     echo "bridge failed to start on port $PORT" >&2

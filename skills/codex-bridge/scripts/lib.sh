@@ -14,6 +14,23 @@ pid_state() {
   return 2
 }
 
+# Is there a process $1 at all, whether or not this user may signal it?
+pid_live() {
+  local state=0
+  pid_state "$1" || state=$?
+  [[ "$state" != 1 ]]
+}
+
+# A state file that cannot be read may still name running programs, so both
+# scripts keep it and stop here.
+require_readable_state() {
+  [[ -f "$STATE_FILE" ]] || return 0
+  if ! jq -es 'length == 1 and (.[0] | type) == "object"' "$STATE_FILE" >/dev/null 2>&1; then
+    echo "warn: cannot read $STATE_FILE; nothing was stopped, file kept. Check for a running bridge or tunnel, then delete the file." >&2
+    exit 1
+  fi
+}
+
 # The command line of process $1. /proc comes first because a small `ps` may lack
 # -ww and -p; macOS has no /proc and uses `ps`.
 pid_command() {
@@ -31,15 +48,17 @@ pid_command() {
 # Is PID $1 still the tunnel started for local port $2? A recorded PID can be
 # handed to another program, so the command line must be a cloudflared quick
 # tunnel to that port.
+# A process this user may not signal is judged by its command line too, so a PID
+# handed to a system program does not count as ours.
 # Returns 0: our tunnel. 1: gone or another program. 2: cannot tell.
 tunnel_check() {
   local cmd state=0
   pid_state "$1" || state=$?
-  [[ "$state" == 0 ]] || return "$state"
+  [[ "$state" != 1 ]] || return 1
   cmd=$(pid_command "$1") || return 2
   case "$cmd " in
-    *cloudflared*" tunnel --url http://localhost:$2 "*) return 0 ;;
-    *cloudflared*" tunnel "*" --url http://localhost:$2 "*) return 0 ;;
+    *cloudflared*" tunnel --url http://localhost:$2 "*) return "$state" ;;
+    *cloudflared*" tunnel "*" --url http://localhost:$2 "*) return "$state" ;;
   esac
   return 1
 }
@@ -48,10 +67,10 @@ tunnel_check() {
 bridge_check() {
   local cmd state=0
   pid_state "$1" || state=$?
-  [[ "$state" == 0 ]] || return "$state"
+  [[ "$state" != 1 ]] || return 1
   cmd=$(pid_command "$1") || return 2
   case "$cmd " in
-    *"bridge.py "*"--port $2 "*) return 0 ;;
+    *"bridge.py "*"--port $2 "*) return "$state" ;;
   esac
   return 1
 }

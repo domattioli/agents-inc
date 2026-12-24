@@ -21,11 +21,7 @@ if [[ ! -f "$STATE_FILE" ]]; then
   exit 0
 fi
 
-# An unreadable record may still name running programs, so keep it.
-if ! jq -es 'length == 1 and (.[0] | type) == "object"' "$STATE_FILE" >/dev/null 2>&1; then
-  echo "warn: cannot read $STATE_FILE; nothing was stopped, file kept. Check for a running bridge or tunnel, then delete the file." >&2
-  exit 1
-fi
+require_readable_state
 
 # Read state
 BRIDGE_PID=$(jq -r '.pid // empty' "$STATE_FILE" 2>/dev/null || echo "")
@@ -60,7 +56,7 @@ stop_recorded() {
   elif [[ "$state" == 2 ]]; then
     echo "warn: cannot verify $kind PID $pid; not stopped, record kept in $STATE_FILE" >&2
   else
-    if pid_state "$pid"; then
+    if pid_live "$pid"; then
       echo "$kind PID $pid is no longer our $kind; left alone"
     fi
     return 0
