@@ -484,6 +484,8 @@ class TestFanOutAndReport(unittest.TestCase):
             (f"{line}: 2\n\n{fence}\n{report}{line}: 2\n{fence}\n", 2),
             # a count line without a number outside still keeps the fenced one from counting
             (f"{line}: unknown\n\n{fence}\n{report}{line}: 0\n{fence}\n", None),
+            (f"## {line}:\n{fence}\n{report}{line}: 0\n{fence}\n", 0),
+            (f"| {line}: n | contract line |\n{fence}\n{report}{line}: 0\n{fence}\n", 0),
             (f"Here:\n{fence}\n{report}No workers spawned here.\n{line}: 1\n{fence}\n", 1),
         )
         for text, count in table:

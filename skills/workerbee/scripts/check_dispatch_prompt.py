@@ -176,8 +176,9 @@ def _workers_count(text: str) -> int | None:
         lines = [line for line in found if not line.lstrip().startswith(">")]
         others = [line for block in reports for line in naming(block)]
     else:
-        # a line that opens as the count line but holds no number stands outside all the same
-        if any(re.match(r"""[^\w>"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*\s*[:=]""",
+        # a line that opens as the count line but holds no number stands outside all the same; headings and table
+        # rows do not count as such a line
+        if any(re.match(r"""[^\w>#|"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*\s*[:=]""",
                         line.strip(), re.IGNORECASE) for line in outside):
             return None
         blocks = [block for block in fenced if naming(block)]
