@@ -24,6 +24,10 @@ pid_live() {
 # A state file that cannot be read may still name running programs, so both
 # scripts keep it and stop here.
 require_readable_state() {
+  if [[ -e "$STATE_FILE" && ! -f "$STATE_FILE" ]]; then
+    echo "warn: $STATE_FILE is not a file; nothing was started or stopped. Move it away, then try again." >&2
+    exit 1
+  fi
   [[ -f "$STATE_FILE" ]] || return 0
   if ! jq -es 'length == 1 and (.[0] | type) == "object"' "$STATE_FILE" >/dev/null 2>&1; then
     echo "warn: cannot read $STATE_FILE; nothing was stopped, file kept. Check for a running bridge or tunnel, then delete the file." >&2

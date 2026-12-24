@@ -73,6 +73,11 @@ fi
 PORT=$((10#$PORT))
 TIMEOUT=$((10#$TIMEOUT))
 
+# Loaded before the EXIT trap: Bash 3.2 would leave with status 0 through the
+# trap when this file is missing or broken.
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh" || exit 1
+
 # A tunnel that no record names cannot be stopped by down.sh, so stop it here
 # if this script ends before the first record is written.
 UNRECORDED=false
@@ -101,9 +106,6 @@ trap on_exit EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-
-# shellcheck source=lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Create state dir
 mkdir -p "$STATE_DIR"

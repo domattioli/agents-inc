@@ -448,6 +448,24 @@ class BridgeTunnelStateTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(self._state()["pid"], pid, out)
 
+    def test_start_fails_when_lib_is_missing_or_broken(self):
+        lib = os.path.join(self.scripts, "lib.sh")
+        os.rename(lib, lib + ".off")
+        for label in ("missing", "broken"):
+            with self.subTest(lib=label):
+                if label == "broken":
+                    write(lib, "(\n")
+                code, out = self._up("--tunnel")
+                self.assertNotEqual(code, 0, out)
+                self.assertEqual(self._tunnel_pids(), [], out)
+
+    def test_state_path_that_is_a_folder_starts_nothing(self):
+        os.makedirs(os.path.join(self.state_dir, "state.json"))
+        code, out = self._up("--tunnel")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self._tunnel_pids(), [], out)
+        self.assertEqual(os.listdir(os.path.join(self.state_dir, "state.json")), [], out)
+
     def test_down_stops_the_record_without_python3(self):
         first = self._start_with_tunnel()
         tools = os.path.join(self.tmp, "tools")
