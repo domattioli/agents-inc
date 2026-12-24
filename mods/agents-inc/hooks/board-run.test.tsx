@@ -12,7 +12,7 @@ const A = '20991112T120010Z-luna-aaa111'
 const B = '20991112T120020Z-terra-bbb222'
 const HINT = ' · click here to use keys'
 
-type World = { files: Record<string, string>; mtime: Record<string, number>; runs: string[][]; answer: () => any; duringExists?: () => Promise<void>; ignore?: () => number; gitAsked?: string[][] }
+type World = { files: Record<string, string>; mtime: Record<string, number>; runs: string[][]; answer: () => any; duringExists?: () => Promise<void>; ignore?: () => number | Promise<number>; gitAsked?: string[][]; gitEvents?: any[] }
 const runFile = (id: string, model: string, extra: object = {}) => JSON.stringify({ run_id: id, model, kind: 'codex', ...extra })
 const world = (): World => ({
   files: {
@@ -62,7 +62,11 @@ async function start($: any, on: any, w: World) {
   })
   on('process.run', async (_$: any, e: any) => {
     if (e.argv[0] === 'agents-inc' && e.argv.includes('--cancel')) return w.runs.push([...e.argv]), { value: await w.answer() }
-    if (e.argv[0] === 'git') return w.gitAsked?.push([...e.argv]), { value: { exitCode: w.ignore?.() ?? 0, stdout: '', stderr: '' } }
+    if (e.argv[0] === 'git') {
+      w.gitAsked?.push([...e.argv])
+      w.gitEvents?.push(e)
+      return { value: { exitCode: (await w.ignore?.()) ?? 0, stdout: '', stderr: '' } }
+    }
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
   const clock = mock.clock(on, { now: T0 })
@@ -164,7 +168,48 @@ test('the line is checked again later, and goes once git ignores .scratch', asyn
 
 test('a narrow pane shows the line too, cut to its width', async ($, on) => {
   await start($, on, { ...world(), files: {}, ignore: () => 1 })
-  expect(await texts($, 30)).toContain(UNSEEN.slice(0, 29) + '…')
+  expect(await texts($, 29)).toContain(UNSEEN.slice(0, 28) + '…')
+})
+
+test('git gets a short time limit, so it cannot hold up the poll', async ($, on) => {
+  const w = { ...world(), files: {}, gitEvents: [] as any[] }
+  await start($, on, w)
+  expect(JSON.stringify(w.gitEvents[0])).toContain('"timeoutMs":2000')
+})
+
+test('a failed git call keeps the line and is not repeated for five minutes', async ($, on) => {
+  let fail = false
+  const w = {
+    ...world(), files: {}, gitAsked: [] as string[][],
+    ignore: () => {
+      if (fail) throw new Error('timed out')
+      return 1
+    },
+  }
+  const clock = await start($, on, w)
+  fail = true
+  await clock.advance(40_000)
+  expect(w.gitAsked.length).toBe(2)
+  await clock.advance(200_000)
+  expect(w.gitAsked.length).toBe(2)
+  expect(await texts($)).toContain(UNSEEN)
+  await clock.advance(120_000)
+  expect(w.gitAsked.length).toBe(3)
+})
+
+test('the five minutes after a git that hangs start when it gives up', async ($, on) => {
+  let giveUp = () => {}
+  const w = {
+    ...world(), files: {}, gitAsked: [] as string[][],
+    ignore: () => new Promise<number>((_, reject) => { giveUp = () => reject(new Error('timed out')) }),
+  }
+  const clock = await start($, on, w)
+  await clock.advance(400_000)
+  expect(w.gitAsked.length).toBe(1) // no second call while the first is open
+  giveUp()
+  await clock.advance(40_000)
+  expect(w.gitAsked.length).toBe(1)
+  expect(await texts($)).not.toContain(UNSEEN)
 })
 
 // --- stop ---------------------------------------------------------------------------------------------------------

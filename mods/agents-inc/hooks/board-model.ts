@@ -66,7 +66,7 @@ export type Mem = {
   sig: string
   notice: string
   runsNote: string | undefined // one line when dispatch writes its runs where Board does not read; unset: not checked
-  runsAt: number // when that was last checked
+  runsAt: number // the earliest time of the next check
   // CoS marker Items (spec 050 Phase 2).
   items: ItemStore
   // The open reply region and the reply waiting for the operator's own Enter (spec 050 T026, T027).
