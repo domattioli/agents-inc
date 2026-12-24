@@ -3,7 +3,7 @@
 The CLIs here are stubs that stand for an API-key-only setup: they work when their vendor's key is in the
 environment and report "not logged in" otherwise. No real CLI, network or key is used.
 """
-import json, os, sys, tempfile, unittest
+import contextlib, http.client, importlib.util, io, json, os, socket, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -226,6 +226,316 @@ class WorkerKeyTest(unittest.TestCase):
         self.assertTrue(seen)
         for env in seen:
             self.assertFalse(set(VALUES) & set(env))
+
+
+REPO = Path(__file__).resolve().parents[1]
+SCRIPTS = REPO / "skills" / "codex-bridge" / "scripts"
+FREE = {"OPENROUTER_API_KEY": "stub-or", "MISTRAL_API_KEY": "stub-mi", "GEMINI_API_KEY": "stub-ge"}
+WATCH = sorted([*VALUES, *KEPT, *FREE])
+ALWAYS = sorted([*KEPT, *FREE])
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def names_of(env):
+    """Watched names that an environment holds. Assertions compare names only, never an environment."""
+    return sorted(set(WATCH) & set(env))
+
+
+@unittest.skipIf(os.name == "nt", "the stub CLIs are shebang scripts and several routes are shell scripts")
+class LaunchRouteTest(unittest.TestCase):
+    """Each launch route, with every name set: what the started program gets."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name))
+        self.bin, self.work = self.root / "bin", self.root / "work"
+        self.bin.mkdir()
+        self.work.mkdir()
+        self.seen = self.root / "seen"
+        for name in ("claude", "codex"):
+            self.stub(name)
+        env = {"HOME": str(self.root), "USERPROFILE": str(self.root), "TMPDIR": str(self.root),
+               "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""), "AGENTS_INC_ALLOW_SANDBOXED": "1",
+               **VALUES, **KEPT, **FREE}
+        patcher = mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def stub(self, name, rc=0, say="PONG"):
+        """A CLI that writes the watched names it got, never their values."""
+        path = self.bin / name
+        path.write_text(
+            f"#!{sys.executable}\nimport os, sys\n"
+            f"got = ' '.join(n for n in {WATCH!r} if n in os.environ)\n"
+            f"open({str(self.seen)!r}, 'w').write(got)\n"
+            f"if '-o' in sys.argv:\n    open(sys.argv[sys.argv.index('-o') + 1], 'w').write({say!r})\n"
+            f"print({say!r})\nsys.exit({rc})\n", encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def got(self):
+        return self.seen.read_text(encoding="utf-8").split()
+
+    def opt_in(self, *names):
+        path = self.root / ".config" / "agents-inc" / "settings.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"worker_api_keys": list(names)}), encoding="utf-8")
+
+    def expected(self, vendor):
+        """The names a worker of this vendor gets when all four are listed."""
+        own = {"claude": CLAUDE_NAMES, "codex": CODEX_NAMES, None: []}[vendor]
+        return sorted([*own, *ALWAYS])
+
+    def check(self, vendor, launch):
+        """launch() returns the watched names its worker got: withheld by default, the vendor's own once listed."""
+        self.opt_in()
+        self.assertEqual(launch(), ALWAYS)
+        self.opt_in(*VALUES)
+        self.assertEqual(launch(), self.expected(vendor))
+
+    def no_values(self, text):
+        for value in VALUES.values():
+            self.assertNotIn(value, text)
+
+    def shell(self, script, *args):
+        done = subprocess.run(["bash", str(script), *args], capture_output=True, text=True, cwd=str(REPO),
+                              stdin=subprocess.DEVNULL, timeout=60)
+        self.no_values(done.stdout + done.stderr)
+        return done
+
+    def test_free_provider_wrappers(self):
+        from agents_inc.install.free_launch import wrapper_env
+        from agents_inc.install.free_launch import FREE_MODELS
+        slug = next(iter(FREE_MODELS))
+        self.check(None, lambda: names_of(wrapper_env(slug, None)))
+
+    def test_dispatch_claude_delegate_and_lead(self):
+        from agents_inc.install import dispatch
+        seen, result = [], {"rc": 0}
+
+        def popen(argv, **kwargs):
+            seen.append(names_of(kwargs.get("env", os.environ)))
+            proc = SimpleNamespace(pid=0, returncode=None)
+
+            def communicate(input=None, timeout=None):
+                proc.returncode = result["rc"]
+                return "{}", "boom" if result["rc"] else ""
+            proc.communicate = communicate
+            return proc
+
+        def launch(**extra):
+            with mock.patch.object(dispatch.subprocess, "Popen", side_effect=popen):
+                return dispatch.launch("claude", "haiku", "low", self.work, "p", self.root, **extra)
+
+        for extra in ({}, {"lead_dir": self.root}):
+            with self.subTest(lead=bool(extra)):
+                self.check("claude", lambda: (launch(**extra), seen[-1])[1])
+        result["rc"] = 1
+        self.opt_in()
+        stderr = launch()["stderr"]
+        self.assertIn(NOTE, stderr)
+        self.assertIn("worker_api_keys", stderr)
+        self.no_values(stderr)
+        with mock.patch.dict(os.environ, {URLS["claude"]: "http://gateway.invalid"}):
+            count = len(seen)
+            with self.assertRaisesRegex(RuntimeError, NOTE):
+                launch()
+            self.assertEqual(len(seen), count)
+
+    def run_codex(self, **extra):
+        from agents_inc.install import runtime
+        from agents_inc.install.receipt import InstallReceipt
+        receipt = InstallReceipt(release_hash="a" * 64, python_path=Path(sys.executable),
+                                 codex_path=self.bin / "codex")
+        efforts = {slug: ["medium"] for slug in runtime.load_model_map().values()}
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = runtime.run_codex("astra", "medium", self.work, io.StringIO("brief"), receipt, efforts, **extra)
+        self.no_values(out.getvalue() + err.getvalue())
+        return rc, err.getvalue()
+
+    def test_run_codex_and_thread(self):
+        for extra in ({}, {"resume_thread": "thread-1"}):
+            with self.subTest(extra=extra):
+                self.check("codex", lambda: (self.run_codex(**extra), self.got())[1])
+        self.opt_in()
+        self.stub("codex", rc=1)
+        rc, err = self.run_codex()
+        self.assertIn(NOTE, err)
+        self.seen.write_text("not started", encoding="utf-8")
+        with mock.patch.dict(os.environ, {URLS["codex"]: "http://gateway.invalid"}):
+            rc, err = self.run_codex()
+        self.assertEqual(rc, 126)
+        self.assertIn(NOTE, err)
+        self.assertEqual(self.seen.read_text(encoding="utf-8"), "not started")
+
+    def test_bridge_server_calls(self):
+        import bridge
+
+        def call(rc=0):
+            seen = []
+
+            def run(cmd, **kwargs):
+                seen.append(names_of(kwargs.get("env", os.environ)))
+                return subprocess.CompletedProcess(cmd, rc, "", "boom" if rc else "")
+
+            with mock.patch.object(bridge.subprocess, "run", run):
+                return seen, bridge.run_codex_cli(["codex", "exec"])
+
+        self.check("codex", lambda: call()[0][-1])
+        self.opt_in()
+        stderr = call(rc=1)[1].stderr
+        self.assertIn(NOTE, stderr)
+        self.no_values(stderr)
+
+    def test_bridge_server_does_not_start_with_a_base_url(self):
+        import threading
+        import bridge
+        sock = socket.socket()
+        try:
+            sock.bind(("127.0.0.1", 0))
+        except PermissionError:
+            self.skipTest("local port binding refused (sandbox)")
+        finally:
+            sock.close()
+        server = bridge.CodexBridgeServer(("127.0.0.1", 0), bridge.CodexBridgeHandler)
+        server.thread_id = "kept-thread"
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with mock.patch.dict(os.environ, {URLS["codex"]: "http://gateway.invalid", "CODEX_BRIDGE_TOKEN": "tok"}), \
+                mock.patch.object(bridge.subprocess, "run") as run:
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+            conn.request("POST", "/prompt", json.dumps({"prompt": "hi"}),
+                         {"X-Auth-Token": "tok", "Content-Type": "application/json"})
+            response = conn.getresponse()
+            body = response.read().decode()
+            conn.close()
+        self.assertEqual(response.status, 502)
+        self.assertIn(NOTE, body)
+        self.no_values(body)
+        self.assertEqual(server.thread_id, "kept-thread")
+        run.assert_not_called()
+
+    def test_job_runner(self):
+        runner = load("keys_agent_runner", SCRIPTS / "agent_runner.py")
+
+        class Started(BaseException):
+            pass
+
+        def detached():
+            seen = []
+            with mock.patch.object(runner.subprocess, "Popen",
+                                   side_effect=lambda cmd, **kw: seen.append(names_of(kw.get("env", os.environ)))):
+                runner.start_job({"id": "j1"})
+            return seen[0]
+
+        def attempt():
+            seen = []
+
+            def run(cmd, **kwargs):
+                seen.append(names_of(kwargs.get("env", os.environ)))
+                raise Started
+
+            with mock.patch.object(runner, "read_job", return_value={"id": "j1", "status": "queued"}), \
+                    mock.patch.object(runner, "save_job"), mock.patch.object(runner, "ensure_mode"), \
+                    mock.patch.object(runner, "job_dir", return_value=self.root), \
+                    mock.patch.object(runner, "make_command", return_value=["x"]), \
+                    mock.patch.object(runner.subprocess, "run", run), self.assertRaises(Started):
+                runner.run_worker("j1")
+            return seen[0]
+
+        for launch in (detached, attempt):
+            with self.subTest(launch=launch.__name__):
+                self.opt_in(*VALUES)
+                self.assertEqual(launch(), ALWAYS)
+
+    def test_codexagent_script(self):
+        script = SCRIPTS / "codexagent.sh"
+        self.check("codex", lambda: (self.assertEqual(self.shell(script, "--slug", "m", "hi").returncode, 0),
+                                     self.got())[1])
+        self.opt_in()
+        self.stub("codex", rc=1)
+        self.assertIn(NOTE, self.shell(script, "--slug", "m", "hi").stderr)
+        self.seen.write_text("not started", encoding="utf-8")
+        with mock.patch.dict(os.environ, {URLS["codex"]: "http://gateway.invalid"}):
+            done = self.shell(script, "--slug", "m", "hi")
+        self.assertEqual(done.returncode, 126)
+        self.assertIn(NOTE, done.stderr)
+        self.assertEqual(self.seen.read_text(encoding="utf-8"), "not started")
+
+    def test_quota_probe_script(self):
+        script = SCRIPTS / "quota_probe.sh"
+        self.check("codex", lambda: (self.shell(script), self.got())[1])
+        self.opt_in()
+        self.stub("codex", rc=1, say="Not logged in")
+        self.assertIn(NOTE, self.shell(script).stderr)
+
+    def test_at_route_script(self):
+        script = SCRIPTS / "at_route.sh"
+        self.check("claude", lambda: (self.shell(script, "haiku", "hi"), self.got())[1])
+        self.opt_in()
+        self.stub("claude", rc=1, say="Not logged in")
+        done = self.shell(script, "haiku", "hi")
+        self.assertIn(NOTE, done.stdout + done.stderr)
+
+    def test_antigravity_runner_script(self):
+        agy = load("keys_agy_run", REPO / "scripts" / "agy_run.py")
+        self.opt_in(*VALUES)
+        rc, _ = agy.run([str(self.bin / "codex")], 30)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.got(), ALWAYS)
+
+    def test_isolation_probe_script(self):
+        script = REPO / "scripts" / "isolation_probe.sh"
+        # Claude only: the script's codex branch builds its command without the executable the adapter requires.
+        self.check("claude", lambda: (self.shell(script, "claude"), self.got())[1])
+
+    def test_mcp_preflight_names_the_setting(self):
+        mcp = load("keys_mcp", REPO / "skills" / "codex-bridge" / "mcp" / "codex_agent_mcp.py")
+        self.opt_in()
+        refused = mcp.token_preflight({"OPENAI_API_KEY": VALUES["OPENAI_API_KEY"]}, str(self.root))
+        self.assertIn("worker_api_keys", refused)
+        self.no_values(refused)
+        self.opt_in("OPENAI_API_KEY")
+        self.assertEqual(mcp.token_preflight({"OPENAI_API_KEY": VALUES["OPENAI_API_KEY"]}, str(self.root)), "")
+
+    def test_doctor_line_and_live_probe_follow_the_setting(self):
+        import dataclasses
+        from agents_inc.install import doctor as install_doctor
+        from test_install_doctor import HOST, DoctorWarningsTest
+        fixture = DoctorWarningsTest()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        receipt = dataclasses.replace(install_doctor.InstallReceipt.load(fixture.paths.receipt),
+                                      codex_path=self.bin / "codex")
+        for listed, state in (((), "withheld"), (tuple(VALUES), "passed")):
+            with self.subTest(state=state):
+                self.opt_in(*listed)
+                probed = []
+
+                def runner(argv, **kwargs):
+                    if kwargs.get("input") == "Reply PONG":
+                        probed.append(names_of(kwargs["env"]))
+                    return SimpleNamespace(returncode=0, stdout="PONG", stderr="")
+
+                with mock.patch.object(install_doctor.InstallReceipt, "load", return_value=receipt), \
+                        mock.patch.object(install_doctor, "build_codex_argv", return_value=["x"]):
+                    report = install_doctor.check_install(fixture.paths, live_model="astra", runner=runner,
+                                                          models=[], **HOST)
+                line = next((item for item in report.items if item.name == "worker-keys"), None)
+                self.assertIsNotNone(line)
+                for name in VALUES:
+                    self.assertIn(f"{name} {state}", line.detail)
+                self.no_values(line.detail)
+                self.assertEqual(probed, [CODEX_NAMES if listed else []])
 
 
 class ScrubbedPathsTest(unittest.TestCase):
