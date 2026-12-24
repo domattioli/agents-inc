@@ -108,6 +108,12 @@ def _correction_prompt(source_id: str, mode: str, source: str, rv) -> str:
         + "\n```\n"
     )
 
+def _is_brief_shape(claims, draft) -> bool:
+    """True when the worker sent text where EXTRACT_PROMPT asks for text: valid JSON can hold null or a list."""
+    return isinstance(draft, str) and isinstance(claims, list) and all(
+        isinstance(c, dict) and isinstance(c.get("quote", ""), str) and isinstance(c.get("anchor", ""), str)
+        for c in claims)
+
 def _process_worker_result(source: str, source_id: str, res: WorkerResult) -> tuple[str, Report | None, list[dict], str, dict]:
     if res.status != "returned":
         tail = _paused_tail(res.stderr)
@@ -119,7 +125,9 @@ def _process_worker_result(source: str, source_id: str, res: WorkerResult) -> tu
         stripped = _strip_fence(res.output)
         payload = json.loads(stripped)
         claims, draft = payload.get("claims", []), payload.get("draft", "")
-    except (json.JSONDecodeError, AttributeError):
+        if not _is_brief_shape(claims, draft):
+            raise ValueError("worker JSON has the wrong shape")
+    except (ValueError, AttributeError):  # JSONDecodeError is a ValueError
         return "returned", None, [], res.output, {"source_integrity": "unparsed", "content_review": "not-run"}
     rep = verify(source, source_id, claims)
     receipt = {"source_integrity": "pass" if passed(rep) else "fail",

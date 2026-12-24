@@ -38,6 +38,25 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(r.status, "returned")
         self.assertEqual(r.receipt["source_integrity"], "fail")
 
+    def test_worker_json_of_the_wrong_shape_is_returned_as_unparsed(self):
+        # Valid JSON is not enough: a model can send null or a list where the prompt asks for text.
+        good = dict(text="t", **self.exp["required_claims"][0])
+        payloads = [
+            {"claims": None, "draft": "Brief (p2)."},
+            {"claims": ["rent monthly"], "draft": "Brief (p2)."},
+            {"claims": {"quote": "rent"}, "draft": "Brief (p2)."},
+            {"claims": [{**good, "quote": None}], "draft": "Brief (p2)."},
+            {"claims": [{**good, "anchor": None}], "draft": "Brief (p2)."},
+            {"claims": [good], "draft": None},
+            {"claims": [good], "draft": ["Brief (p2)."]},
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"claude","codex"},
+                          runner=fake_runner_factory(payload))
+                self.assertEqual(r.status, "returned")
+                self.assertEqual(r.receipt["source_integrity"], "unparsed")
+
     def test_quota_pauses(self):
         r = brief(FIX/"sample-b"/"matter.md", "sample-b", "lawyer", self.ws, available={"claude","codex"},
                   runner=fake_runner_factory({}, status="paused"))
