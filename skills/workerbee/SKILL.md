@@ -195,10 +195,8 @@ same session, immediately after the astra/luna misidentification.
   Never select `ultra` effort unless the operator names it explicitly in
   this dispatch. A prior session using `ultra` is not standing consent for
   this one.
-- State the chosen effort level back to the operator when it's anything
-  above `medium` — silent escalation is the failure mode, not the token
-  cost alone. (Superseded upward by Step 11 MUST 9: effort is now stated
-  on every dispatch, at every level.)
+- Above `medium`, also tell the operator the level. Step 11 MUST 9 governs
+  what the dispatch states.
 - Do not conflate this with the capability-ladder "ultra" **rung** in Step
   1 (fable/astra as a *model choice*). Rung and effort are independent
   dials; a `flash` Junior-rung model can in principle run at high effort, and a
