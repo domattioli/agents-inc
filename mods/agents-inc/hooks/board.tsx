@@ -258,7 +258,23 @@ export const register: Register = on => {
         else timer?.cancel?.()
       })
     } else if (r.act === 'stop' && r.entry?.agentId) {
-      await $.session.send({ to: { agentId: r.entry.agentId }, text: STOP_TEXT })
+      // A message to a finished agent resumes it, and the row can be one poll old: ask again before sending.
+      const { agentId } = r.entry
+      const name = rowName(r.entry)
+      const session = board.stopping // a new session says nothing about an old row
+      let said: string
+      try {
+        const listed = ((await $.agent.list()) as Array<{ id: string; status: string }>) ?? []
+        const status = listed.find(a => a.id === agentId)?.status
+        if (status !== 'running') said = `not stopped: ${name}: ${status ? `worker is ${status}` : 'worker finished'}`
+        else {
+          const sent = (await $.session.send({ to: { agentId }, text: STOP_TEXT })) as { isDelivered?: boolean; reason?: string } | undefined
+          said = sent?.isDelivered === true ? `stop requested: ${name}` : `not stopped: ${name}: ${sent?.reason ?? 'no reason given'}`
+        }
+      } catch (err) {
+        said = `not stopped: ${name}: ${String((err as Error)?.message ?? err)}`
+      }
+      if (board.stopping === session) board.said = said
     } else if (r.act === 'stop' && r.entry?.runId) {
       // The run id is taken from the row now. A refresh while this waits moves rows, never this target.
       const runId = r.entry.runId

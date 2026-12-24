@@ -2,6 +2,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { addFyi, newItems } from './board-items'
+import { STOP_TEXT } from './board-model'
 import { printsSecretVar, screenText, fillSend, parseSend, parseTell, planSend, settle, MEMO_PREFIX, summary, teamKey } from './board-teams'
 
 const T0 = Date.UTC(2099, 10, 12, 12, 0, 0)
@@ -292,4 +293,54 @@ test('/board-memo resolves the ref and the status from one fresh agent list: a n
 test('absolute home paths are screened even bare: /root/.aws, /home/x/.ssh, /Users/x/.gnupg', () => {
   for (const t of ['look in /root/.aws', 'cat /home/dev/.ssh', 'see /Users/me/.gnupg now', 'open $HOME/.netrc', 'try ${HOME}/.aws/credentials']) expect(screenText(t)).toBeDefined()
   expect(screenText('the /root/.awsome dir is fine')).toBeUndefined()
+})
+
+// --- stop on a Claude agent row: a message to a finished agent would resume it ----------------------------------
+
+const saidLines = async ($: any): Promise<string[]> => {
+  const ui = await mount($)
+  const out = (await ui.findAll({ type: 'Text' })).map((x: any) => String(x.text))
+  await ui.unmount()
+  return out
+}
+const stopRow = async ($: any) => {
+  await key($, 'down')
+  await key($, 's')
+}
+
+test('stop on a running agent row sends the stop text once and says it was requested', async ($, on) => {
+  const sends: any[] = []
+  await start($, on, sends, () => ({ isDelivered: true }))
+  await stopRow($)
+  expect(sends).toEqual([{ to: 'a8bb', text: STOP_TEXT }])
+  expect(await saidLines($)).toContain('stop requested: haiku (scan)')
+})
+
+test('stop on an agent row checks the agent again and sends nothing when it no longer runs', async ($, on) => {
+  const sends: any[] = []
+  let status = 'running'
+  await start($, on, sends, () => ({ isDelivered: true }), () => status)
+  await key($, 'down')
+  status = 'completed' // not yet polled: the row still offers stop
+  await key($, 's')
+  expect(sends).toEqual([])
+  expect(await saidLines($)).toContain('not stopped: haiku (scan): worker is completed')
+})
+
+test('stop on an agent row says why when the message is not delivered', async ($, on) => {
+  const sends: any[] = []
+  await start($, on, sends, () => ({ isDelivered: false, reason: 'no live session' }))
+  await stopRow($)
+  expect(sends).toHaveLength(1)
+  expect(await saidLines($)).toContain('not stopped: haiku (scan): no live session')
+})
+
+test('stop on an agent row says why when the send fails', async ($, on) => {
+  const sends: any[] = []
+  await start($, on, sends, () => {
+    throw new Error('send broke')
+  })
+  await stopRow($)
+  // the test engine replaces the thrown text with its own, so only the fixed part of the line is checked
+  expect((await saidLines($)).some(t => t.startsWith('not stopped: haiku (scan): '))).toBe(true)
 })
