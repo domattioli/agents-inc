@@ -768,7 +768,7 @@ Amended by D65 (2026-12-01 back-note: dispatch refuses a sandboxed caller).
 
 Amended by D84 (2026-12-01 back-note: a measured verdict: `unverified` exits 4).
 
-Amended by D116 (2026-12-23 back-note, proposed: "model is at capacity" before a finished reply is no quota pause).
+Amended by D116 (2026-12-23 back-note: "model is at capacity" before a finished reply is no quota pause).
 
 ## D65 — Dispatch refuses a sandboxed caller; broker Workers turn off the nested Bash sandbox (2026-10-20, status: accepted, amends D64)
 
@@ -1194,7 +1194,7 @@ Out of scope. Free-provider models (D76) keep their current reads.
 
 Review. Different-vendor review (D46) by sol: first pass needs-fixes (wall gaps, custom `CODEX_HOME`, wording), fixed in this text and in the code.
 
-Back-note 2026-12-23: on Linux a Codex delegate reads less than the Rule says. The Linux sandbox cannot apply the secret globs to a whole readable disk, so the read on `/` (and `/tmp`) is dropped. It reads its cwd, the system folders, the Codex program and the single grants. macOS is unchanged. The operator accepted this limit on 2026-12-23.
+Back-note 2026-12-23: on Linux a Codex delegate reads less than the Rule says. The Linux sandbox cannot apply the secret globs to a whole readable disk, so the read on `/` (and `/tmp`) is dropped. It reads its cwd, the system folders, the Codex program, and the folders and files granted one by one. macOS is unchanged. The operator accepted this limit on 2026-12-23.
 
 ## D94 — Install-time default for free-provider guest authorization (2026-12-01, status: accepted by operator ruling 2026-12-01, amends D76 conditions (1) and (2) and the AGENTS.md confidential-inputs rule; spec 051, issue #194)
 
@@ -1204,6 +1204,8 @@ The first start of a free-provider guest agent in every new workspace ended with
 2. **Order.** For a directory and a provider: a deny record for that provider on the directory or any ancestor (`agents-inc native deny <p> --workspace <path>`) refuses, even when a deeper allow record exists; else an allow record authorizes; else `all` authorizes with `<current directory>/.scratch` as the write directory for Write, Edit and NotebookEdit (shell commands stay under the host's permission rules, as in D76); else `ask` keeps D76 condition (2) unchanged; else `none` refuses with `needs-authorization` and starts nothing. `native allow` on the same workspace and provider replaces that deny record and no other.
 3. **Confidential inputs.** The native route does not classify content: a guest agent sends the whole conversation and every file it reads. An install-time `all` therefore authorizes ordinary work in every workspace; confidential input still needs an explicit grant, which is a per-workspace `native allow` record (D76) covering the directory. A workspace that holds confidential data and has no such grant must carry a `native deny` record before a guest agent runs there; a `native allow` at the directory where the deny was recorded replaces it. The dispatch path keeps D7 unchanged: only the workspace authorization file permits confidential input, and the machine default is never read there. Under `all` the user also keeps confidential prompts, attachments and readable files out of guest agent runs in unmarked workspaces, since a clean workspace can later receive such input. An existing D76 allow record, including one inherited from an ancestor directory, stays an explicit grant and covers confidential inputs as before. A workspace with no allow record has no grant, whatever the machine default. A user who cannot meet this keeps `ask`.
 4. **Unchanged.** D76 conditions (3) to (5) apply on the `all` path as well (the write check, the probe rule and the $0 rule), and the instruction, memory and skills filtering of D76 condition (2) still runs. The `needs-authorization` disclosure (what is sent, the write directories) is still shown on the `ask` path. The interactive install prompt shows the same disclosure before the choice; setting `all` by flag or by `native default` is an explicit command by the user and counts as the same consent. Codex guest agents still need no record (D69).
+
+Back-note 2026-12-23, to item 2: a record file that cannot be read as valid records grants nothing, also under `all`, until the operator repairs it. A `deny` key grants only when it is JSON false.
 
 ## D95 — Task-specific grunt authority (2026-11-17, status: accepted 2026-11-17 by the operator, supersedes the grunt read-only default of D78.1 and D80)
 
@@ -1422,7 +1424,7 @@ D78 told the top rung to delegate all writing. The operator's own rule lets the 
 4. Unchanged. An author never grades their own work (D46.10). Who commits and pushes (D46.10c) and the three-call gate for native edits (D78.3, D89) also stay.
 5. Cost. Edits on the top rung cost more per token. The operator accepted that.
 
-## D116 — "Model is at capacity" before a finished reply is no quota pause (2026-12-23, status: accepted, merged with PR #314; amends D64; issue #253)
+## D116 — "Model is at capacity" before a finished reply is no quota pause (2026-12-23, status: accepted 2026-12-23, merged with PR #314; amends D64; issue #253)
 
 D64 counts a Codex `ERROR:` line with "model is at capacity" as a quota pause on every run. Codex also prints that text for a try that it repeats, then finishes its reply and exits 0. Run `20261203T084402Z-astra-0b6553` replied and still ended `quota-paused`, exit 75 (issue #253).
 

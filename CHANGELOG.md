@@ -98,8 +98,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Security
 
-- A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Strings and numbers no longer grant, and an unreadable or non-object file means no grant.
-- Workers of the brief pipeline, reviewer, gateway and bench launches no longer inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them, list it in `worker_api_keys` in `~/.config/agents-inc/settings.json`.
+- A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Any other value, or a file that cannot be read, means no grant.
+- Breaking: workers of the brief pipeline, reviewer, gateway and bench launches no longer inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them, list it in `worker_api_keys` in `~/.config/agents-inc/settings.json`. The value is a JSON list of names, for example `["ANTHROPIC_API_KEY"]`, and a name reaches only a worker of its own vendor.
 
 ## [0.10.0] — 2026-12-09
 
