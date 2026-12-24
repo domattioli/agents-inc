@@ -57,6 +57,12 @@ class RegistryHelper(Shape):
         self.assertLessEqual(len(lines[1][len("value: "):].encode()), 203)
         self.assertNotIn("abcdef123456", rules.refuse("scope-glob", "api_key=abcdef123456"))
 
+    def test_half_an_emoji_in_the_value_still_gives_a_refusal(self):
+        text = rules.refuse("scope-glob", "src/\ud83d")
+        self.assert_refusal(text, "scope-glob", "src/?")
+        text.encode("utf-8")
+        self.assertIn("value: é✓\n", rules.refuse("scope-glob", "é✓"))  # valid text does not change
+
     def test_every_rule_has_screen_summary_fix(self):
         for rid, rule in rules.RULES.items():
             with self.subTest(rule=rid):

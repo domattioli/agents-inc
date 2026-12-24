@@ -157,9 +157,8 @@ def format_refusal(rule_id: str, summary: str, fix: str, value) -> str:
     text = value if isinstance(value, str) else str(hide(value))
     text = " ".join(text.split())
     text = re.sub(r"(?i)(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|xox[bap]-[A-Za-z0-9-]{8,}|bearer\s+[^\s'\"]+|(?:api[_-]?key|token|secret|password|passwd|authorization|auth|credentials?)['\"]?\s*[=:]\s*(?:\"[^\"]*\"|'[^']*'|\S+))", "[secret hidden]", text)
-    raw = text.encode("utf-8")
-    if len(raw) > 200:
-        text = raw[:197].decode("utf-8", "ignore") + "..."
+    raw = text.encode("utf-8", "replace")  # half an emoji (a lone surrogate) becomes "?"
+    text = raw.decode("utf-8") if len(raw) <= 200 else raw[:197].decode("utf-8", "ignore") + "..."
     return f"refused: {rule_id} ({summary})\nvalue: {text}\nfix: {fix}"
 
 
