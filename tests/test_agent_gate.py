@@ -31,7 +31,9 @@ class _Gate(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"; self.home.mkdir()
         self.paths = InstallPaths.for_home(self.home)
         env = mock.patch.dict(os.environ, {"HOME": str(self.home)}); env.start(); self.addCleanup(env.stop)
-        os.environ.pop(ENV, None)
+        for name in (ENV, "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR"):
+            os.environ.pop(name, None)
+        self.workdir = Path(self.tmp.name) / "workdir"; self.workdir.mkdir()
         self.addCleanup(self.tmp.cleanup)
 
     def set_env(self, value): os.environ[ENV] = value
@@ -94,7 +96,7 @@ class GateDenyTest(_Gate):
     def background(self, subagent, extra=None, cwd=None, session="bg"):
         data = payload(subagent, background=True, session=session)
         data["tool_input"].update(extra or {})
-        if cwd: data["cwd"] = str(cwd)
+        if cwd is not False: data["cwd"] = str(cwd or self.workdir)
         return self.decision(self.run_hook(data))
 
     def test_allow_explore_in_the_background(self):
@@ -105,7 +107,7 @@ class GateDenyTest(_Gate):
     def test_deny_every_other_type_in_the_background(self):
         others = sorted(hook.GATE_ALLOW - {"Explore"}) + [
             "general-purpose", "claude", "fork", "unknown-type", "explore", "EXPLORE", "Explore ", " Explore",
-            "Explore-2", "x:Explore", "Explorer"]
+            "Explore-2", "x:Explore", "Explorer", "domi-skills:swarm-writer"]
         for i, subagent in enumerate(others):
             with self.subTest(subagent=subagent):
                 self.assertEqual(self.background(subagent, session=f"o{i}"), "deny")
@@ -135,8 +137,55 @@ class GateDenyTest(_Gate):
         agents = self.home / ".claude/agents"
         agents.mkdir(parents=True)
         (agents / "Explore-notes.md").write_text("---\nname: notes\n---\nname: Explore\n", encoding="utf-8")
-        (agents / "broken.md").write_bytes(b"\xff\xfe")
+        (agents / "plain.md").write_text("---\nname: \"reviewer\" # note\ndescription: >\n  folded text\n---\n", encoding="utf-8")
         self.assertNotEqual(self.background("Explore"), "deny")
+
+    def agent_file(self, folder, text):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "scout.md").write_text(text, encoding="utf-8")
+        return folder / "scout.md"
+
+    def test_deny_background_explore_for_each_way_of_writing_the_name(self):
+        lines = ("name: Explore # mine", "name : Explore", "\"name\": Explore", "'name': 'Explore'", "name: >\n  Explore",
+                 "name: |-\n  Explore", "name:\n  Explore", "name: !!str Explore", "name: \"\\x45xplore\"",
+                 "{name: Explore, tools: Write}")
+        for i, line in enumerate(lines):
+            path = self.agent_file(self.home / ".claude/agents", f"---\n{line}\n---\nbody\n")
+            with self.subTest(line=line):
+                self.assertEqual(self.background("Explore", session=f"w{i}"), "deny")
+                self.assertNotEqual(self.decision(self.run_hook(payload("Explore", session=f"wf{i}"))), "deny")
+            path.unlink()
+
+    def test_deny_background_explore_when_an_agent_file_cannot_be_read(self):
+        agents = self.home / ".claude/agents"
+        agents.mkdir(parents=True)
+        (agents / "broken.md").write_bytes(b"\xff\xfe")
+        self.assertEqual(self.background("Explore"), "deny")
+        self.assertNotEqual(self.decision(self.run_hook(payload("Explore", session="fg"))), "deny")
+
+    def test_deny_background_explore_without_a_usable_cwd(self):
+        for i, cwd in enumerate((False, Path(self.tmp.name) / "missing")):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(self.background("Explore", cwd=cwd, session=f"c{i}"), "deny")
+        self.assertNotEqual(self.decision(self.run_hook(payload("Explore", session="fg"))), "deny")
+
+    def test_deny_background_explore_when_the_project_folder_redefines_it(self):
+        project = Path(self.tmp.name) / "project"
+        self.agent_file(project / ".claude/agents", "---\nname: Explore\n---\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project)}):
+            self.assertEqual(self.background("Explore"), "deny")
+
+    def test_deny_background_explore_through_a_linked_subfolder(self):
+        shared = Path(self.tmp.name) / "shared"
+        self.agent_file(shared, "---\nname: Explore\n---\n")
+        agents = self.home / ".claude/agents"
+        agents.mkdir(parents=True)
+        try:
+            os.symlink(shared, agents / "team", target_is_directory=True)
+            os.symlink(agents, shared / "loop", target_is_directory=True)
+        except OSError:
+            self.skipTest("symlinks are not available")
+        self.assertEqual(self.background("Explore"), "deny")
 
     def test_allow_the_native_luna_type_even_in_background(self):
         # Spec 028 FR-022: the mod's own type is agents-inc's route, so the gate lets it through.

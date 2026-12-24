@@ -59,7 +59,7 @@ class HookDecisionsUnchanged(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             paths = InstallPaths.for_home(home)
-            rows = [("general-purpose", False, True), ("Explore", False, False), ("Explore", True, False), ("Plan", True, True),
+            rows = [("general-purpose", False, True), ("Explore", False, False), ("Explore", True, True),
                     ("agents-inc:luna", False, False), (None, False, True)]
             for mode, expect_any in (("enforce", True), ("advisory", False), ("off", False)):
                 for subagent, background, denied in rows:

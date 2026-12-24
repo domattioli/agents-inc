@@ -642,22 +642,48 @@ def write_setting(paths: InstallPaths, key: str, value: object) -> None:
     finally:
         if os.path.exists(raw): os.unlink(raw)
 
+_NAME_KEY_RE = re.compile(r"""\A\s*(["']?)name\1\s*:(?=\s|\Z)(.*)""")
+
+def _may_name(line: str, name: str) -> bool:
+    """True when this frontmatter line sets `name` to the given name, or to a value that one line does not show.
+    A `{ }` mapping is not read, so it counts too."""
+    if line.lstrip().startswith("{"): return True
+    match = _NAME_KEY_RE.match(line)
+    if match is None: return False
+    value = re.sub(r"(?:\A|\s)#.*", "", match.group(2)).strip()
+    if not value or value[0] in ">|&*!{[" or "\\" in value: return True  # block, anchor, tag or escape
+    return value.strip("\"'").strip() == name
+
+def _agent_files(folder: Path):
+    """Every .md file below folder, linked subfolders included; raises OSError when a folder cannot be listed."""
+    def failed(error: OSError):
+        if not isinstance(error, (FileNotFoundError, NotADirectoryError)): raise error
+    seen = set()
+    for top, folders, files in os.walk(folder, onerror=failed, followlinks=True):
+        real = os.path.realpath(top)
+        if real in seen: folders.clear(); continue
+        seen.add(real)
+        yield from (Path(top) / file for file in files if file.lower().endswith(".md"))
+
 def _redefines_agent(paths: InstallPaths, name: str, cwd: object) -> bool:
-    """True when a user or project agent file carries this name: Claude Code then runs that definition, with its own tools,
-    in place of the built-in type."""
-    roots = [Path(os.environ.get("CLAUDE_CONFIG_DIR") or paths.home / ".claude")]
-    if isinstance(cwd, str) and cwd:
-        roots += [folder / ".claude" for folder in (Path(cwd), *Path(cwd).parents)]
-    for root in roots:
-        for file in (root / "agents").rglob("*.md"):
-            try: lines = file.read_text(encoding="utf-8").lstrip("\ufeff").splitlines()
-            except (OSError, ValueError): continue
-            if not lines or lines[0].strip() != "---": continue
-            for line in lines[1:]:
-                if line.strip() == "---": break
-                key, _, value = line.partition(":")
-                if key == "name" and value.strip().strip("\"'") == name: return True
-    return False
+    """True when a user or project agent file may carry this name: Claude Code then runs that definition, with its own
+    tools, in place of the built-in type. Also True when this cannot be checked: no usable cwd, or a file or folder that
+    cannot be read. Managed settings, `--agents` and `--add-dir` definitions are not seen."""
+    try:
+        if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd): return True
+        roots = [Path(os.environ.get("CLAUDE_CONFIG_DIR") or paths.home / ".claude")]
+        for start in (cwd, os.environ.get("CLAUDE_PROJECT_DIR")):
+            if start: roots += [folder / ".claude" for folder in (Path(start), *Path(start).parents)]
+        for root in roots:
+            for file in _agent_files(root / "agents"):
+                lines = file.read_text(encoding="utf-8").lstrip("\ufeff").splitlines()
+                if not lines or lines[0].strip() != "---": continue
+                for line in lines[1:]:
+                    if line.strip() == "---": break
+                    if _may_name(line, name): return True
+        return False
+    except Exception:
+        return True
 
 def gate_deny(paths: InstallPaths, payload: object) -> str:
     """Second blocking path: under mode 'enforce', only foreground allowlisted subagent types pass, and the built-in
