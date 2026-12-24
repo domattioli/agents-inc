@@ -14,9 +14,7 @@ FOLDERS = ("agents_inc", "workerbees", "tests")
 FIX = 'add encoding="utf-8" to the call (or open the file in binary mode)'
 # File (relative to the repository) -> the reason it may still leave the encoding out. An entry that is no longer needed
 # fails test_exceptions_are_still_needed, so none can stay behind.
-EXCEPTIONS = {
-    "tests/test_cancel_honest_053.py": "the encoding lands with the change to the cancel tests (branch fix/cancel-with-zombie-group)",
-}
+EXCEPTIONS = {}
 # `.open()` on these is not a text file open: os.open returns a descriptor, the archive modules default to binary.
 NOT_TEXT_OPEN = {"os", "tarfile", "zipfile", "gzip", "bz2", "lzma", "webbrowser"}
 TEMP_FILES = {"NamedTemporaryFile", "TemporaryFile", "SpooledTemporaryFile"}

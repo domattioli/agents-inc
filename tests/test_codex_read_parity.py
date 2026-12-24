@@ -288,7 +288,7 @@ class LinuxGrantsTest(unittest.TestCase):
     def test_wall_around_a_read_grant(self):
         run = self.root / 'run'
         run.mkdir()
-        (run / 'snapshot.json').write_text('{}')
+        (run / 'snapshot.json').write_text('{}', encoding="utf-8")
         kw = {'extra_deny': (run,), 'extra_read': (run / 'snapshot.json',)}
         beside = self._linux(**kw)
         self.assertNotIn(run, self._walls(beside))  # no readable folder holds run, so it is invisible without a wall
@@ -306,7 +306,7 @@ class LinuxGrantsTest(unittest.TestCase):
         platform_package = self.home / 'store' / 'codex-linux-x64'
         launcher.parent.mkdir(parents=True)
         platform_package.mkdir(parents=True)
-        launcher.write_text('')
+        launcher.write_text('', encoding="utf-8")
         (scope / 'codex-linux-x64').symlink_to(platform_package)  # the pnpm layout
         grants = self._linux(executable=launcher)
         self.assertEqual(grants[f'"{scope / "codex"}"'], 'read')
