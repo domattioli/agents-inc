@@ -71,7 +71,8 @@ async function start($: any, on: On, sends: any[], answer: () => unknown, status
   on('session.id', () => ({ value: 'own' }))
   on('ui.log', () => ({ value: undefined }))
   on('command.register', () => ({ value: { command: 'board' } }))
-  on('agent.list', () => ({ value: [{ id: 'a8bb', type: 'agents-inc:haiku', description: 'scan', status: status() }, ...extraAgents] }))
+  // the status 'gone' is the test's own word for an agent the host no longer lists
+  on('agent.list', () => ({ value: status() === 'gone' ? [] : [{ id: 'a8bb', type: 'agents-inc:haiku', description: 'scan', status: status() }, ...extraAgents] }))
   on('session.messages', () => ({ value: [] as any }))
   on('fs.list', () => {
     throw new Error('ENOENT')
@@ -325,6 +326,30 @@ test('stop on an agent row checks the agent again and sends nothing when it no l
   await key($, 's')
   expect(sends).toEqual([])
   expect(await saidLines($)).toContain('not stopped: haiku (scan): worker is completed')
+})
+
+test('stop on an agent row sends nothing when the agent is no longer listed', async ($, on) => {
+  const sends: any[] = []
+  let status = 'running'
+  await start($, on, sends, () => ({ isDelivered: true }), () => status)
+  await key($, 'down')
+  status = 'gone' // not yet polled: the row still offers stop
+  await key($, 's')
+  expect(sends).toEqual([])
+  expect(await saidLines($)).toContain('not stopped: haiku (scan): worker finished')
+})
+
+test('stop on an agent row sends nothing when the agent list cannot be read', async ($, on) => {
+  const sends: any[] = []
+  let status: () => string = () => 'running'
+  await start($, on, sends, () => ({ isDelivered: true }), () => status())
+  await key($, 'down')
+  status = () => {
+    throw new Error('list broke')
+  }
+  await key($, 's')
+  expect(sends).toEqual([])
+  expect((await saidLines($)).some(t => t.startsWith('not stopped: haiku (scan): '))).toBe(true)
 })
 
 test('stop on an agent row says why when the message is not delivered', async ($, on) => {
