@@ -99,19 +99,35 @@ export const register: Register = on => {
     const cap = agentId ? MAX_NOTICES : MAX_DIRECT_NOTICES
     if (!MODELS.includes(model) && !FREE_MODELS.includes(model))
       return { deny: `unknown model ${model}; use one of ${MODELS.join(' ')} or a free slug: ${FREE_MODELS.join(' ')}` }
-    const slotsStat = await $.fs.stat(slots, { resolve: true }).catch(() => undefined)
-    if (!slotsStat) return { deny: `slots file not found: ${slots.slice(0, 200)}. refused: slots-not-found (the slots file exists before the call) value: ${slots.slice(0, 200)} fix: write it to ${sessionCwd}/.scratch/<task>/slots.json, then call again` }
+    // Check the kind and the root on the resolved path, and give dispatch that same path: a spelling with a link or
+    // `..` in it may land elsewhere when another process resolves it.
+    const look = (path: string) =>
+      $.fs.stat(path, { resolve: true }).catch((why: unknown) => (/ENOENT/.test(String(why)) ? ('missing' as const) : undefined))
+    const short = slots.slice(0, 200)
+    const slotsFix = `write it to ${sessionCwd}/.scratch/<task>/slots.json, then call again`
+    const unreadable = (what: string) =>
+      ({ deny: `${what}: ${short}. refused: slots-unreadable (--slots names a readable JSON object) value: ${short} fix: ${slotsFix}` })
+    const slotsStat = await look(slots)
+    if (slotsStat === 'missing') return unreadable('slots file not found')
+    if (!slotsStat?.realPath) return unreadable('slots file cannot be read')
+    if (slotsStat.kind !== 'file') return unreadable('slots is not a file')
     const slotsReal = slotsStat.realPath
     const rootReal = (await $.fs.stat(sessionCwd, { resolve: true }).catch(() => undefined))?.realPath
-    if (!isInside(slotsReal, rootReal)) return { deny: `slots must be a file inside ${sessionCwd}: write it to ${sessionCwd}/.scratch/<task>/slots.json (not the scratchpad or /tmp), then call again. refused: slots-outside-repo (the slots file is inside the dispatch cwd, in a git-ignored .scratch/<task>/) value: ${slots.slice(0, 200)} fix: write it to ${sessionCwd}/.scratch/<task>/slots.json` }
+    if (!isInside(slotsReal, rootReal)) return { deny: `slots must be a file inside ${sessionCwd}: write it to ${sessionCwd}/.scratch/<task>/slots.json (not the scratchpad or /tmp), then call again. refused: slots-outside-repo (the slots file is inside the dispatch cwd, in a git-ignored .scratch/<task>/) value: ${short} fix: write it to ${sessionCwd}/.scratch/<task>/slots.json` }
 
-    const runCwd = e.cwd === undefined ? sessionCwd : await absolutePath($, String(e.cwd))
-    if (runCwd !== sessionCwd) {
-      const cwdReal = (await $.fs.stat(runCwd, { resolve: true }).catch(() => undefined))?.realPath
-      if (!isInside(cwdReal, rootReal)) return { deny: `cwd must be a directory inside ${sessionCwd}` }
+    let runCwd = rootReal as string // isInside() above holds only with a root
+    if (e.cwd !== undefined) {
+      const asked = await absolutePath($, String(e.cwd))
+      const value = asked.slice(0, 200)
+      const cwdStat = await look(asked)
+      if (cwdStat === 'missing') return { deny: `cwd does not exist: ${value}` }
+      if (!cwdStat?.realPath) return { deny: `cwd cannot be read: ${value}` }
+      if (cwdStat.kind !== 'dir') return { deny: `cwd is not a directory: ${value}` }
+      if (!isInside(cwdStat.realPath, rootReal)) return { deny: `cwd must be a directory inside ${sessionCwd}: ${value}` }
+      runCwd = cwdStat.realPath
     }
 
-    const argv = ['agents-inc', 'dispatch', '--model', model, '--slots', slots, '--cwd', runCwd]
+    const argv = ['agents-inc', 'dispatch', '--model', model, '--slots', slotsReal as string, '--cwd', runCwd]
     if (effort) argv.push('--effort', effort)
 
     let runDir: string | undefined
