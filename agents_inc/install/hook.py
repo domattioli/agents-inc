@@ -668,7 +668,7 @@ def _agent_files(folder: Path):
 def _redefines_agent(paths: InstallPaths, name: str, cwd: object) -> bool:
     """True when a user or project agent file may carry this name: Claude Code then runs that definition, with its own
     tools, in place of the built-in type. Also True when this cannot be checked: no usable cwd, or a file or folder that
-    cannot be read. Managed settings, `--agents` and `--add-dir` definitions are not seen."""
+    cannot be read. The gate checks user and project agent files only."""
     try:
         if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd): return True
         roots = [Path(os.environ.get("CLAUDE_CONFIG_DIR") or paths.home / ".claude")]
