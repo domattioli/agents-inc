@@ -703,7 +703,7 @@ Amended by D69 (2026-12-01 back-note: the gate passes `agents-inc:luna` in every
 
 Amended by D78 (2026-12-01 back-note: in enforce mode the gate denies the native edit route).
 
-Back-note 2026-12-24 (operator ruling): "Enforce mode also allows the Explore scout in the background when the call sets only description, prompt, subagent_type, model and effort, and no user or project agent file named Explore exists. Every other type keeps the earlier rule."
+Back-note 2026-12-24 (operator ruling): enforce mode also allows the Explore scout in the background when the call sets only description, prompt, subagent_type, run_in_background, model and effort, and the gate can check that no user or project agent file redefines Explore. Every other type keeps the earlier rule.
 
 ## D62 — At-route persistence, async report-back, and a live view for every delegate (2026-10-18, status: accepted, amends D60)
 
@@ -1209,7 +1209,7 @@ The first start of a free-provider guest agent in every new workspace ended with
 3. **Confidential inputs.** The native route does not classify content: a guest agent sends the whole conversation and every file it reads. An install-time `all` therefore authorizes ordinary work in every workspace; confidential input still needs an explicit grant, which is a per-workspace `native allow` record (D76) covering the directory. A workspace that holds confidential data and has no such grant must carry a `native deny` record before a guest agent runs there; a `native allow` at the directory where the deny was recorded replaces it. The dispatch path keeps D7 unchanged: only the workspace authorization file permits confidential input, and the machine default is never read there. Under `all` the user also keeps confidential prompts, attachments and readable files out of guest agent runs in unmarked workspaces, since a clean workspace can later receive such input. An existing D76 allow record, including one inherited from an ancestor directory, stays an explicit grant and covers confidential inputs as before. A workspace with no allow record has no grant, whatever the machine default. A user who cannot meet this keeps `ask`.
 4. **Unchanged.** D76 conditions (3) to (5) apply on the `all` path as well (the write check, the probe rule and the $0 rule), and the instruction, memory and skills filtering of D76 condition (2) still runs. The `needs-authorization` disclosure (what is sent, the write directories) is still shown on the `ask` path. The interactive install prompt shows the same disclosure before the choice; setting `all` by flag or by `native default` is an explicit command by the user and counts as the same consent. Codex guest agents still need no record (D69).
 
-Back-note 2026-12-23, to item 2: a record file that cannot be read as valid records grants nothing, also under `all`, until the operator repairs it. A `deny` key grants only when it is JSON false.
+Back-note 2026-12-23, to item 2: a record file that cannot be read as valid records grants nothing, also under `all`, until the operator repairs it. A record that has a `deny` key grants only when that value is JSON `false`.
 
 ## D95 — Task-specific grunt authority (2026-11-17, status: accepted 2026-11-17 by the operator, supersedes the grunt read-only default of D78.1 and D80)
 
@@ -1432,8 +1432,8 @@ D78 told the top rung to delegate all writing. The operator's own rule lets the 
 
 D64 counts a Codex `ERROR:` line with "model is at capacity" as a quota pause on every run. Codex also prints that text for a try that it repeats, then finishes its reply and exits 0. Run `20261203T084402Z-astra-0b6553` replied and still ended `quota-paused`, exit 75 (issue #253).
 
-1. Finished reply. A Codex run is finished when it exits 0 with a reply. On a finished run "model is at capacity" alone no longer counts as quota, in `run_codex` and in `agents-inc dispatch`. The normal checks then judge the run: scope, gates and report.
-2. No finished reply. With an empty reply or a non-zero exit, "model is at capacity" stays `quota-paused`, exit 75, as D64 says.
+1. Finished reply (amended 2026-12-24). A Codex run is finished when it exits 0 with a reply. A turn that Codex reports as failed is not finished, also with exit 0. A Claude run is finished only when its last result event reports success. On a finished run "model is at capacity" alone no longer counts as quota, in `run_codex` and in `agents-inc dispatch`. The normal checks then judge the run: scope, gates and report.
+2. No finished reply. With an empty reply, a non-zero exit or a failed turn, "model is at capacity" stays `quota-paused`, exit 75, as D64 says.
 3. Other quota texts (amended 2026-12-24 by operator ruling). A rate-limit or 429 line before a finished reply does not pause the provider; with an unfinished reply it still does. A line that says a usage limit is spent keeps its D64 rule on a finished run too: a Codex `ERROR:` line with a usage limit, the limit line of `run_codex`, and a Claude CLI usage-limit sentence.
 
 Evidence: the public Codex source (`openai/codex`, `main`, read 2026-12-23) repeats an overloaded request, prints `Reconnecting... 1/5 (Selected model is at capacity. Please try a different model.)` as an error event for the repeat, and exits 1 only when an error was not repeated or the turn failed. Tests: `tests/test_capacity_not_a_pause.py`.

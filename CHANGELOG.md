@@ -28,7 +28,6 @@ All notable changes to this project are recorded here. The format follows
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
 - `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
 - A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
-- A dispatched worker may run `pip show` with package names by default, without options (#135).
 - `scripts/agy_run.py` runs `agy` headless and records the token counts it returns, so those calls show in the status line. A call with no usage records nothing.
 - An Antigravity adapter sends text-only briefs to Google subscription models through `agy`, with a workspace data grant, size and time limits and no paid fallback.
 - `agents-inc freehand guide|run` starts Codex delegates from Freehand through Bash. The run uses an isolated home forced to the ChatGPT login and sends no prompt unless `codex login status` confirms it.
@@ -56,7 +55,7 @@ All notable changes to this project are recorded here. The format follows
 - README states the license limits, pipx and virtual-environment steps and what each operating system isolates (#281).
 - Status line table headers default to `CLAUDE`, `OPENAI` and `GEMINI`, and you can rename them.
 - Model names are colored by tier, and Gemini rows show the model version. Claude models served through `agy` count under `GEMINI`, not `CLAUDE`.
-- In `enforce` mode the agent gate also lets the read-only `Explore` scout run in the background, unless a user or project agent file redefines that name.
+- In `enforce` mode the agent gate also lets the read-only `Explore` scout run in the background. It stays in the foreground when the call sets extra fields, when a user or project agent file redefines that name, or when the gate cannot check this.
 - One word per concept (D107): `Planner`, `Executor`, `Reviewer` and `Scout` name tasks, "harness" names the agent CLI, and `Freehand` names only the Freehand harness.
 
 ### Fixed
@@ -79,11 +78,16 @@ All notable changes to this project are recorded here. The format follows
 - The price file charges `claude-sonnet-5-5` cache reads at $0.10 per million tokens instead of $0.20.
 - Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
 - The speckit pipeline preflight finds skills through `SPECKIT_SKILL_ROOTS`.
-- Codex profile paths that Codex would read as a pattern are refused, with the characters named.
-- A free run that times out or is cancelled now stops its provider call.
+- A Codex run is refused when a path in its permission profile holds a character that Codex reads as a pattern, such as `*` or `[`. The message names the characters.
+- On macOS and Linux, a free run that times out or is stopped with Ctrl-C now also stops its provider call.
 - The Windows test job now fails the workflow run, and text files are read as UTF-8 on Windows (#138).
 - The `up.sh` and `down.sh` scripts of `codex-bridge` keep the tunnel record across restarts, stop only processes they can identify, report "stopped" only when the process is gone, and keep a record they cannot read.
-- The checks at session start share one time budget, and an update check that did not finish is reported.
+- The checks at session start share one time budget. Checks that did not finish are named, the update check included. The check for duplicate MCP servers now runs only in `agents-inc doctor`.
+- Workers: a rate-limit or 429 message before a finished reply no longer pauses the provider (D116).
+- The DelegateAgent relay gives `agents-inc dispatch` the full `slots` and `cwd` paths that it checked, and names a bad one.
+- The delegate pane reads the agent list and run files only while its pane is open. Before, it did so every second of every session (#192).
+- A worker turn ends on time when another process keeps its pipes open, and the output already read is kept.
+- The `WORKERS SPAWNED` line is read more exactly by dispatch and the report lint: long notes take little time, a count of 0 takes only `(none)`, two readable lines give no count, and a report that is mostly inside a code fence is read.
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
 - A brief draft with both a bad citation and an uncited sentence ends `returned`, not `needs-review`. The receipt still lists the uncited sentences (#255).
@@ -107,7 +111,7 @@ All notable changes to this project are recorded here. The format follows
 
 - A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Any other value, or a file that cannot be read, means no grant.
 - Workspace records for free providers are read more strictly. A record file that cannot be read as valid records grants nothing, also under the `all` default, until it is repaired. The yes/no flags in `governance.json` must be JSON `true` or `false`.
-- Breaking: workers of the brief pipeline, reviewer, gateway and bench launches no longer inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them, list it in `worker_api_keys` in `~/.config/agents-inc/settings.json`. The value is a JSON list of names, for example `["ANTHROPIC_API_KEY"]`, and a name reaches only a worker of its own vendor.
+- Breaking: workers of the brief pipeline, reviewer, gateway and bench launches no longer inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in only with one of them, you must list it in `worker_api_keys` in `~/.config/agents-inc/settings.json`. The value is a JSON list of names, for example `["ANTHROPIC_API_KEY"]`, and a name reaches only a worker of its own vendor. Such a worker is not started when a base URL is set for its vendor and it would get none of your listed names. Other launch routes, `agents-inc dispatch` and `agents-inc run` among them, are not covered yet.
 
 ## [0.10.0] — 2026-12-09
 
