@@ -9,9 +9,11 @@ workspace and per provider (D76): begin and step refuse in a workspace with no r
 `needs-authorization` answer naming the provider, what is sent and the write directories.
 """
 from __future__ import annotations
+import contextlib
 import json
 import os
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -121,8 +123,7 @@ def _read_json(path: Path) -> dict:
 
 def _write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as fh: fh.write(json.dumps(data, indent=1) + "\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
@@ -187,29 +188,73 @@ def write_default(paths: InstallPaths, provider: str, scope: str) -> None:
 DAMAGED = "records-damaged"
 
 
-def _allow_rows(paths: InstallPaths) -> list[dict] | None:
-    """The workspace records, [] when there is no record file, None when the file is damaged. A damaged file may
-    hold a deny, so it grants nothing and no writer replaces it."""
+def _unique_keys(pairs: list) -> dict:
+    out = dict(pairs)
+    if len(out) != len(pairs): raise ValueError("duplicate key")
+    return out
+
+
+def _bad_row(row) -> bool:
+    """True for a row that cannot be trusted: not a record, or one with a deny that could never match. An old allow
+    row for a dropped provider is fine: it grants nothing to anyone."""
+    if not (isinstance(row, dict) and isinstance(row.get("workspace"), str) and isinstance(row.get("provider"), str)):
+        return True
+    if any(k != "deny" and k.strip().casefold() == "deny" for k in row): return True
+    if not _denies(row): return False
+    return row["provider"] not in FREE_PROVIDERS or "\0" in row["workspace"] or not os.path.isabs(row["workspace"])
+
+
+def _load_rows(paths: InstallPaths) -> tuple[list[dict] | None, int | None]:
+    """(records, None), or (None, bad row number or None) when the file is damaged. No record file is ([], None). A
+    damaged file may hold a deny, so it grants nothing and no writer replaces it."""
+    path = paths.state / ALLOW_FILE
     try:
-        data = json.loads((paths.state / ALLOW_FILE).read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_keys)
     except FileNotFoundError:
-        return []
+        return (None, None) if os.path.islink(path) else ([], None)
     except (OSError, ValueError, RecursionError):
-        return None
+        return None, None
     rows = data.get("records") if isinstance(data, dict) else None
-    if not isinstance(rows, list): return None
-    if not all(isinstance(r, dict) and isinstance(r.get("workspace"), str) and isinstance(r.get("provider"), str) for r in rows):
-        return None
-    return rows
+    if not isinstance(rows, list): return None, None
+    for number, row in enumerate(rows, 1):
+        if _bad_row(row): return None, number
+    return rows, None
 
 
-def _rows_to_rewrite(paths: InstallPaths, provider: str, ws: str) -> list[dict]:
-    """Every record except the one for this workspace and provider."""
-    rows = _allow_rows(paths)
-    if rows is None:
-        raise ValueError(f"{DAMAGED}: {paths.state / ALLOW_FILE} cannot be read as workspace records; "
-                         "repair or remove it, then record each deny again")
-    return [r for r in rows if not (_same_dir(r["workspace"], ws) and r["provider"] == provider)]
+def _allow_rows(paths: InstallPaths) -> list[dict] | None:
+    return _load_rows(paths)[0]
+
+
+def damaged_text(paths: InstallPaths) -> str:
+    """What to tell the operator about a damaged record file."""
+    number = _load_rows(paths)[1]
+    where = f" (row {number})" if number else ""
+    return (f"{DAMAGED}: {paths.state / ALLOW_FILE}{where} cannot be read as workspace records; repair it. "
+            "Removing it drops every deny, so then record each deny again")
+
+
+@contextlib.contextmanager
+def _records_lock(paths: InstallPaths):
+    """One writer at a time for the read-change-write of the record file. Without fcntl (Windows) there is no lock;
+    each write is still atomic."""
+    paths.state.mkdir(parents=True, exist_ok=True)
+    try:
+        import fcntl
+    except ImportError:
+        yield
+        return
+    with open(paths.state / (ALLOW_FILE + ".lock"), "a", encoding="utf-8") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)  # released when the file closes
+        yield
+
+
+def _put_record(paths: InstallPaths, record: dict) -> None:
+    """Replace the record for this workspace and provider."""
+    with _records_lock(paths):
+        rows = _allow_rows(paths)
+        if rows is None: raise ValueError(damaged_text(paths))
+        kept = [r for r in rows if not (_same_dir(r["workspace"], record["workspace"]) and r["provider"] == record["provider"])]
+        _write_json(paths.state / ALLOW_FILE, {"records": [*kept, record]})
 
 
 def _denies(record: dict) -> bool:
@@ -222,7 +267,7 @@ def deny(paths: InstallPaths, provider: str, workspace: str) -> dict:
     ws = _canon(workspace)
     if not Path(ws).is_dir(): raise ValueError(f"workspace is not a directory: {workspace}")
     record = {"workspace": ws, "provider": provider, "deny": True}
-    _write_json(paths.state / ALLOW_FILE, {"records": [*_rows_to_rewrite(paths, provider, ws), record]})
+    _put_record(paths, record)
     return record
 
 
@@ -234,18 +279,18 @@ def allow(paths: InstallPaths, provider: str, workspace: str, write_dirs: list[s
     dirs = [_canon(d if os.path.isabs(d) else os.path.join(ws, d)) for d in (write_dirs or [".scratch"])]
     record = {"workspace": ws, "provider": provider, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "write_dirs": dirs, "note": note}
-    _write_json(paths.state / ALLOW_FILE, {"records": [*_rows_to_rewrite(paths, provider, ws), record]})
+    _put_record(paths, record)
     return record
 
 
-def _covering_records(paths: InstallPaths, provider: str, cwd: str) -> list[dict]:
+def _covering_records(rows: list[dict], provider: str, cwd: str) -> list[dict]:
     """The record covering cwd (the workspace itself or a directory inside it), or None. A directory counts when it is the
     same existing directory under another spelling (case, symlink). The record's write_dirs also come back spelled under
     cwd's own spelling, since the mod compares paths as text."""
     here = _real(cwd)
     spelled = os.path.abspath(os.path.expanduser(str(cwd)))
     matches = []
-    for r in _allow_rows(paths) or []:
+    for r in rows:
         if r["provider"] != provider: continue
         ws = r["workspace"]
         anc = here
@@ -259,14 +304,15 @@ def _covering_records(paths: InstallPaths, provider: str, cwd: str) -> list[dict
 
 
 def authorization(paths: InstallPaths, provider: str, cwd: str) -> dict | None:
-    records = _covering_records(paths, provider, cwd)
+    records = _covering_records(_allow_rows(paths) or [], provider, cwd)
     if any(_denies(r) for r in records): return None
     return next(iter(records), None)
 
 
 def effective_authorization(paths: InstallPaths, provider: str, cwd: str) -> tuple[dict | None, str]:
-    if _allow_rows(paths) is None: return None, DAMAGED
-    records = _covering_records(paths, provider, cwd)
+    rows = _allow_rows(paths)
+    if rows is None: return None, DAMAGED
+    records = _covering_records(rows, provider, cwd)
     if any(_denies(r) for r in records): return None, "workspace-deny"
     if records: return records[0], "workspace-record"
     scope = read_default(paths, provider)
@@ -282,7 +328,8 @@ def _respelled(record: dict, ws: str, spelled: str, here: str, anc: str) -> dict
     root = spelled
     for _ in range(depth): root = os.path.dirname(root)
     dirs = record.get("write_dirs")
-    dirs = list(dirs) if isinstance(dirs, list) and all(isinstance(d, str) for d in dirs) else []
+    ok = isinstance(dirs, list) and all(isinstance(d, str) and "\0" not in d and os.path.isabs(d) for d in dirs)
+    dirs = list(dirs) if ok else []
     if not _same_dir(root, ws): return {**record, "write_dirs": dirs}  # symlinks changed the depth: add nothing
     for d in list(dirs):
         rel = os.path.relpath(d, ws)
@@ -292,14 +339,18 @@ def _respelled(record: dict, ws: str, spelled: str, here: str, anc: str) -> dict
     return {**record, "write_dirs": dirs}
 
 
-def needs_authorization(nick: str, provider: str, cwd: str, scope: str | None = None) -> dict:
+def needs_authorization(nick: str, provider: str, cwd: str, scope: str | None = None,
+                        paths: InstallPaths | None = None) -> dict:
     ws = _canon(cwd)
     result = {"status": "needs-authorization", "model": nick, "provider": provider, "workspace": ws, "sends": SENDS,
             "write_dirs": [os.path.join(ws, ".scratch")],
             "allow": f"agents-inc native allow {provider} --workspace {ws}"}
     if scope == "none": result["machine_default"] = "none"
     if scope == "workspace-deny": result["denied"] = True
-    if scope == DAMAGED: result.update(denied=True, reason=DAMAGED)
+    if scope == DAMAGED:
+        del result["allow"]  # the allow command refuses a damaged file
+        result.update(denied=True, reason=DAMAGED,
+                      repair=damaged_text(paths) if paths else f"{DAMAGED}: repair the record file, then record each deny again")
     return result
 
 
@@ -345,7 +396,7 @@ def status_one(paths: InstallPaths, nick: str, cwd: str = ".") -> dict:
         reset = daily_limit(paths, entry["provider"])
         if reset is not None: reason = f"free daily limit spent; resets {_utc_iso(reset)}"
         else: reason = "ready (install default all)" if auth_source == "install-default" else "ready (workspace record)"
-    elif auth_source == DAMAGED: reason = f"{DAMAGED}: repair or remove {paths.state / ALLOW_FILE}"
+    elif auth_source == DAMAGED: reason = damaged_text(paths)
     else: reason = f"needs workspace allow: operator runs `agents-inc native allow {entry['provider']} --workspace {_canon(cwd)}`"
     if auth_source == "install-default" and "install default all" not in reason: reason += "; install default all"
     elif auth_source == "workspace-record" and "workspace record" not in reason: reason += "; workspace record"
@@ -400,11 +451,9 @@ def write_refused_run(nick: str, cwd: str, ask: dict) -> Path | None:
         run_id = dispatch.new_run_id(nick)
         folder = dispatch.default_parent(Path(cwd)) / run_id
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        next_step = ask["repair"] if ask.get("reason") == DAMAGED else f"Authorize: {ask['allow']}"
         reason = (f"needs-authorization: {ask['provider']} is not authorized for {ask['workspace']}. Nothing was sent. "
-                  f"Authorize: {ask['allow']}")
-        if ask.get("reason") == DAMAGED:
-            reason = (f"needs-authorization: {DAMAGED}: the workspace record file cannot be read, so nothing was sent. "
-                      "Repair or remove it.")
+                  f"{next_step}")
         dispatch._write_json(folder / "run.json", {"run_id": run_id, "model": nick, "kind": "native", "cwd": ask["workspace"],
                                                    "outcome": "red", "reason": reason})
         return folder
@@ -420,7 +469,7 @@ def begin(paths, nick, session, agent, cwd, task) -> tuple[int, dict]:
                                     root=f"native-runs/{nick}", nickname=nick)
     record, source = effective_authorization(paths, entry["provider"], cwd)
     if record is None:
-        ask = needs_authorization(nick, entry["provider"], cwd, source)
+        ask = needs_authorization(nick, entry["provider"], cwd, source, paths)
         write_refused_run(nick, cwd, ask)
         return 3, ask
     result = luna_native.begin(paths, session, agent, cwd, task, slug=entry["slug"], source=f"native-{entry['provider']}",
@@ -486,7 +535,7 @@ def _step(paths, nick, cwd, prompt, timeout, out, err, env, seen: dict) -> int:
         err.write(f"agents-inc native step: {nick} is a thread model; it runs through agents-inc run\n"); return native_http.EXIT_USAGE
     record, source = effective_authorization(paths, provider, cwd)
     if record is None:
-        err.write(f"agents-inc native step: {NEEDS_AUTH}: {json.dumps(needs_authorization(nick, provider, cwd, source))}\n")
+        err.write(f"agents-inc native step: {NEEDS_AUTH}: {json.dumps(needs_authorization(nick, provider, cwd, source, paths))}\n")
         return native_http.EXIT_NOT_OFFERED
     if provider == "openrouter":
         reset = daily_limit(paths, provider)

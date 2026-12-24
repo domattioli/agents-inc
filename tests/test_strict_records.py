@@ -5,6 +5,7 @@ import io
 import json
 import shutil
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -85,6 +86,92 @@ class NativeRecordTest(unittest.TestCase):
                 self.file.write_text(json.dumps({"records": [self.row(write_dirs=value)]}))
                 self.assertEqual(native.authorization(self.paths, PROVIDER, str(self.ws))["write_dirs"], [])
 
+    def test_one_read_decides(self):
+        self.file.write_text(json.dumps({"records": [self.row(deny=True)]}))
+        real = native._allow_rows(self.paths)
+        for later in (None, []):
+            with self.subTest(later=later), mock.patch.object(native, "_allow_rows", side_effect=[real, later, later]):
+                self.assertEqual(native.effective_authorization(self.paths, PROVIDER, str(self.ws)), (None, "workspace-deny"))
+
+    def test_duplicate_keys_are_damage(self):
+        ws = json.dumps(native._canon(self.ws))
+        row = '{"workspace": %s, "provider": "gemini", "deny": true%s}'
+        for text in ('{"records": [%s]}' % (row % (ws, ', "deny": false')),
+                     '{"records": [%s], "records": []}' % (row % (ws, ""))):
+            with self.subTest(text=text):
+                self.file.write_text(text)
+                self.assertEqual(self.granted(), (False, "records-damaged", False))
+
+    def test_a_deny_row_that_can_never_match_is_damage(self):
+        good = self.row(deny=True)
+        for bad in ({**good, "provider": "Gemini"}, {**good, "provider": "gemini "}, {**good, "workspace": "~/ws"},
+                    {**good, "workspace": ""}, self.row(Deny=True), self.row(**{"deny ": True})):
+            with self.subTest(bad=bad):
+                self.file.write_text(json.dumps({"records": [self.row(), bad]}))
+                self.assertEqual(self.granted(), (False, "records-damaged", False))
+
+    def test_an_old_allow_row_for_a_dropped_provider_does_not_block(self):
+        self.file.write_text(json.dumps({"records": [{**self.row(), "provider": "gone"}, self.row()]}))
+        self.assertEqual(self.granted(), (True, "workspace-record", True))
+
+    def test_the_repair_text_names_the_file_the_row_and_the_denies(self):
+        self.file.write_text(json.dumps({"records": [self.row(), 5]}))
+        ask = native.needs_authorization("x", PROVIDER, str(self.ws), "records-damaged", self.paths)
+        self.assertNotIn("allow", ask)
+        nick = native.nick_for_provider(PROVIDER)
+        with self.assertRaises(ValueError) as refused:
+            native.deny(self.paths, PROVIDER, str(self.ws))
+        with mock.patch.object(native.native_http, "read_key", return_value="stub"), \
+                mock.patch.object(native, "probe_state", return_value=("pass", "")):
+            status = native.status_one(self.paths, nick, str(self.ws))["reason"]
+        for text in (ask["repair"], str(refused.exception), status):
+            for part in (str(self.file), "row 2", "record each deny again"):
+                self.assertIn(part, text)
+        folder = native.write_refused_run(nick, str(self.ws), ask)
+        self.assertIn("record each deny again", json.loads((folder / "run.json").read_text(encoding="utf-8"))["reason"])
+
+    def test_parallel_writes_keep_the_deny(self):
+        other = self.home / "other"
+        other.mkdir()
+        write = native._write_json
+        started = []
+
+        def slow(path, data):
+            if not started:
+                thread = threading.Thread(target=native.deny, args=(self.paths, PROVIDER, str(self.ws)))
+                started.append(thread)
+                thread.start()
+                thread.join(0.5)  # with the lock the deny waits here; without it, it finishes and is then overwritten
+            write(path, data)
+
+        with mock.patch.object(native, "_write_json", slow):
+            native.allow(self.paths, PROVIDER, str(other))
+        started[0].join()
+        self.assertEqual(self.granted(), (False, "workspace-deny", False))
+
+    def test_writers_do_not_share_a_temp_name(self):
+        target = self.home / "x.json"
+        (self.home / "x.json.tmp").mkdir()
+        native._write_json(target, {})
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {})
+
+    def test_write_dirs_must_be_absolute(self):
+        for value in ([""], ["."], [".."], ["~"], ["../other"], [str(self.ws), "rel"]):
+            with self.subTest(value=value):
+                self.file.write_text(json.dumps({"records": [self.row(write_dirs=value)]}))
+                self.assertEqual(native.authorization(self.paths, PROVIDER, str(self.ws))["write_dirs"], [])
+
+    def test_a_dangling_link_is_damage(self):
+        try:
+            self.file.symlink_to(self.home / "gone" / "x.json")
+        except OSError:
+            self.skipTest("this system cannot make symlinks")
+        self.assertEqual(self.granted(), (False, "records-damaged", False))
+
+    def test_a_byte_order_mark_is_accepted(self):
+        self.file.write_text(json.dumps({"records": [self.row(deny=True)]}), encoding="utf-8-sig")
+        self.assertEqual(self.granted(), (False, "workspace-deny", False))
+
 
 class RegistryFlagTest(unittest.TestCase):
     def load(self, key, value):
@@ -107,6 +194,12 @@ class RegistryFlagTest(unittest.TestCase):
                     self.load(key, value)
             for value in (True, False):
                 self.load(key, value)
+
+    def test_the_error_names_the_file_and_the_entry(self):
+        with self.assertRaisesRegex(RegistryError, r"governance\.json: agent \S+: enabled"):
+            self.load("enabled", "no")
+        with self.assertRaisesRegex(RegistryError, r"governance\.json: relationship \S+ -> \S+: requires_approval"):
+            self.load("requires_approval", "no")
 
 
 if __name__ == "__main__":
