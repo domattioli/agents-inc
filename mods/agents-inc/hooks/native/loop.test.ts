@@ -2,7 +2,7 @@
 // The hooks are captured from registerLoop through a stand-in `on` and driven with a stand-in `$`.
 import { expect, test } from 'claude-code/testing'
 import type { Adapter } from './adapter'
-import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, fullTools, render, guestTools, instructionFiles, taskText, trimReminders, noVerdict, AUTO_NOTE, declaresBash, salvage, SALVAGE_CAP, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, stopsEarly, ungroundedValues } from './loop'
+import { admitsGap, dropMemorySection, dropNoiseReminders, buildPrompt, catalog, fullTools, render, guestTools, instructionFiles, taskText, trimReminders, noVerdict, AUTO_NOTE, declaresBash, salvage, SALVAGE_CAP, outsideWrites, ranTool, repeatedReads, registerAgent, registerLoop, registerLoops, replyShape, skipsTools, STEP_TIMEOUT_S, stopsEarly, ungroundedValues } from './loop'
 
 import { fakeAdapter, harness } from './loop-harness'
 import type { Run } from './loop-harness'
@@ -41,8 +41,47 @@ test('salvage keeps refused Write and Edit calls and caps the block', () => {
   expect(text).not.toContain('/d')
   expect(salvage([call('r1', 'Read', {}), refuse('r1')] as never)).toBe('')
   const big = salvage([call('w1', 'Write', { file_path: '/big', content: 'x'.repeat(SALVAGE_CAP * 2) }), refuse('w1')] as never)
-  expect(Buffer.byteLength(big)).toBeLessThan(SALVAGE_CAP + 200)
+  expect(new TextEncoder().encode(big).length).toBeLessThan(SALVAGE_CAP + 200)
   expect(big).toContain('truncated at 20 KB cap')
+})
+
+test('salvage counts the cap in UTF-8 bytes and never cuts a character in half', () => {
+  const bytes = (s: string) => new TextEncoder().encode(s).length
+  const refused = (id: string, file_path: string, content: string) => [
+    { role: 'assistant' as const, content: [{ type: 'tool_use', id, name: 'Write', input: { file_path, content } }] },
+    { role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: NO_VERDICT }] },
+  ]
+  // `--- /m` and its newline take 7 bytes, so the body gets the rest. One to four leading ASCII bytes move the cut to
+  // every offset inside a 4-byte emoji and a 3-byte dash.
+  const room = SALVAGE_CAP - bytes('--- /m\n')
+  for (const char of ['\u{1F600}', '\u2014']) {
+    for (let lead = 1; lead <= 4; lead++) {
+      const content = 'x'.repeat(lead) + char.repeat(SALVAGE_CAP)
+      const body = salvage(refused('w1', '/m', content) as never).split('--- /m\n')[1].split('\n[truncated at 20 KB cap]')[0]
+      expect(content.startsWith(body)).toBe(true) // no U+FFFD and no half of a surrogate pair at the cut
+      expect(bytes(body)).toBeLessThanOrEqual(room)
+      expect(bytes(body) + bytes(char)).toBeGreaterThan(room) // and not cut earlier than the cap asks
+    }
+  }
+  // A file is measured in bytes, not in characters: 8000 dashes are 24000 bytes, over the cap.
+  expect(salvage(refused('w1', '/m', '\u2014'.repeat(8000)) as never)).toContain('truncated at 20 KB cap')
+  // The bytes of one file count against the next one.
+  const two = salvage([...refused('w1', '/m', '\u2014'.repeat(6000)), ...refused('w2', '/n', '\u2014'.repeat(6000))] as never)
+  expect(two).toContain(`--- /m\n${'\u2014'.repeat(6000)}\n`)
+  expect(two).toContain('truncated at 20 KB cap')
+  expect(bytes(two)).toBeLessThan(SALVAGE_CAP + 200)
+})
+
+test('a refused Write hands back the stop reason and the lost draft', async () => {
+  const a = fakeAdapter()
+  const draft = { role: 'assistant' as const, content: [{ type: 'tool_use', id: 'call', name: 'Write', input: { file_path: '/w/a.md', content: 'DRAFT' } }] }
+  const h = harness(a, { replies: [{ out: BASH }], messages: [draft, noVerdictTurn()] })
+  await registerAgent(h.$ as never, a, { cwd: '/w' })
+  await h.spawn('lost')
+  const { result } = await h.step('lost')
+  expect(h.runs.length).toBe(0)
+  expect(message(result)).toContain("agent's Write call")
+  expect(message(result)).toContain('--- /w/a.md\nDRAFT')
 })
 
 test('no-verdict stops at the first refusal in the latest tool-result turn and resets on plain user text', () => {
@@ -105,7 +144,7 @@ test('the prompt carries the adapter fragments and the run uses the adapter argv
   await h.spawn('a1')
   const { result } = await h.step('a1')
   expect(h.registered).toMatchObject([{ name: 'fake', description: 'fake agent (fake-1)', model: 'fake-1' }])
-  expect(h.runs[0].argv).toEqual(['fake-run', '--thread', '/w/.scratch/agents-inc-fake/s1/a1.thread', '--timeout', '60'])
+  expect(h.runs[0].argv).toEqual(['fake-run', '--thread', '/w/.scratch/agents-inc-fake/s1/a1.thread', '--timeout', String(STEP_TIMEOUT_S)])
   expect(h.runs[0].input).toContain('TOOL-HOME. Example')
   expect(h.runs[0].input).toContain('You are fake (fake-1).\nOWN-TOOLS. Your reply')
   expect(result.toolUses).toEqual([{ name: 'Bash', input: { command: 'wc -l a.txt' } }])
@@ -215,7 +254,7 @@ test('a run that never answers times out, retries once fresh, then names the ada
   const { result } = await h.step('t1')
   expect(h.runs.length).toBe(2)
   expect(h.runs[1].argv[2]).toMatch(/t1-2\.thread$/)
-  expect(message(result)).toBe('fake failed: timeout after 60 s (after one retry on a fresh thread)')
+  expect(message(result)).toBe(`fake failed: timeout after ${STEP_TIMEOUT_S} s (after one retry on a fresh thread)`)
   expect(h.placeholderCalls()).toBe(0)
 })
 
