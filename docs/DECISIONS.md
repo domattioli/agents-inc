@@ -1194,6 +1194,8 @@ Out of scope. Free-provider models (D76) keep their current reads.
 
 Review. Different-vendor review (D46) by sol: first pass needs-fixes (wall gaps, custom `CODEX_HOME`, wording), fixed in this text and in the code.
 
+Back-note 2026-12-23: on Linux a Codex delegate reads less than the Rule says. The Linux sandbox cannot apply the secret globs to a whole readable disk, so the read on `/` (and `/tmp`) is dropped. It reads its cwd, the system folders, the Codex program and the single grants. macOS is unchanged. The operator accepted this limit on 2026-12-23.
+
 ## D94 — Install-time default for free-provider guest authorization (2026-12-01, status: accepted by operator ruling 2026-12-01, amends D76 conditions (1) and (2) and the AGENTS.md confidential-inputs rule; spec 051, issue #194)
 
 The first start of a free-provider guest agent in every new workspace ended with `needs-authorization` (seen 2026-11-14), because D76 allowed only a per-workspace record.
@@ -1420,7 +1422,7 @@ D78 told the top rung to delegate all writing. The operator's own rule lets the 
 4. Unchanged. An author never grades their own work (D46.10). Who commits and pushes (D46.10c) and the three-call gate for native edits (D78.3, D89) also stay.
 5. Cost. Edits on the top rung cost more per token. The operator accepted that.
 
-## D116 — "Model is at capacity" before a finished reply is no quota pause (2026-12-23, status: proposed 2026-12-23; accepted when the operator merges the PR; amends D64; issue #253)
+## D116 — "Model is at capacity" before a finished reply is no quota pause (2026-12-23, status: accepted, merged with PR #314; amends D64; issue #253)
 
 D64 counts a Codex `ERROR:` line with "model is at capacity" as a quota pause on every run. Codex also prints that text for a try that it repeats, then finishes its reply and exits 0. Run `20261203T084402Z-astra-0b6553` replied and still ended `quota-paused`, exit 75 (issue #253).
 

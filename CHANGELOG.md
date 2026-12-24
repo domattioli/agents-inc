@@ -96,6 +96,11 @@ All notable changes to this project are recorded here. The format follows
 
 - The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
 
+### Security
+
+- A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Strings and numbers no longer grant, and an unreadable or non-object file means no grant.
+- Workers of the brief pipeline, reviewer, gateway and bench launches no longer inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them, list it in `worker_api_keys` in `~/.config/agents-inc/settings.json`.
+
 ## [0.10.0] — 2026-12-09
 
 This release lets a lower rung call a higher rung, and makes slot `EFFORT` set the real effort. Install now sets the guest agent type switches, and DelegateAgent saves each reply to a file and reports a usage limit first. It also fixes native delegates that stopped on the first classifier no-verdict error.
