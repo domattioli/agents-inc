@@ -23,6 +23,15 @@ MODELS = tuple(f'gemini-4-{family}-{effort}' for family, efforts in (
 ) for effort in efforts)
 MAX_BRIEF = 128_000
 MAX_OUTPUT = 2_000_000
+# Host-tools guest step (D118): agy may only answer with text; the Claude Code host runs every tool. These settings are
+# passed for this session only and never saved. A deny rule takes precedence over any allow rule in the user's settings.
+HOST_SETTINGS = {
+    'permissions': {'deny': ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)',
+                             'download_url(*)', 'mcp(*)']},
+    'allowNonWorkspaceAccess': False,
+    'enableTerminalSandbox': True,
+}
+EXIT_OWN_TOOL = 77
 ENV_KEYS = ('HOME', 'PATH', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE',
             'TMPDIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'SYSTEMROOT')
 
@@ -154,6 +163,94 @@ def parse_result(text, model):
         raise DelegateError('Malformed Antigravity response or model mismatch') from exc
 
 
+def used_own_tool(text):
+    """True when the event stream holds a step in which agy ran (or tried to run) a tool or a subagent of its own."""
+    for line in text.splitlines():
+        try:
+            step = json.loads(line).get('step_update')
+        except (ValueError, AttributeError):
+            continue
+        if isinstance(step, dict) and (step.get('step_type') == 'tool' or any(
+                k in step for k in ('tool_name', 'tool_info', 'subagent_info'))):
+            return True
+    return False
+
+
+def _find(executable):
+    binary = shutil.which(executable or 'agy')
+    if not binary:
+        raise DelegateError('Antigravity agy is not installed')
+    return str(Path(binary).absolute())
+
+
+def _preflight(binary, cwd, env, timeout):
+    """Login and quota, in the same environment and cwd as inference. Nothing of the task is sent."""
+    rc, out, _ = execute([binary, 'login', '--status'], cwd, env, min(timeout, 20))
+    if rc != 0 or not re.fullmatch(r'Signed in as [^\r\n]+ \(Google OAuth\)\.\s*', out):
+        raise DelegateError('Google OAuth login required; task not read')
+    rc, out, _ = execute([binary, 'usage', '--json'], cwd, env, min(timeout, 20))
+    if rc != 0:
+        raise DelegateError('Quota preflight failed; task not read')
+    quota_available(out)
+
+
+def _infer(binary, model, brief, cwd, env, timeout, extra=()):
+    payload = json.dumps({'event': 'user', 'message': {'role': 'user', 'content': brief}}).encode() + b'\n'
+    argv = [binary, '--model', model, '--sandbox', '--mode', 'plan', *extra,
+            '--input-format', 'stream-json', '--output-format', 'stream-json',
+            '--print-timeout', f'{timeout}s']
+    rc, out, err = execute(argv, cwd, env, timeout, payload)
+    if rc != 0:
+        if re.search(r'(?i)resource_exhausted|quota exceeded|quota exhausted|rate limit', err):
+            raise DelegateError('Gemini quota/rate limit; pause without fallback', 75)
+        for line in out.splitlines():
+            try:
+                event = json.loads(line)
+                error = event.get('result', {}).get('error', '') if event.get('event') == 'result' else ''
+                if re.search(r'(?i)resource_exhausted|quota|rate limit', str(error)):
+                    raise DelegateError('Gemini quota/rate limit; pause without fallback', 75)
+            except (ValueError, TypeError, AttributeError):
+                continue
+        try:
+            parse_result(out, model)
+        except DelegateError as exc:
+            if exc.code == 75:
+                raise
+        raise DelegateError('Antigravity process failed; no automatic retry')
+    return out
+
+
+def host_step(model, brief, timeout=300, executable=None):
+    """One stateless step of a guest agent type: the whole conversation in, the model's text and usage out. The caller
+    has already checked the workspace grant. A step in which agy used a tool of its own is discarded."""
+    if model not in MODELS:
+        raise DelegateError('Explicit allowlisted Gemini model required')
+    if type(timeout) not in (int, float) or not math.isfinite(timeout) or not 0 < timeout <= 1800:
+        raise DelegateError('Timeout must be finite and between 0 and 1800 seconds')
+    if not brief.strip():
+        raise DelegateError('Brief is empty')
+    if len(brief.encode()) > MAX_BRIEF:
+        raise DelegateError(f'WB_NATIVE_CONTEXT_OVER: context over {MAX_BRIEF} chars; not sent', 2)
+    binary, env = _find(executable), environment()
+    deadline = time.monotonic() + timeout
+
+    def left():
+        value = deadline - time.monotonic()
+        if value <= 0:
+            raise DelegateError('Antigravity deadline exceeded; no automatic retry', 124)
+        return value
+
+    with tempfile.TemporaryDirectory(prefix='agents-inc-agy-') as cwd:
+        _preflight(binary, cwd, env, left())
+        limit = max(1, int(left()))
+        out = _infer(binary, model, brief, cwd, env, limit,
+                     ('--settings', json.dumps(HOST_SETTINGS, separators=(',', ':'))))
+    if used_own_tool(out):
+        raise DelegateError('WB_NATIVE_OWN_TOOL: agy used a tool of its own; the reply was discarded', EXIT_OWN_TOOL)
+    result = parse_result(out, model)
+    return result['response'], result['usage']
+
+
 def delegate(model, workspace, allow_workspace, stream, timeout=120, executable=None):
     if model not in MODELS:
         raise DelegateError('Explicit allowlisted Gemini model required')
@@ -162,20 +259,10 @@ def delegate(model, workspace, allow_workspace, stream, timeout=120, executable=
     workspace = Path(workspace).resolve()
     if not workspace.is_dir() or allow_workspace is None or Path(allow_workspace).resolve() != workspace:
         raise DelegateError('Explicit matching --allow-workspace grant required')
-    binary = shutil.which(executable or 'agy')
-    if not binary:
-        raise DelegateError('Antigravity agy is not installed')
-    binary = str(Path(binary).absolute())
+    binary = _find(executable)
     env = environment()
     with tempfile.TemporaryDirectory(prefix='agents-inc-agy-') as cwd:
-        # Login and quota run in the same environment/cwd as inference.
-        rc, out, _ = execute([binary, 'login', '--status'], cwd, env, min(timeout, 20))
-        if rc != 0 or not re.fullmatch(r'Signed in as [^\r\n]+ \(Google OAuth\)\.\s*', out):
-            raise DelegateError('Google OAuth login required; task not read')
-        rc, out, _ = execute([binary, 'usage', '--json'], cwd, env, min(timeout, 20))
-        if rc != 0:
-            raise DelegateError('Quota preflight failed; task not read')
-        quota_available(out)
+        _preflight(binary, cwd, env, timeout)
         try:
             brief = getattr(stream, "buffer", stream).read(MAX_BRIEF + 1)
             if isinstance(brief, bytes):
@@ -184,29 +271,7 @@ def delegate(model, workspace, allow_workspace, stream, timeout=120, executable=
             raise DelegateError("Brief must be valid UTF-8") from exc
         if not isinstance(brief, str) or not brief.strip() or len(brief.encode()) > MAX_BRIEF:
             raise DelegateError('Brief is empty or exceeds 128000 bytes')
-        payload = json.dumps({'event': 'user', 'message': {'role': 'user', 'content': brief}}).encode() + b'\n'
-        argv = [binary, '--model', model, '--sandbox', '--mode', 'plan',
-                '--input-format', 'stream-json', '--output-format', 'stream-json',
-                '--print-timeout', f'{timeout}s']
-        rc, out, err = execute(argv, cwd, env, timeout, payload)
-        if rc != 0:
-            if re.search(r'(?i)resource_exhausted|quota exceeded|quota exhausted|rate limit', err):
-                raise DelegateError('Gemini quota/rate limit; pause without fallback', 75)
-            for line in out.splitlines():
-                try:
-                    event = json.loads(line)
-                    error = event.get('result', {}).get('error', '') if event.get('event') == 'result' else ''
-                    if re.search(r'(?i)resource_exhausted|quota|rate limit', str(error)):
-                        raise DelegateError('Gemini quota/rate limit; pause without fallback', 75)
-                except (ValueError, TypeError, AttributeError):
-                    continue
-            try:
-                parse_result(out, model)
-            except DelegateError as exc:
-                if exc.code == 75:
-                    raise
-            raise DelegateError('Antigravity process failed; no automatic retry')
-        return parse_result(out, model)
+        return parse_result(_infer(binary, model, brief, cwd, env, timeout), model)
 
 
 def main(argv=None):

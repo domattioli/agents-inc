@@ -23,7 +23,8 @@
 ## Freehand: Google/Gemini subscription models
 
 Carbon, Neon, Hydrogen and other explicitly supported model IDs; no silent
-family substitution. For authorized subscription text delegation, read
+family substitution. Offered `agents-inc:carbon|neon|hydrogen` types have tools
+like the Codex types. For one-off text review, read
 [references/antigravity.md](references/antigravity.md). Use the source adapter,
 not standalone Gemini or a paid API. Require a workspace data grant; stop on
 unknown/exhausted quota. Returned work is unverified. This route changes no

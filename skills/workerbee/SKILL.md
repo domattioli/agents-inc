@@ -164,6 +164,8 @@ prompt so it spends its tokens on judgment instead of exploration.
   gate. Registered guests use `subagent_type: agents-inc:<nickname>`. See
   `agents-inc native status`. Use the guest's actual nickname in descriptions.
 - Gemini uses an offered native subagent when supported by the session.
+- `agents-inc:carbon`, `neon`, `hydrogen` are guest types with host-run tools,
+  offered once the operator allows the workspace for `antigravity`.
 - Freehand/Bash: for explicitly authorized Google/Gemini models through a Google OAuth
   Antigravity subscription, read [references/antigravity.md](references/antigravity.md).
   Source adapter only; not native Agent, governed dispatch, or Gemini API.

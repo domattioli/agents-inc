@@ -1329,7 +1329,9 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       return { turnId: e.turnId, index: e.index, answer: text, toolUses: out.tools, stopReason, usage: null }
     }
     // A chat-only model gets an empty catalog; the hand-back tool stays, because it is how the turn ends.
-    const offeredTools = S.chatOnly ? [] : adapter.kind === 'stateless' ? guestTools(tools) : tools.filter(t => t.name !== 'ToolSearch')
+    // Thread guests and full-catalog guests (antigravity) get every tool but ToolSearch, rarely used ones by name.
+    const wide = adapter.kind === 'thread' || adapter.fullCatalog === true
+    const offeredTools = S.chatOnly ? [] : wide ? tools.filter(t => t.name !== 'ToolSearch') : guestTools(tools)
     const names = [...offeredTools.filter(t => t.name !== HANDBACK).map(t => t.name), ...(hand ? [HANDBACK] : [])]
     const allowed = new Set(names)
     const composed = await $.prompt.compose({ tools: names }).catch(() => ({ sections: [] }))
@@ -1345,7 +1347,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     S.agents.set(id, st)
     // Thread guests: full entries for the core tools, the tools the brief names and the tools already opened; names for the rest.
     const brief = taskText(messages)
-    const catalogText = () => catalog(offeredTools, types, hand, adapter.kind === 'thread' ? fullTools(offeredTools, brief, st.opened) : undefined)
+    const catalogText = () => catalog(offeredTools, types, hand, wide ? fullTools(offeredTools, brief, st.opened) : undefined)
     let freshOpened: Set<string> | null = null
     const commit = (r: { failed: boolean; reply: unknown }) => {
       if (!r.failed && r.reply !== null && freshOpened) st.opened = freshOpened
@@ -1354,7 +1356,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     const full = () => {
       // The entries this prompt carries are the entries this thread has seen.
       // Recorded as delivered only when the send completes (see `commit`).
-      if (adapter.kind === 'thread') freshOpened = fullTools(offeredTools, brief, st.opened)
+      if (wide) freshOpened = fullTools(offeredTools, brief, st.opened)
       return buildPrompt(adapter, S.slug, system, catalogText(), sentMessages, hand, S.chatOnly)
     }
     // A stateless adapter keeps no thread: every run gets the whole conversation, and a correction or push rides after
@@ -1482,7 +1484,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       let silent = false // the retry came back with no tool call but a reason: one more ask
       let silentSpent = false // that extra ask has its own budget of one per step
       let heldNames: string[] = []
-      while (!run.failed && !S.chatOnly && adapter.kind === 'thread' && run.reply !== null && typeof run.reply !== 'string') {
+      while (!run.failed && !S.chatOnly && wide && run.reply !== null && typeof run.reply !== 'string') {
         const seen = new Set<string>([...CORE_FULL, ...st.opened])
         const cold = [...new Set(run.reply.tools.map(t => t.name))].filter(n => n !== HANDBACK && offeredTools.some(t => t.name === n) && !seen.has(n))
         if (!silent && cold.length === 0) break

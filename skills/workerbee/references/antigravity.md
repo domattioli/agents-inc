@@ -1,6 +1,26 @@
 # Antigravity subscription delegates (Freehand/Bash)
 
-Opt-in source adapter, not native Agent, governed dispatch, or Gemini API.
+Two opt-in routes, neither governed dispatch nor the Gemini API: native guest
+agent types (below), and a source adapter for one-off text review.
+
+## Guest agent types (D118)
+
+`carbon`, `neon` and `hydrogen` are native types `agents-inc:<nick>`. They have
+the same tools as the Codex types: the Claude Code host runs each tool the reply
+names, under its own permission checks. `agy` runs no tool itself; a reply in
+which it did is discarded. A type is offered when `agy` is installed, its switch
+is on and the workspace holds an allow record that only the operator grants:
+
+```bash
+agents-inc native allow antigravity --workspace /absolute/workspace
+```
+
+Effort is medium unless the host sets one. Each step sends the whole
+conversation, without host session notes, up to 128,000 bytes. No probe runs.
+The rest of this file is the one-off adapter.
+
+## One-off adapter
+
 Use when the operator requests Google/Gemini/Antigravity subscription models and authorizes sending the
 selected workspace context to Google. Model preference alone is not a data
 grant. Confidential inputs need an explicit per-workspace grant. Installation
@@ -70,8 +90,9 @@ sent automatically. Never imply that the model inspected unprovided files.
   No native lifecycle, continuation, dispatch ledger, or verification gates
   are supplied. Keep any explicitly authorized evidence in local scratch.
 - Empty temporary cwd and `--sandbox --mode plan` are not proof of tool-free
-  execution. Ambient plugins/settings/read tools may exist. Trusted bounded
-  text review only; no writable workers or untrusted autonomous jobs.
+  execution. Ambient plugins/settings/read tools may exist. The one-off adapter
+  is for trusted bounded text review only. Tool work goes through the guest
+  agent types, where the host runs the tools.
 - Antigravity retains conversations; temp cleanup does not erase vendor data.
 - Raw CLI debugging only: native stdin is NDJSON, using
   `--input-format stream-json --output-format stream-json` and lines shaped

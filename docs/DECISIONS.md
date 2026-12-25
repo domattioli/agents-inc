@@ -1444,3 +1444,12 @@ Evidence: the public Codex source (`openai/codex`, `main`, read 2026-12-23) repe
 4. Failed worker. A failed worker names the withheld variable and the setting, never a value.
 5. Reason. A key in the environment can bill a paid account in place of a subscription login. Other users sign in only with a key, so each name can be switched back on.
 6. Limits. Broker Workers get a minimal environment and cannot use a key. Not covered: a key that the tool loads from its own settings or login, sessions that the user or host starts, `tools/delegation_bench.py`, `tools/demo/opus_demo.py` and `docker/luna_stress.sh`. The effect of `CODEX_API_KEY` and `ANTHROPIC_AUTH_TOKEN` rests on documentation and code, not on a live run.
+
+## D118 — Antigravity guest agent types with host-run tools (2026-12-25, status: operator ruling 2026-12-25; issue #197)
+
+1. Decision. `carbon`, `neon` and `hydrogen` are native guest types with the same tool ability as the Codex types: the reply names tool calls and the Claude Code host runs them under its own permission checks. For these types this replaces the limit "bounded trusted text review only; no writable workers". The one-off adapter keeps that limit. `helium` and `argon` get no type.
+2. `agy` runs no tool. Each step passes `--sandbox --mode plan` and session-only `--settings` that deny commands, file reads and writes, URL actions and MCP. A step stream with a tool or subagent step is discarded (exit 77).
+3. Grant. A stored per-workspace allow record for `antigravity`, never granted by default, replaces the per-call grant for these types. The machine default scope does not apply.
+4. Data. Each step sends the whole conversation to Google, filtered as for the other stateless guests: instruction files, memory and coordinator history are left out.
+5. Offer. `agy` installed, switch on, record stored. No provider probe. Effort is medium by default.
+6. Limits. No thread is kept, so a session is bounded by the 128,000-byte prompt limit. The deny rules have not been run against a live `agy`, and the tool-step check runs after `agy` has finished.

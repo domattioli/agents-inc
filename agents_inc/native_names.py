@@ -11,6 +11,8 @@ import json
 from pathlib import Path
 
 CODEX_NICKS = ("luna", "sol", "terra", "astra")
+# Gemini models reached through the Antigravity CLI (`agy`) and its own Google sign-in (D118).
+ANTIGRAVITY_NICKS = ("carbon", "neon", "hydrogen")
 RELAY_TYPE = "agents-inc:relay"
 _MODELS_PATH = Path(__file__).resolve().parent / "models.json"
 _ROUTING_PATH = _MODELS_PATH.with_name("routing.json")
@@ -32,7 +34,7 @@ def free_nicknames() -> dict[str, str]:
 
 
 def nicknames() -> tuple[str, ...]:
-    return (*CODEX_NICKS, *free_nicknames())
+    return (*CODEX_NICKS, *ANTIGRAVITY_NICKS, *free_nicknames())
 
 
 def guest_types() -> frozenset[str]:

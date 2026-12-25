@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -19,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .. import native_names
-from . import luna_native, native_http, no_verdict
+from . import antigravity, luna_native, native_http, no_verdict
 from .free_launch import FREE_MODELS
 from .hook import write_setting
 from .paths import InstallPaths
@@ -28,6 +29,14 @@ from .runtime import load_model_map
 FREE_PROVIDERS = ("gemini", "mistral", "openrouter")
 # Providers with a built adapter (native_http.HOSTS). Mistral and OpenRouter come in slice 3.
 BUILT_PROVIDERS = tuple(native_http.HOSTS)
+# D118: carbon, neon and hydrogen through `agy`. A stored per-workspace allow record is required and no machine default
+# can stand in for it. No write directories: the host's own permission checks bound the tools, as for Codex.
+ANTIGRAVITY = "antigravity"
+ANTIGRAVITY_NICKS = native_names.ANTIGRAVITY_NICKS
+ANTIGRAVITY_EFFORT = "medium"
+ANTIGRAVITY_SENDS = ("the conversation on every step (the task, the system prompt, the tool catalog and every tool result, "
+                     "including the contents of files the agent reads), with host session notes left out, to Google")
+GRANT_PROVIDERS = (*FREE_PROVIDERS, ANTIGRAVITY)
 
 
 def _free_nicknames() -> dict[str, dict]:
@@ -45,7 +54,8 @@ CODEX_NICKS = native_names.CODEX_NICKS
 INSTALL_SWITCH_DEFAULT = "on"  # a non-interactive install with no --guest-type choice
 NEW_SESSIONS_NOTE = "applies to new sessions; a running session keeps the agent types it started with"
 # Nickname -> provider and slug.
-NATIVE_MODELS: dict[str, dict] = {**{n: {"provider": "codex", "slug": None} for n in CODEX_NICKS}, **_free_nicknames()}
+NATIVE_MODELS: dict[str, dict] = {**{n: {"provider": "codex", "slug": None} for n in CODEX_NICKS}, **{n: {"provider": ANTIGRAVITY, "slug": f"gemini-4-{n}"} for n in ANTIGRAVITY_NICKS},
+                                  **_free_nicknames()}
 ALLOW_FILE = "native-allow.json"
 DEFAULTS_FILE = "native-defaults.json"
 DEFAULT_SCOPES = ("all", "ask", "none")
@@ -63,6 +73,7 @@ def model(nick: str) -> dict:
     entry = dict(NATIVE_MODELS[nick], nickname=nick)
     # Per model: the context window in models.json (D75 input limit, FREE_MODELS, stays the fallback and the dispatch cap).
     if entry["slug"] in FREE_MODELS: entry["max_input_chars"] = native_names.context_chars(entry["slug"], FREE_MODELS[entry["slug"]].max_input_chars)
+    if entry["provider"] == ANTIGRAVITY: entry["max_input_chars"] = antigravity.MAX_BRIEF
     return entry
 
 
@@ -205,7 +216,7 @@ def _bad_row(row) -> bool:
         return True
     if any(k != "deny" and k.strip().casefold() == "deny" for k in row): return True
     if not _denies(row): return False
-    return row["provider"] not in FREE_PROVIDERS or "\0" in row["workspace"] or not os.path.isabs(row["workspace"])
+    return row["provider"] not in GRANT_PROVIDERS or "\0" in row["workspace"] or not os.path.isabs(row["workspace"])
 
 
 def _load_rows(paths: InstallPaths) -> tuple[list[dict] | None, int | None]:
@@ -296,7 +307,7 @@ def _denies(record: dict) -> bool:
 
 
 def deny(paths: InstallPaths, provider: str, workspace: str) -> dict:
-    if provider not in FREE_PROVIDERS: raise ValueError(f"invalid free provider: {provider!r}")
+    if provider not in GRANT_PROVIDERS: raise ValueError(f"invalid free provider: {provider!r}")
     ws = _canon(workspace)
     if not Path(ws).is_dir(): raise ValueError(f"workspace is not a directory: {workspace}")
     record = {"workspace": ws, "provider": provider, "deny": True}
@@ -306,12 +317,14 @@ def deny(paths: InstallPaths, provider: str, workspace: str) -> dict:
 
 # Workspace authorization (D76, data-model WorkspaceAuthorization).
 def allow(paths: InstallPaths, provider: str, workspace: str, write_dirs: list[str] | None = None, note: str = "") -> dict:
-    if provider not in FREE_PROVIDERS: raise ValueError(f"authorization is for a free provider ({', '.join(FREE_PROVIDERS)}): {provider!r}")
+    if provider not in GRANT_PROVIDERS: raise ValueError(f"authorization is for one of {', '.join(GRANT_PROVIDERS)}: {provider!r}")
+    if provider == ANTIGRAVITY and write_dirs: raise ValueError("--write-dir does not apply to antigravity: the host's permission checks bound its tools")
     ws = _canon(os.path.expanduser(workspace))
     if not Path(ws).is_dir(): raise ValueError(f"workspace is not a directory: {workspace}")
     dirs = [_canon(d if os.path.isabs(d) else os.path.join(ws, d)) for d in (write_dirs or [".scratch"])]
     record = {"workspace": ws, "provider": provider, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "write_dirs": dirs, "note": note}
+    if provider == ANTIGRAVITY: del record["write_dirs"]
     _put_record(paths, record)
     return record
 
@@ -348,7 +361,7 @@ def effective_authorization(paths: InstallPaths, provider: str, cwd: str) -> tup
     records = _covering_records(rows, provider, cwd)
     if any(_denies(r) for r in records): return None, "workspace-deny"
     if records: return records[0], "workspace-record"
-    scope = read_default(paths, provider)
+    scope = read_default(paths, provider) if provider in FREE_PROVIDERS else "ask"
     if scope == "all":
         ws = _canon(cwd)
         return {"workspace": ws, "provider": provider, "write_dirs": [os.path.join(ws, ".scratch")], "source": "install-default"}, "install-default"
@@ -378,6 +391,8 @@ def needs_authorization(nick: str, provider: str, cwd: str, scope: str | None = 
     result = {"status": "needs-authorization", "model": nick, "provider": provider, "workspace": ws, "sends": SENDS,
             "write_dirs": [os.path.join(ws, ".scratch")],
             "allow": f"agents-inc native allow {provider} --workspace {ws}"}
+    if provider == ANTIGRAVITY:
+        result.update(sends=ANTIGRAVITY_SENDS, write_dirs=[])
     if scope == "none": result["machine_default"] = "none"
     if scope == "workspace-deny": result["denied"] = True
     if scope == DAMAGED:
@@ -414,6 +429,7 @@ def status_one(paths: InstallPaths, nick: str, cwd: str = ".") -> dict:
         report = luna_native.status(paths)
         return {**report, "nickname": nick, "provider": "codex", "kind": "thread"}
     if entry["provider"] == "codex": return codex_status(paths, nick)
+    if entry["provider"] == ANTIGRAVITY: return antigravity_status(paths, nick, cwd)
     switch = read_switch(paths, nick)
     has_key = native_http.read_key(paths.home, entry["provider"]) is not None
     probe, probe_reason = probe_state(paths, nick)
@@ -456,6 +472,24 @@ def codex_status(paths: InstallPaths, nick: str) -> dict:
     else: reason = "ready" if catalog == "ok" else "ready; model catalog missing, steps fail until Codex has cached the model"
     return {"nickname": nick, "provider": "codex", "kind": "thread", "slug": slug, "offered": switch == "on" and codex == "ready",
             "reason": reason, "switch": switch, "codex": codex, "catalog": catalog}
+
+
+def antigravity_status(paths: InstallPaths, nick: str, cwd: str = ".") -> dict:
+    """Offered when agy is on PATH, the switch is on and the workspace holds an allow record. Files only: no child
+    process and no provider request; the sign-in and quota are checked at each step."""
+    entry = model(nick)
+    switch, installed = read_switch(paths, nick), shutil.which("agy") is not None
+    record, source = effective_authorization(paths, ANTIGRAVITY, cwd)
+    if switch == "off": reason = f"switched off (agents-inc native on {nick})"
+    elif not installed: reason = "Antigravity agy is not installed"
+    elif source == DAMAGED: reason = damaged_text(paths)
+    elif source == "workspace-deny": reason = "denied for this workspace"
+    elif record is None: reason = f"needs workspace allow: operator runs `agents-inc native allow {ANTIGRAVITY} --workspace {_canon(cwd)}`"
+    else: reason = "ready (workspace record)"
+    return {"nickname": nick, "provider": ANTIGRAVITY, "slug": entry["slug"], "kind": "stateless",
+            "offered": switch == "on" and installed and record is not None, "reason": reason, "switch": switch,
+            "needs_allow": record is None, "authorized": record is not None, "auth_source": source, "tools": True,
+            "max_input_chars": entry["max_input_chars"]}
 
 
 def status_all(paths: InstallPaths, cwd: str = ".") -> dict:
@@ -520,6 +554,7 @@ def end(paths, nick, session, agent, outcome, cwd, usage) -> dict:
 
 
 STEP_TIMEOUT_S = 60.0
+ANTIGRAVITY_TIMEOUT_S = 300.0
 STEP_RETRIES = 3  # rate-limit retries inside one step (waits 2, 5, 12 s; native_http.RETRY_WAITS)
 
 
@@ -542,13 +577,13 @@ def _dump_prompt(paths, nick, prompt, session, agent, env) -> None:
 
 
 def step(paths: InstallPaths, nick: str, cwd: str, prompt: str, timeout: float | None, out=None, err=None,
-         env: dict | None = None, session: str | None = None, agent: str | None = None) -> int:
+         env: dict | None = None, session: str | None = None, agent: str | None = None, effort: str | None = None) -> int:
     """T024: one stateless step. Prompt from the caller (stdin), reply text on stdout, progress lines on stderr. With
     session and agent, one `step` row goes to the agent's run directory events.jsonl (FR-015; no prompt, no reply)."""
     out, err = out or sys.stdout, err or sys.stderr
     seen: dict = {}
     _dump_prompt(paths, nick, prompt, session, agent, os.environ if env is None else env)
-    code = _step(paths, nick, cwd, prompt, timeout, out, err, env, seen)
+    code = _step(paths, nick, cwd, prompt, timeout, out, err, env, seen, effort)
     if session and agent:
         try:
             folder = luna_native._run_dir(paths, session, agent, f"native-runs/{nick}")
@@ -558,7 +593,7 @@ def step(paths: InstallPaths, nick: str, cwd: str, prompt: str, timeout: float |
     return code
 
 
-def _step(paths, nick, cwd, prompt, timeout, out, err, env, seen: dict) -> int:
+def _step(paths, nick, cwd, prompt, timeout, out, err, env, seen: dict, effort: str | None = None) -> int:
     try:
         entry = model(nick)
     except ValueError as exc:
@@ -570,6 +605,8 @@ def _step(paths, nick, cwd, prompt, timeout, out, err, env, seen: dict) -> int:
     if record is None:
         err.write(f"agents-inc native step: {NEEDS_AUTH}: {json.dumps(needs_authorization(nick, provider, cwd, source, paths))}\n")
         return native_http.EXIT_NOT_OFFERED
+    if provider == ANTIGRAVITY:
+        return _antigravity_step(entry, prompt, timeout, effort or ANTIGRAVITY_EFFORT, out, err, seen)
     if provider == "openrouter":
         reset = daily_limit(paths, provider)
         if reset is not None:
@@ -602,6 +639,27 @@ def _step(paths, nick, cwd, prompt, timeout, out, err, env, seen: dict) -> int:
     native_http.progress(err, "usage", usage)
     seen["usage"] = usage
     out.write(native_http.scrub(text, key))
+    out.flush()
+    return 0
+
+
+def _antigravity_step(entry: dict, prompt: str, timeout: float | None, effort: str, out, err, seen: dict) -> int:
+    nick, slug = entry["nickname"], f"{entry['slug']}-{effort}"
+    native_http.progress(err, "record", {"model": nick, "slug": slug, "provider": ANTIGRAVITY})
+    native_http.progress(err, "event", {"kind": "status", "text": f"{nick}: request sent to {slug}"})
+    try:
+        text, raw = antigravity.host_step(slug, prompt, timeout or ANTIGRAVITY_TIMEOUT_S)
+    except antigravity.DelegateError as exc:
+        hint = " (hit a usage or rate limit)" if exc.code == native_http.EXIT_QUOTA else ""
+        err.write(f"agents-inc native step: {exc}{hint}\n")
+        return exc.code
+    # agy counts cached input apart from input_tokens; the loop wants the total with the cached share beside it.
+    cached = raw.get("cache_read_tokens") or 0
+    usage = {"input_tokens": (raw.get("input_tokens") or 0) + cached, "cached_input_tokens": cached,
+             "output_tokens": raw.get("output_tokens") or 0}
+    native_http.progress(err, "usage", usage)
+    seen["usage"] = usage
+    out.write(text)
     out.flush()
     return 0
 
@@ -657,7 +715,7 @@ def run_cli(paths: InstallPaths, args) -> int:
             return 0
         if nick is None: raise ValueError(f"native {verb} needs --model or --provider")
         if verb == "step":
-            return step(paths, nick, args.cwd, sys.stdin.read(), args.timeout, session=args.session, agent=args.agent)
+            return step(paths, nick, args.cwd, sys.stdin.read(), args.timeout, session=args.session, agent=args.agent, effort=args.effort)
         if not args.session or not args.agent: raise ValueError(f"native {verb} needs --session and --agent")
         if verb == "begin":
             code, result = begin(paths, nick, args.session, args.agent, args.cwd, args.task)

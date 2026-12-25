@@ -1,6 +1,17 @@
 # Antigravity Gemini delegates
 
-This opt-in source adapter sends a bounded text subtask through an existing Google OAuth Antigravity login. It never uses an API adapter or selects an Anthropic model. The workspace grant is explicit on each invocation; no install-time choice grants access.
+## Guest agent types
+
+`agents-inc:carbon`, `agents-inc:neon` and `agents-inc:hydrogen` answer as native subagent types with the same tools as the Codex types (D118). The model names tool calls in its reply and the Claude Code host runs them under its own permission checks. `agy` is started with `--sandbox --mode plan` and session-only `--settings` that deny every command, file, URL and MCP action. A reply from a run in which `agy` used a tool or subagent of its own is discarded (exit 77).
+
+- Offer: `agy` installed, the type's switch on, and a stored allow record for the workspace (`agents-inc native allow antigravity --workspace <path>`). No machine-wide default stands in for the record. `agents-inc native deny antigravity --workspace <path>` withdraws it. No provider probe.
+- Each step checks the Google sign-in and quota, then sends the whole conversation: task, system prompt, tool catalog and tool results, without host session notes (instruction files, memory, coordinator history). The limit is 128,000 bytes; a longer prompt is refused.
+- Effort: `medium` unless the host sets `low`, `high` or a level the model has.
+- Not verified against a live `agy`: the deny rules and the `--settings` override. The check for `agy`'s own tool steps runs after `agy` has finished.
+
+## One-off source adapter
+
+This opt-in source adapter sends a bounded text subtask through an existing Google OAuth Antigravity login. It never uses an API adapter or selects an Anthropic model. For this adapter the workspace grant is explicit on each invocation; no install-time choice grants access.
 
 ```bash
 # Set verified absolute paths; PYTHON must be Python 3.11+.
@@ -22,9 +33,9 @@ The adapter launches in an empty temporary directory and sends the explicit brie
 
 - API-key, ADC, cloud-routing and proxy environment variables are not passed. An environment allowlist retains standard host/locale/certificate fields.
 - OAuth login plus quota observations do not prove account-side overage/top-up controls. Confirm the account is subscription-only; stop on quota, do not add Cloud billing.
-- `--sandbox --mode plan` does not establish a tool-free execution boundary. Ambient CLI plugins/settings and read tools may still exist. This first adapter is for bounded trusted text review, not autonomous untrusted code or writable workers. No permission bypass flag is used.
+- `--sandbox --mode plan` does not establish a tool-free execution boundary. Ambient CLI plugins/settings and read tools may still exist. The one-off adapter is for bounded trusted text review, not autonomous untrusted code or writable workers. No permission bypass flag is used.
 - Antigravity may retain conversation data locally or server-side. The adapter's temporary directory cleanup does not erase vendor storage. Do not send credentials or private data outside the authorized workspace scope.
-- Continuation/ACP, dispatch ledger integration, automatic model discovery, richer streaming, and writable delegates are not implemented. This is a source module, not an installed `agents-inc` CLI command.
+- Continuation/ACP, dispatch ledger integration, automatic model discovery, richer streaming, and writable delegates are not implemented in the one-off adapter. It is a source module, not an installed `agents-inc` CLI command.
 
 ## Bounds
 

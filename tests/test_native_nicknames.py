@@ -32,7 +32,7 @@ class Nicknames(unittest.TestCase):
             self.assertIsInstance(MODELS[slug]["vendor"], str)
 
     def test_native_roster_carries_every_free_nickname(self):
-        free = {n: m for n, m in native.NATIVE_MODELS.items() if m["provider"] != "codex"}
+        free = {n: m for n, m in native.NATIVE_MODELS.items() if m["provider"] in native.FREE_PROVIDERS}
         self.assertEqual({n: m["slug"] for n, m in free.items()}, FREE)
         for m in free.values():
             if m["provider"] == "openrouter": self.assertTrue(m["slug"].endswith(":free"))
