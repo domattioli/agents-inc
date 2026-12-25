@@ -6,7 +6,7 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.11.0] — TODO-operator
+## [0.11.0] — 2026-12-24
 
 This release limits what a gate can see and do, and repairs many faults in governed runs, dispatch, the hooks, storage and the Board. Two changes can stop a gate that passed before: gates no longer see your full environment, and a machine without `sandbox-exec` needs your stored consent. Stricter checks can also stop a run or call that passed before; see Breaking. New are native agent types for the Senior, Associate and Junior rungs, a one-message run on a free model, and an example of a gate that catches a planted defect.
 
