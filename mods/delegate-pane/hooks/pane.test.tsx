@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { normalizeView, PANE, recordSpawn } from './register'
-import { agentRows, newState } from './tree'
+import { agentRows, newState, RUN_PANE } from './tree'
 import { mergeAgents, subagentDelegate } from './poll'
 
 type On = Parameters<Parameters<typeof test>[1]>[1]
@@ -35,6 +35,9 @@ type World = {
   // ui.open calls seen, and whether ui.open throws
   opens?: any[]
   openFails?: boolean
+  // ids of the plugin's open panes as the engine lists them (default: the pane is open), and how often a poll listed the agents
+  panes?: string[]
+  polls?: number
 }
 
 // 2099-11-12T12:00:00Z: the session of the fixture runs under mods/delegate-pane/hooks/fixtures/runs starts here.
@@ -57,7 +60,11 @@ async function start($: Dollar, on: On, world: World, now = T0, opts: { begin?: 
     return { value: { isPlaced: true } }
   })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('agent.list', () => ({ value: world.agents as any }))
+  on('ui.panes', () => ({ value: (world.panes ?? [PANE]).map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) as any }))
+  on('agent.list', () => {
+    world.polls = (world.polls ?? 0) + 1
+    return { value: world.agents as any }
+  })
   on('fs.list', (_$, e: any) => {
     if (world.listFails) throw new Error('ENOENT: no such directory')
     const path = below(String(e.path))
@@ -900,6 +907,62 @@ test('role column is dim on running, failed and finished rows; blank for an unkn
   const explore = rows.find(r => r.text.includes('Explore'))
   expect(explore.text.slice(17, 27)).toBe(' '.repeat(10)) // unknown rung: empty column, same width
   await ui.unmount()
+})
+
+// The poll serves the pane alone: nothing else reads its rows, so a closed pane must cost nothing.
+test('the poll runs only while the pane or a run pane is open, and once a second', async ($, on) => {
+  const world: World = { agents: [], dirs: [], files: {}, opens: [], panes: [] }
+  const clock = await start($, on, world)
+  await clock.advance(5000)
+  expect(world.polls ?? 0).toBe(0) // closed since session start: no poll at all
+
+  await $.command.run({ command: 'delegate-pane', args: '', origin: { kind: 'composer' } } as any)
+  expect(world.opens!.length).toBe(1)
+  expect(world.polls).toBe(1) // one at once, so the pane opens with the rows of now
+  world.panes = [PANE]
+  world.agents = [{ id: 'a1', type: 'Explore', description: 'map the store', status: 'running' }]
+  await clock.advance(5000)
+  expect(world.polls).toBe(6)
+  const ui = await $.ui.mount({ ...MOUNT, surface: 'terminal' })
+  expect(await ui.find({ type: 'Button', text: /map the store/ })).toBeTruthy()
+  await ui.unmount()
+
+  world.panes = [RUN_PANE + ABC] // the main pane closed, a run pane still open
+  await clock.advance(2000)
+  expect(world.polls).toBe(8)
+  world.panes = []
+  await clock.advance(5000)
+  expect(world.polls).toBe(8) // both closed: stopped
+
+  await $.command.run({ command: 'delegate-pane', args: '', origin: { kind: 'composer' } } as any)
+  world.panes = [PANE]
+  await clock.advance(3000)
+  expect(world.polls).toBe(12) // opened again: one at once, then one a second
+})
+
+test('closing and opening again within a second leaves one poll, not two', async ($, on) => {
+  const world: World = { agents: [], dirs: [], files: {}, opens: [], panes: [] }
+  const clock = await start($, on, world)
+  const open = () => $.command.run({ command: 'delegate-pane', args: '', origin: { kind: 'composer' } } as any)
+  await open()
+  world.panes = [PANE]
+  await clock.advance(1500)
+  world.panes = []
+  await clock.advance(200) // closed, and no tick has seen it yet
+  await open()
+  world.panes = [PANE]
+  world.polls = 0
+  await clock.advance(5000)
+  expect(world.polls).toBe(5)
+})
+
+test('a second session start in one process leaves one poll, not two', async ($, on) => {
+  const world: World = { agents: [], dirs: [], files: {} }
+  const clock = await start($, on, world)
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  world.polls = 0
+  await clock.advance(5000)
+  expect(world.polls).toBe(5)
 })
 
 // Spec 050 T050: Board is the one registered pane, so the old pane no longer opens itself at session start.

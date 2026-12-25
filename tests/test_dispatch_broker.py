@@ -2,10 +2,14 @@
 from __future__ import annotations
 import contextlib
 import io
+import itertools
 import json
 import os
+import re
 import secrets
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import uuid
@@ -581,10 +585,13 @@ class BrokerTest(unittest.TestCase):
 
     def test_non_broker_launch_keeps_env(self):
         captured = {}
-        with mock.patch.object(dispatch.subprocess, "Popen", side_effect=popen_from_run(
-                lambda argv, **kw: captured.update(kw) or SimpleNamespace(returncode=0, stdout="{}", stderr=""))):
+        # a small fake environment, and a True/False assertion: a failure must never print an environment
+        fake = {"HOME": str(self.root), "PATH": os.environ.get("PATH", ""), dispatch.ALLOW_SANDBOXED_ENV: "1"}
+        with mock.patch.dict(os.environ, fake, clear=True), \
+                mock.patch.object(dispatch.subprocess, "Popen", side_effect=popen_from_run(
+                    lambda argv, **kw: captured.update(kw) or SimpleNamespace(returncode=0, stdout="{}", stderr=""))):
             dispatch.launch("claude", "haiku", "low", self.repo, "p", self.run_dir)
-        self.assertNotIn("env", captured)
+        self.assertTrue("env" not in captured, "a non-broker launch passed its own env instead of the parent's")
 
     @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_sandbox_profile_denies_home_paths(self):
@@ -722,14 +729,17 @@ class BrokerTest(unittest.TestCase):
         done = SimpleNamespace(stdout="OK\n", stderr="", returncode=0)
         m = {"sol": "gpt-5.6-sol"}
         for env in (None, {"PATH": "/usr/bin"}):
-            with mock.patch.object(runtime, "load_model_map", return_value=m), \
+            with mock.patch.dict(os.environ), \
+                    mock.patch.object(runtime, "load_model_map", return_value=m), \
                     mock.patch.object(runtime.subprocess, "run", return_value=done) as sp, \
                     mock.patch.object(runtime.os, "access", return_value=True), \
                     mock.patch.object(runtime.Path, "is_file", return_value=True), \
                     contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME"):
+                    os.environ.pop(name, None)  # with a key set, the run builds its own env
                 runtime.run_codex("sol", "medium", self.repo, io.StringIO("p"), SimpleNamespace(codex_path="/x/codex"),
                                   {"gpt-5.6-sol": ["medium"]}, no_tools=True, env=env)
-            self.assertEqual(sp.call_args.kwargs["env"], env)
+            self.assertTrue(sp.call_args.kwargs["env"] == env, "the run did not pass the env it was given")
 
     @unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
     def test_child_usage_error_is_status_2(self):
@@ -1073,6 +1083,145 @@ class WorkerGitTest(unittest.TestCase):
             self.assertNotEqual(run("/bin/ls", str(self.b / "workers")).returncode, 0)
             self.assertEqual(run("/bin/cat", str(self.child / "snapshot.json")).returncode, 0)
             self.assertNotEqual(run("/usr/bin/touch", str(self.child / "snapshot.json")).returncode, 0)
+
+
+@unittest.skipIf(os.name == "nt", "broker dispatch requires POSIX locking or sandbox profiles")
+class CodexWorkerGitTest(unittest.TestCase):
+    """#114, the Codex side of #103: git works in the TMPDIR of a broker Codex Worker, and the run dir stays closed."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.home = self.root / "home"
+        (self.home / ".codex").mkdir(parents=True)
+        (self.home / ".codex" / "auth.json").write_text("SECRET auth", encoding="utf-8")
+
+    def _in_worker(self, cwd: Path, run_dir: Path, check, codex: str = "/opt/x/bin/codex"):
+        """Start a broker Codex Worker through the real launch code; check(argv) takes the place of `codex exec`."""
+        from agents_inc.install import runtime
+        child = run_dir / "workers" / "w1"
+        child.mkdir(parents=True)
+        cwd.mkdir(exist_ok=True)
+        (child / "snapshot.json").write_text("{}", encoding="utf-8")
+        (child / "pre_dispatch_snapshot.py").write_text("# snap", encoding="utf-8")
+        ran, failed = [], []
+
+        def fake_codex(argv, *_a, **_kw):
+            ran.append(argv)
+            try:
+                check(argv)
+            except AssertionError as exc:  # the worker scope reports any exception by name only
+                failed.append(exc)
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        with mock.patch.object(cli, "_paths", return_value=SimpleNamespace(receipt=self.root / "r", current=self.root)), \
+                mock.patch.object(cli, "_efforts", return_value={"m": ["high"]}), \
+                mock.patch("agents_inc.install.receipt.InstallReceipt.load",
+                           return_value=SimpleNamespace(codex_path=codex)), \
+                mock.patch.object(runtime, "load_model_map", return_value={"terra": "m"}), \
+                mock.patch.object(runtime, "_run_with_deadline", side_effect=fake_codex), \
+                mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            os.environ.pop("CODEX_HOME", None)
+            if not Path(codex).exists():
+                real_is_file, real_access = Path.is_file, os.access
+                for patch in (mock.patch.object(Path, "is_file", lambda p: str(p) == codex or real_is_file(p)),
+                              mock.patch.object(runtime.os, "access", lambda p, m: str(p) == codex or real_access(p, m))):
+                    patch.start()
+                    self.addCleanup(patch.stop)
+            rc, crash = dispatch._in_worker_scope(run_dir, "w1", io.StringIO(), lambda: dispatch.launch(
+                "codex", "terra", "high", cwd, "p", child, codex_write=True)["rc"])
+        if failed:
+            raise failed[0]
+        self.assertIsNone(crash)
+        self.assertEqual(len(ran), 1, rc)
+
+    @staticmethod
+    def _tmpdir(argv) -> Path:
+        key = "shell_environment_policy.set.TMPDIR="
+        return Path(json.loads(next(a for a in argv if a.startswith(key))[len(key):]))
+
+    @staticmethod
+    def _grants(argv) -> dict:
+        body = next(a for a in argv if ".filesystem={" in a).split(".filesystem={", 1)[1]
+        return dict(re.findall(r'"([^"]+)"="(\w+)"', body))
+
+    def test_no_denied_folder_above_the_tmpdir_of_a_codex_worker(self):
+        run_dir, seen = self.root / "run", {}
+
+        def check(argv):
+            tmp = self._tmpdir(argv)
+            seen.update(tmp=tmp, mode=tmp.stat().st_mode & 0o777, grants=self._grants(argv))
+        self._in_worker(self.root / "cwd", run_dir, check)
+        grants, real = seen["grants"], Path(os.path.realpath(seen["tmp"]))
+        self.assertEqual(grants[str(real)], "write")
+        self.assertEqual([str(p) for p in real.parents if grants.get(str(p)) == "none"], [])
+        self.assertEqual(seen["mode"], 0o700)
+        self.assertFalse(seen["tmp"].exists())  # removed after the turn, as before
+
+    def test_codex_worker_grants_in_the_run_dir_are_the_two_snapshot_files(self):
+        run_dir, seen = self.root / "cwd" / "run", {}
+        self._in_worker(self.root / "cwd", run_dir, lambda argv: seen.update(self._grants(argv)))
+        self.assertEqual(seen[str(run_dir)], "none")
+        child = run_dir / "workers" / "w1"
+        self.assertEqual({k: v for k, v in seen.items() if k.startswith(f"{run_dir}/")},
+                         {str(child / "snapshot.json"): "read", str(child / "pre_dispatch_snapshot.py"): "read"})
+
+    def test_tool_tmp_parent_keeps_tmpdir_unless_denied(self):
+        from agents_inc.install.runtime import tool_tmp_parent
+        run_dir, link = self.root / "run", self.root / "link"
+        (run_dir / "tmp").mkdir(parents=True)
+        link.symlink_to(run_dir)
+        env = {"TMPDIR": str(run_dir / "tmp")}
+        self.assertEqual(tool_tmp_parent(env, ()), env["TMPDIR"])
+        self.assertEqual(tool_tmp_parent(env, (self.root / "ru",)), env["TMPDIR"])  # a name prefix is no parent
+        for denied in (run_dir, run_dir / "tmp", link):
+            self.assertEqual(tool_tmp_parent(env, (denied,)), tempfile.gettempdir())
+        self.assertEqual(tool_tmp_parent({"TMPDIR": str(link / "tmp")}, (run_dir,)), tempfile.gettempdir())
+        self.assertEqual(tool_tmp_parent(None, (run_dir,)), tempfile.gettempdir())
+        self.assertEqual(tool_tmp_parent(env, (Path("/"),)), env["TMPDIR"])  # no candidate is open
+
+    @unittest.skipUnless(shutil.which("codex"), "codex CLI not installed")
+    @unittest.skipIf(sys.platform == "darwin" and os.environ.get("AGENTS_INC_LIVE_CODEX_SANDBOX") != "1",
+                     "macOS: set AGENTS_INC_LIVE_CODEX_SANDBOX=1 outside any other sandbox")
+    def test_git_works_under_codex_worker_profile_and_secrets_stay_denied(self):
+        """Runs plain commands under `codex sandbox` with the Worker's own flags. No model call and no login."""
+        codex = os.path.realpath(shutil.which("codex"))
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "CODEX_HOME": str(self.root / "codex-home")}
+        Path(env["CODEX_HOME"]).mkdir()
+
+        def sandbox(flags, cwd, *cmd):
+            return subprocess.run([codex, "sandbox", *flags, "--", *cmd], cwd=cwd, env=env, capture_output=True,
+                                  text=True, encoding="utf-8", timeout=60, check=False)
+        probe = sandbox([], self.root, "/bin/echo", "ok")  # Codex defaults, so a fault in our profile cannot skip the test
+        if probe.returncode != 0:
+            self.skipTest("codex sandbox cannot start here: " + probe.stderr.strip()[-300:])
+        for name, run_name in (("beside", "run-beside"), ("inside", "inside/run")):  # run dir outside and inside cwd
+            cwd, run_dir = self.root / name, self.root / run_name
+            (run_dir / "workers" / "w0").mkdir(parents=True)
+            secrets_ = [run_dir / "run.json", run_dir / "workers" / "w0" / "report.md", cwd / ".env", cwd / "sub" / "x.pem",
+                        self.home / ".codex" / "auth.json"]
+            (cwd / "sub").mkdir(parents=True, exist_ok=True)
+            for path in secrets_:
+                path.write_text(f"SECRET {path.name}", encoding="utf-8")
+
+            def check(argv, cwd=cwd, run_dir=run_dir, secrets_=secrets_):
+                flags = [f for flag, value in itertools.pairwise(argv) if flag == "-c" and value.startswith(
+                    ("default_permissions", "permissions.", "shell_environment_policy.")) for f in (flag, value)]
+                repo = self._tmpdir(argv) / "repo"
+                for cmd in (["init", "-q", str(repo)], ["-C", str(repo), "add", "-A"],
+                            ["-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "t"]):
+                    got = sandbox(flags, cwd, "/usr/bin/git", *cmd)
+                    self.assertEqual(got.returncode, 0, got.stderr)
+                for path in secrets_:
+                    got = sandbox(flags, cwd, "/bin/cat", str(path))
+                    self.assertNotEqual(got.returncode, 0, path)
+                    self.assertNotIn("SECRET", got.stdout + got.stderr)
+                    sandbox(flags, cwd, "/bin/sh", "-c", 'echo changed >> "$1"; rm -f "$1"', "sh", str(path))
+                    self.assertEqual(path.read_text(encoding="utf-8"), f"SECRET {path.name}")
+                self.assertNotEqual(sandbox(flags, cwd, "/usr/bin/touch", str(run_dir / "new")).returncode, 0)
+                self.assertFalse((run_dir / "new").exists())
+            with self.subTest(run_dir=name):
+                self._in_worker(cwd, run_dir, check, codex)
 
 
 @unittest.skipIf(os.name == "nt", "broker locks require POSIX flock")

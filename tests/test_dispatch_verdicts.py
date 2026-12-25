@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from agents_inc.install import dispatch
+from agents_inc.install import dispatch, live_events
 from tests.test_dispatch_grants import GOOD_REPORT, GrantsBase, PASS, setUpModule, tearDownModule  # noqa: F401
 
 NO_GRILL = GOOD_REPORT.replace("GRILL: none. ", "")  # one format fault: the grill element is missing
@@ -478,6 +478,78 @@ class NoChangesTest(VerdictBase):
     def test_read_task_without_changes_is_unchanged(self):
         code, out, spec = self._go([{"argv": PASS}], FILES_IN_SCOPE=self.SCOPE, TASK_ACCESS="read")
         self.assertNotEqual(spec["reason"], "no-changes", out)
+
+
+@unittest.skipIf(os.name == "nt", "dispatch lifecycle, process groups, or POSIX file modes required")
+class OutputPipeLeftOpenTest(VerdictBase):
+    """A process the delegate started that still holds an output pipe can still write: such a run is never green."""
+
+    def _dispatch_leaving(self, *own_session, rc=0):
+        """A delegate that reports and ends, leaving one holder per flag. The holders end by themselves."""
+        def fake(kind, model, effort, cwd, prompt, run_dir, *_, **__):
+            code = ("import subprocess\n"
+                    + "".join(f"subprocess.Popen(['/bin/sleep', '6'], start_new_session={own})\n" for own in own_session)
+                    + f"print({GOOD_REPORT!r}, end='')\nraise SystemExit({rc})")
+            proc = subprocess.Popen([sys.executable, "-c", code], cwd=str(cwd), stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                    start_new_session=True)
+            code_, out, err = live_events._stream_run(proc, "", 20)
+            return {"rc": code_, "stdout": out, "stderr": err, "argv": ["x"], "session_id": "s"}
+
+        with mock.patch.object(dispatch, "launch", side_effect=fake):
+            code, out, _ = self._main("--slots", str(self._slots(GATES=[{"argv": PASS}])), "--model", "sonnet",
+                                      "--cwd", str(self.repo), "--run-dir", str(self.runs))
+        spec = self._spec()
+        return (code, spec["outcome"], spec.get("reason")), out
+
+    def test_a_holder_outside_the_group_ends_unverified(self):
+        got, out = self._dispatch_leaving(True)
+        self.assertEqual(got, (4, "unverified", "output-pipe-left-open"), out)
+
+    def test_a_clean_resume_of_such_a_run_stays_unverified(self):
+        got, out = self._dispatch_leaving(True)
+        self.assertEqual(got, (4, "unverified", "output-pipe-left-open"), out)
+        run = self._run_dir()
+        with mock.patch.object(dispatch, "launch", side_effect=self._fake()):
+            code, out, _ = self._main("--resume", run.name, "--message", "go on", "--run-dir", str(self.runs))
+        spec = self._spec()
+        self.assertEqual((code, spec["outcome"], spec.get("reason")), (4, "unverified", "output-pipe-left-open"), out)
+
+    def test_a_stopped_holder_leaves_the_run_green(self):
+        got, out = self._dispatch_leaving(False)
+        self.assertEqual(got, (0, "green", None), out)
+
+    def test_one_stopped_and_one_left_holder_ends_unverified(self):
+        got, out = self._dispatch_leaving(False, True)
+        self.assertEqual(got, (4, "unverified", "output-pipe-left-open"), out)
+
+    def test_a_cancel_after_the_pipes_are_closed_ends_cancelled(self):
+        # The cancel is raised where the runner waits for the live view; no signal is sent.
+        def fake(kind, model, effort, cwd, prompt, run_dir, *_, **__):
+            code = "import subprocess\nsubprocess.Popen(['/bin/sleep', '6'])\nprint('a')"
+            proc = subprocess.Popen([sys.executable, "-c", code], cwd=str(cwd), stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                    start_new_session=True)
+            live_events._stream_run(proc, "", 20, lambda line: None)
+
+        real, calls = live_events._Viewer.close, []
+
+        def cancel_once(viewer, wait):
+            calls.append(wait)
+            if len(calls) == 1:
+                raise dispatch.Cancelled("SIGTERM")
+            return real(viewer, wait)
+
+        with mock.patch.object(dispatch, "launch", side_effect=fake), \
+                mock.patch.object(live_events._Viewer, "close", cancel_once):
+            code, out, _ = self._main("--slots", str(self._slots(GATES=[{"argv": PASS}])), "--model", "sonnet",
+                                      "--cwd", str(self.repo), "--run-dir", str(self.runs))
+        spec = self._spec()
+        self.assertEqual((code, spec["outcome"]), (130, "cancelled"), f"{spec.get('reason_detail')} {out}")
+
+    def test_a_red_run_keeps_its_reason(self):
+        got, out = self._dispatch_leaving(True, rc=7)
+        self.assertEqual(got, (1, "red", "rc-nonzero"), out)
 
 
 if __name__ == "__main__":

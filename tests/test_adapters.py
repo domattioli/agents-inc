@@ -1,6 +1,12 @@
 # tests/test_adapters.py
 import os
+import subprocess
+import sys
+import tempfile
+import time
 import unittest
+from pathlib import Path
+from unittest import mock
 from agents_inc.adapters import claude, codex
 from agents_inc.adapters.base import run_worker
 from codex_testkit import CODEX_EXECUTABLE as CODEX_EXECUTABLE_PATH
@@ -39,6 +45,70 @@ class AdapterTest(unittest.TestCase):
     def test_run_worker_quota_pattern_pauses(self):
         r = run_worker(["sh", "-c", "echo 'rate limit exceeded' >&2; exit 1"], "")
         self.assertEqual(r.status, "paused")
+
+    def test_run_worker_keeps_an_answer_with_a_bad_utf8_byte(self):
+        r = run_worker([sys.executable, "-c", r"import sys; sys.stdout.buffer.write(b'caf\xe9 ok')"], "")
+        self.assertEqual((r.status, r.output), ("returned", "caf\ufffd ok"))
+
+    @unittest.skipIf(os.name == "nt", "file modes do not stop a start on Windows")
+    def test_run_worker_reports_a_cli_that_cannot_start(self):
+        with tempfile.TemporaryDirectory() as d:
+            cli = Path(d) / "cli"
+            cli.write_text("not executable", encoding="utf-8")
+            r = run_worker([str(cli)], "")
+        self.assertEqual((r.status, r.output, r.exit_code), ("failed", "", 126))
+        self.assertIn("WB_CLI_NOT_STARTED", r.stderr)
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX only")
+    def test_run_worker_stops_the_child_of_a_cli_wrapper(self):
+        # An npm-installed CLI is a wrapper that starts the real program. Killing only the wrapper leaves the
+        # real program at work, and it goes on using the subscription.
+        def stopped(pid):
+            stat = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True, encoding="utf-8").stdout.strip()
+            return not stat or stat.startswith("Z")
+
+        for stop in ("timeout", "ctrl-c"):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as d:
+                pid_file = Path(d) / "pid"
+                cmd = ["sh", "-c", 'sleep 60 & echo "$!" > "$0.tmp" && mv "$0.tmp" "$0"; wait', str(pid_file)]
+                if stop == "timeout":
+                    r = run_worker(cmd, "", timeout=2)
+                    self.assertEqual((r.status, r.stderr, r.exit_code), ("failed", "timeout", 124))
+                else:
+                    def interrupt(*_args, **_kwargs):
+                        while not pid_file.exists():
+                            time.sleep(0.02)
+                        raise KeyboardInterrupt
+                    with mock.patch.object(subprocess.Popen, "communicate", interrupt), \
+                            self.assertRaises(KeyboardInterrupt):
+                        run_worker(cmd, "")
+                pid = pid_file.read_text(encoding="utf-8").strip()
+                try:
+                    deadline = time.monotonic() + 5
+                    while not stopped(pid) and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    self.assertTrue(stopped(pid), "the wrapper's child is still running")
+                finally:
+                    subprocess.run(["kill", "-9", pid], capture_output=True)
+
+    def _failing_cli(self, stdout, stderr):
+        code = "import sys; print(sys.argv[1]); print(sys.argv[2], file=sys.stderr); sys.exit(1)"
+        return run_worker([sys.executable, "-X", "utf8", "-c", code, stdout, stderr], "").status
+
+    def test_run_worker_pauses_on_the_limit_messages_of_claude(self):
+        # `claude -p` prints its limit on stdout, also when a warning goes to stderr.
+        for message in ("You've hit your session limit \u00b7 resets 8:10pm",
+                        "You've hit your limit \u00b7 resets 3pm",
+                        "5-hour limit reached \u2219 resets 3pm",
+                        "Claude AI usage limit reached|1760000000",
+                         "Claude usage limit reached. Your limit will reset at 3pm", "API Error: 429 rate_limit_error"):
+            for warning in ("", "warning: no stdin data received"):
+                with self.subTest(message=message, warning=warning):
+                    self.assertEqual(self._failing_cli(message, warning), "paused")
+
+    def test_run_worker_reads_429_only_as_a_whole_number(self):
+        self.assertEqual(self._failing_cli("", "API Error: 429"), "paused")
+        self.assertEqual(self._failing_cli("", "TypeError at bundle.js line 14291"), "failed")
 
     def test_codex_cmd_has_isolated_cwd_and_no_env(self):
         cmd = codex.build_cmd("gpt-5.4-mini", CODEX_EXECUTABLE, cwd="/tmp/x")

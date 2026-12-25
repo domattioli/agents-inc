@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 from .paths import codex_home
-from .live_events import _stream_run
+from .live_events import STDERR_NOTES, _stream_run
 from .read_denylist import DENY_PATHS_ENV, SECRET_READ_GLOBS, encode_deny_paths, override_deny_paths
 
 import json
@@ -141,9 +141,13 @@ def tools_for(model: str, no_tools: bool = False, tools: bool = False) -> bool:
 
 
 def _toml_key(path) -> str:
+    """Profile key of one exact path. Codex reads a key with * ? [ ] as a glob, so a "none" on a folder named `[id]`
+    would deny nothing, and it takes no "read" or "write" on a glob at all; such a path is refused like one that TOML
+    cannot hold. In such an exact key, braces and `!` are read as part of the name; in a key that already is a glob,
+    `{a,b}` means either name (seen with codex-cli 0.179.0 on macOS)."""
     text = os.path.realpath(str(path))
-    if any(ch in text for ch in ('"', "\\", "\n")):
-        raise ValueError(f"path not expressible in permission profile: {text!r}")
+    if any(ch in text for ch in ('"', "\\", "\n", "*", "?", "[", "]")):
+        raise ValueError(f'path not expressible in permission profile (no quote, backslash, newline or * ? [ ]): {text!r}')
     return f'"{text}"'
 
 
@@ -160,6 +164,7 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     D51: with write_dir (the Lead's run directory), write goes to write_dir/inbox only; write_dir and cwd stay
     read, so run.json, workers/ and results are broker-owned. Without it, --write grants cwd (legacy)."""
     home = Path(home or Path.home())
+    _toml_key(home)  # the deny keys under home are built from it
     grants ={'":minimal"': "read", _toml_key("/opt/homebrew"): "read", _toml_key("/tmp"): "read",
               _toml_key("/private/tmp"): "read",
               _toml_key("/System/Library/Perl"): "read",  # /usr/bin/shasum and other perl tools need libperl
@@ -168,6 +173,8 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
         grants[_toml_key("/")] = "read"
         real_home = Path(os.path.realpath(home))
         for name in PARITY_HOME_DENY:
+            if name.endswith("*") and "{" in str(real_home):  # in a glob key, braces are alternatives
+                raise ValueError(f"path not expressible in permission profile (no {{ in the home path): {str(real_home)!r}")
             grants[f'"{real_home}/{name}"' if name.endswith("*") else _toml_key(real_home / name)] = "none"
         # A CODEX_HOME outside ~/.codex holds auth.json too; deny it unless it is cwd or a granted folder (sol D93 review).
         custom = os.environ.get("CODEX_HOME")
@@ -216,13 +223,76 @@ def permission_profile(cwd: Path, write: bool, home: Path | None = None,
     return grants
 
 
+# What the Codex special path ":minimal" makes readable on Linux.
+LINUX_MINIMAL_READ = ("/bin", "/sbin", "/usr", "/etc", "/lib", "/lib64", "/nix/store", "/run/current-system/sw")
+
+
+def codex_program_paths(executable: Path) -> list[Path]:
+    """The Codex program files a Linux sandbox must see, because Codex starts itself again inside it. npm and pnpm:
+    the `codex*` packages beside the launcher in `@openai`, links resolved. Any other install: the file itself."""
+    real = Path(os.path.realpath(executable))
+    scope = next((p for p in real.parents if p.name == "@openai"), None)
+    return [real] if scope is None else sorted({Path(os.path.realpath(p)) for p in scope.glob("codex*")})
+
+
+def linux_grants(grants: dict[str, str], cwd: Path, executable: Path | None = None) -> dict[str, str]:
+    """Rewrite permission_profile() for the Linux sandbox of Codex (bubblewrap); without this no tool command starts
+    there. Proved with codex-cli 0.179.0:
+    - A glob under `/` stops every command ("cannot be safely expanded"), so the secret globs cannot guard a whole
+      readable disk. The D93 read on `/` is dropped, and /tmp with it, and the globs guard cwd. What stays readable:
+      cwd, the system folders of ":minimal", the Codex program and the single grants.
+    - A `none` below another `none` stops every command ("Read-only file system"), so only the upper one stays.
+    - A `none` hides every read grant below it. One that no readable folder holds is dropped when a grant is below
+      it: the sandbox starts empty, so the rest of that folder stays invisible."""
+    real_cwd = Path(os.path.realpath(cwd))
+    out = {k: v for k, v in grants.items() if v != "none"}
+    if real_cwd != Path("/") and out.pop('"/"', None):
+        for name in ("/tmp", "/private/tmp"):
+            if Path(os.path.realpath(name)) != real_cwd:
+                out.pop(_toml_key(name), None)
+    for program in () if executable is None else codex_program_paths(executable):
+        out.setdefault(_toml_key(program), "read")
+    named = {Path(k.strip('"')): v for k, v in out.items() if k.startswith('"/')}
+    readable = [*named, *map(Path, LINUX_MINIMAL_READ)]
+
+    def held(path: Path) -> bool:
+        return any(path.is_relative_to(folder) for folder in readable)
+
+    def covered(path: Path) -> bool:
+        """An upper `none` hides path, and no write grant between the two opens the folder again."""
+        return any(path.is_relative_to(wall) and not any(
+            v == "write" and p.is_relative_to(wall) and path.is_relative_to(p) for p, v in named.items())
+            for wall in walls)
+
+    def mask(path: Path) -> Path:
+        """In a writable folder Codex masks the first missing part of a denied path, and fails when it masks one twice."""
+        if any(v == "write" and path.is_relative_to(p) for p, v in named.items()):
+            return next((p for p in [*reversed(path.parents), path] if not os.path.lexists(p)), path)
+        return path
+
+    walls: list[Path] = []
+    for path in sorted(mask(Path(k.strip('"'))) for k, v in grants.items() if v == "none" and "*" not in k):
+        opened_below = any(p != path and p.is_relative_to(path) for p in named)
+        if not covered(path) and (held(path) or not opened_below):
+            walls.append(path)
+            out[f'"{path}"'] = "none"
+    for glob in (k.strip('"') for k, v in grants.items() if v == "none" and "*" in k):
+        if glob.startswith("/**/"):
+            out[f'"{str(real_cwd).rstrip("/")}{glob}"'] = "none"
+        elif held(Path(glob).parent):
+            out[f'"{glob}"'] = "none"
+    return out
+
+
 def permission_args(cwd: Path, write: bool, home: Path | None = None, write_dir: Path | None = None,
                     extra_deny: tuple = (), extra_read: tuple = (), network: bool = False,
-                    extra_write: tuple = (), read_parity: bool = False) -> list[str]:
-    """network (#66): opt-in outbound access for tool commands; off unless asked."""
-    body = ", ".join(f"{k}={chr(34)}{v}{chr(34)}"
-                     for k, v in permission_profile(cwd, write, home, write_dir, extra_deny, extra_read,
-                                                    extra_write, read_parity).items())
+                    extra_write: tuple = (), read_parity: bool = False, executable: Path | None = None) -> list[str]:
+    """network (#66): opt-in outbound access for tool commands; off unless asked. executable: the Codex program, which
+    the Linux sandbox must be able to read."""
+    grants = permission_profile(cwd, write, home, write_dir, extra_deny, extra_read, extra_write, read_parity)
+    if sys.platform.startswith("linux"):
+        grants = linux_grants(grants, cwd, executable)
+    body = ", ".join(f"{k}={chr(34)}{v}{chr(34)}" for k, v in grants.items())
     return (["-c", f'default_permissions="{PROFILE}"', "-c", f"permissions.{PROFILE}.filesystem={{{body}}}"]
             + (["-c", f"permissions.{PROFILE}.network={{enabled=true}}"] if network else []))
 
@@ -560,7 +630,8 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
         # Broker Worker without a shell tool (luna): emit the deny profile too, so the D51 promise holds on every rung.
         # `-s` is dropped here only: a sandbox_mode override silently replaces default_permissions (proved 2026-10-04);
         # the profile grants cwd read (no D93 read parity: a tool-free run reads no files) and shell_tool stays off.
-        argv = ([str(executable), "exec", "-m", slug] + common + permission_args(cwd, False, extra_deny=extra_deny)
+        argv = ([str(executable), "exec", "-m", slug] + common
+                + permission_args(cwd, False, extra_deny=extra_deny, executable=executable)
                 + no_tool_args(host_tools, slug, host_catalog))
     elif not tools:
         argv = [str(executable), "exec", "-m", slug, "-s", "read-only"] + common + no_tool_args(host_tools, slug, host_catalog)
@@ -578,7 +649,7 @@ def build_codex_argv(executable: Path, model: str, effort: str, cwd: Path, suppo
                 + tmp_env
                 + permission_args(cwd, write, write_dir=write_dir, extra_deny=extra_deny, extra_read=extra_read,
                                   network=network, extra_write=() if tool_tmp is None else (tool_tmp,),
-                                  read_parity=read_parity)
+                                  read_parity=read_parity, executable=executable)
                 + (lead_args(model, lead_dir, None, lead_home, home_repo) if lead_dir is not None else []))
     if no_extensions and tools:  # non-git read-only run: no plugin, app or sub-agent tool (tool-free runs have NO_TOOL_ARGS)
         argv += EXTENSION_OFF_ARGS
@@ -622,8 +693,12 @@ def build_codex_resume_argv(executable: Path, thread_id: str, message: str, mode
 
 
 # One quota/rate-limit pattern for run_codex and for `agents-inc dispatch` (which adds the Claude phrases).
-QUOTA_PATTERN = r"usage limit|rate limit|too many requests|\b429\b|model is at capacity"
+LIMIT_PATTERN = r"usage limit|rate limit|too many requests|\b429\b"
+QUOTA_PATTERN = LIMIT_PATTERN + "|model is at capacity"
 QUOTA_RE = re.compile(QUOTA_PATTERN, re.IGNORECASE)
+# D116: Codex also prints "Selected model is at capacity" for a try that it repeats. After a finished reply (exit 0 and
+# some text) that line alone is no pause, so finished runs are matched against this pattern without it.
+LIMIT_RE = re.compile(LIMIT_PATTERN, re.IGNORECASE)
 
 
 def kill_and_reap(proc) -> None:
@@ -638,20 +713,23 @@ def kill_and_reap(proc) -> None:
         pass
 
 
-def _run_with_deadline(argv, prompt, env, timeout_s, extra, on_line=None, on_start=None) -> subprocess.CompletedProcess:
+def _run_with_deadline(argv, prompt, env, timeout_s, extra, on_line=None, on_start=None, on_end=None,
+                       every_line=False) -> subprocess.CompletedProcess:
     """Run argv in its own session; on expiry kill the whole group and return rc 124. Any other exception during
     the run (KeyboardInterrupt included) kills the group and reaps the child before it propagates.
     on_line (spec 027): called with each stdout line as it arrives; the returned stdout is still the full text.
-    on_start(pid): told the child's pid (the process group leader) once it runs."""
+    on_start(pid): told the child's pid (the process group leader) once it runs. on_end() and every_line: see
+    _stream_run."""
     proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-                            env=env, start_new_session=True, **extra)
-    rc, out, err = _stream_run(proc, prompt, timeout_s, on_line, on_start=on_start)  # kills and reaps on any exception
+                            errors="replace", env=env, start_new_session=True, **extra)
+    rc, out, err = _stream_run(proc, prompt, timeout_s, on_line, on_start=on_start, on_end=on_end,
+                               every_line=every_line)  # kills and reaps on any exception
     return subprocess.CompletedProcess(argv, rc, out or "", err)
 
 
-def _run_streaming(argv, prompt, env, extra, on_line, on_start=None) -> subprocess.CompletedProcess:
+def _run_streaming(argv, prompt, env, extra, on_line, on_start=None, **hooks) -> subprocess.CompletedProcess:
     """The no-deadline run with a line callback (spec 027)."""
-    return _run_with_deadline(argv, prompt, env, None, extra, on_line, on_start)
+    return _run_with_deadline(argv, prompt, env, None, extra, on_line, on_start, **hooks)
 
 
 # Opt-in subscription billing boundary (run_codex subscription_only=True). The keys go into the isolated home's
@@ -672,12 +750,27 @@ def chatgpt_login_refusal(executable: Path, env: dict, cwd: Path, timeout_s: flo
         sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: `codex login status` timed out; no prompt sent\n")
         return 124
     lines = [line.strip() for line in f"{result.stdout}\n{result.stderr or ''}".splitlines() if line.strip()]
-    # Codex warns on stderr for a CODEX_HOME under the temp directory; warnings are the only other lines accepted.
-    said = [line for line in lines if not line.startswith("WARNING:")]
+    # Codex warns on stderr for a CODEX_HOME under the temp directory; warnings are the only other lines accepted
+    # from it. The runner's own notes are not Codex's words.
+    said = [line for line in lines if not line.startswith("WARNING:") and line not in STDERR_NOTES]
     if result.returncode != 0 or said != [CHATGPT_LOGIN_LINE]:
         sys.stderr.write("agents-inc run: WB_SUBSCRIPTION_LOGIN: Codex did not confirm a ChatGPT login; no prompt sent\n")
         return 3
     return None
+
+
+def tool_tmp_parent(env: dict | None, denied: tuple = ()) -> str | None:
+    """Folder that holds the temp dir of the tool commands: TMPDIR of env, or the system temp folder when TMPDIR is
+    missing or at or below a denied path. A broker Worker's TMPDIR is below the broker run directory, which the
+    profile maps to `none`. Codex has no metadata-only level, so on macOS its sandbox also refuses lstat on the
+    folders above the temp dir, and git stops there (#114, the Codex side of #103)."""
+    wanted = (env or {}).get("TMPDIR")
+    walls = [Path(os.path.realpath(p)) for p in denied]
+    for folder in (wanted, tempfile.gettempdir(), "/tmp"):
+        if folder and os.path.isdir(folder) and not any(
+                Path(os.path.realpath(folder)).is_relative_to(wall) for wall in walls):
+            return folder
+    return wanted if wanted and os.path.isdir(wanted) else None  # every candidate is denied: keep the old place
 
 
 def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, supported_efforts: dict[str, list[str]],
@@ -687,7 +780,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
               resume_thread: str | None = None, worker: tuple | None = None, extra_read: tuple = (),
               network: bool = False, timeout_s: float | None = None, on_line=None, host_tools: bool = False,
               on_start=None, no_extensions: bool = False, read_parity: bool = False,
-              subscription_only: bool = False) -> int:
+              subscription_only: bool = False, on_end=None, every_line: bool = False) -> int:
     """subscription_only: run in an isolated home forced to the ChatGPT login and the openai provider, with a scrubbed
     env, and send no prompt unless `codex login status` confirms that login (exit 3 otherwise).
     timeout_s: kill the child's process group after that many seconds and return 124 (None: no deadline).
@@ -749,9 +842,7 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     out_dir = tool_tmp = None
     try:
         if tools:  # #66: tool commands get their own writable temp dir (heredocs, scratch files)
-            tmp_root = (env or {}).get("TMPDIR")
-            tool_tmp = Path(tempfile.mkdtemp(prefix="agents-inc-tool-tmp-",
-                                             dir=tmp_root if tmp_root and os.path.isdir(tmp_root) else None))
+            tool_tmp = Path(tempfile.mkdtemp(prefix="agents-inc-tool-tmp-", dir=tool_tmp_parent(env, extra_deny)))
         if json_mode:  # the -o file goes to the Worker TMPDIR under the broker, else a private temp dir
             tmp_root = (env or {}).get("TMPDIR")
             out_dir = Path(tempfile.mkdtemp(prefix="agents-inc-codex-out-",
@@ -798,6 +889,14 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             refusal = chatgpt_login_refusal(executable, env, cwd, timeout_s)
             if refusal is not None:
                 return refusal  # the finally block removes the isolated home
+        from .. import worker_keys  # API keys reach Codex only when the settings file lists them
+        key_base = os.environ if env is None else env
+        if stop := worker_keys.blocked("codex", key_base):
+            sys.stderr.write(worker_keys.blocked_message("codex", stop) + "\n")
+            return 126
+        withheld_keys = worker_keys.withheld("codex", key_base)
+        if any(name in key_base for name in worker_keys.WITHHELD):  # else None still means "inherit"
+            env = worker_keys.env_for("codex", key_base)
         prompt = prompt_stream.read()  # text, never the stream: StringIO has no fileno
         extra = {}
         if resume_thread is not None:
@@ -818,9 +917,10 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
             argv[-1:-1] = SUBSCRIPTION_ARGS  # before the "-" or PROMPT positional, on start and resume alike
         line_cb = on_line if json_mode else None  # Lead runs (no --json) get lifecycle events only
         if timeout_s:
-            result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start)
+            result = _run_with_deadline(argv, prompt, env, timeout_s, extra, line_cb, on_start, on_end=on_end,
+                                        every_line=every_line)
         elif line_cb is not None:
-            result = _run_streaming(argv, prompt, env, extra, line_cb, on_start)
+            result = _run_streaming(argv, prompt, env, extra, line_cb, on_start, on_end=on_end, every_line=every_line)
         else:
             result = subprocess.run(
                 argv,
@@ -870,14 +970,18 @@ def run_codex(model: str, effort: str, cwd: Path, prompt_stream, receipt, suppor
     sys.stderr.write(result.stderr)
     if json_errors:
         sys.stderr.write("\n".join(json_errors) + "\n")
+    if withheld_keys and (result.returncode != 0 or not stdout.strip()):
+        sys.stderr.write(worker_keys.note(withheld_keys) + "\n")
     sys.stderr.flush()
 
     # Check for usage/rate limit errors only in ERROR lines
+    finished = result.returncode == 0 and bool(stdout.strip() or (host_tools and _said_something(result.stdout)))
+    limit_re = LIMIT_RE if finished else QUOTA_RE
     for line in result.stderr.split('\n') + json_errors:
         stripped = line.lstrip()
         if stripped.startswith('ERROR:'):
             # Case-insensitive regex match for rate limit patterns
-            if QUOTA_RE.search(stripped):
+            if limit_re.search(stripped):
                 # Extract retry time from this ERROR line
                 match = re.search(r'try again at ([^\.\n]+)', line)
                 retry_time = match.group(1) if match else "unknown"
@@ -1060,10 +1164,16 @@ class BurnWatch:
         self._buf = b""
         self._path = None
         self._done = threading.Event()
+        self._signal = threading.Lock()  # the pid is not cleared between its check and its use
         self._thread = threading.Thread(target=self._loop, daemon=True)
 
     def on_start(self, pid: int) -> None:
         self.pid = pid
+
+    def ended(self) -> None:
+        """The process was reaped: its number may be reused, so it is never signalled again."""
+        with self._signal:
+            self.pid = None
 
     def on_line(self, line: str) -> None:
         if self.tid is None:
@@ -1111,13 +1221,14 @@ class BurnWatch:
                     self.feed(data)
                 except OSError:
                     pass
-        if self.tripped is not None and self.pid is not None:
-            try:
-                os.killpg(self.pid, signal.SIGKILL)
-                self.killed = True
-            except (ProcessLookupError, PermissionError):
-                pass
-            return True
+        with self._signal:
+            if self.tripped is not None and self.pid is not None:
+                try:
+                    os.killpg(self.pid, signal.SIGKILL)
+                    self.killed = True
+                except (ProcessLookupError, PermissionError):
+                    pass
+                return True
         return False
 
     def _loop(self) -> None:
@@ -1152,11 +1263,11 @@ def run_codex_thread(thread_file: Path, *args, **kwargs) -> int:
         if watch is not None: watch.on_line(line)
 
     if watch is not None:
-        kwargs["on_start"] = watch.on_start
+        kwargs["on_start"], kwargs["on_end"] = watch.on_start, watch.ended
         watch.start()
     try:
         rc = run_codex(*args, thread_out=None if known else thread_out, resume_thread=known or None,
-                       on_line=on_line, **kwargs)
+                       on_line=on_line, every_line=True, **kwargs)  # the reader of the events needs each one
     finally:
         if watch is not None: watch.stop()
     if watch is not None and watch.killed:

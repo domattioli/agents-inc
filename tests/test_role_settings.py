@@ -94,11 +94,20 @@ class OverrideTest(_Home):
         self.assertIn("Junior (haiku, luna) may write when authorized by the task and scoped permissions", text)
         self.assertNotIn("Junior (haiku, luna) is read-only", text)
 
-    def test_executive_may_write(self):
-        self.roles(executive_judgment_only=False)
+    def test_executive_may_write_by_default(self):
+        """D115: the session may write when a brief costs more than the edit."""
+        self.assertIs(role_defaults.load(None)["executive_judgment_only"], False)
         text = "\n".join(self.body())
         self.assertIn("judgment first", text)
+        self.assertIn("may write itself when a brief costs more than the edit", text)
         self.assertNotIn("judgment only", text)
+
+    def test_setting_brings_back_judgment_only(self):
+        self.roles(executive_judgment_only=True)
+        text = "\n".join(self.body())
+        self.assertIn("judgment only", text); self.assertIn("delegate all writing", text)
+        self.assertNotIn("judgment first", text)
+        self.assertEqual(role_defaults.rung_roles(role_defaults.load(self.paths.settings))["executive"], "judgment only")
 
     def test_no_native_small_edit_preserves_dispatch_preference(self):
         self.roles(native_small_edit=False)
@@ -269,19 +278,39 @@ class SetSurfaceTest(_Home):
         self.assertIn("small_task_calls", err.getvalue())
 
 
+class _ReadRoles:
+    """Role values that note which items the block reads. Any other use than roles[key] fails."""
+    def __init__(self, values): self.values, self.read = values, set()
+
+    def __getitem__(self, key):
+        self.read.add(key)
+        return self.values[key]
+
+
 class BlockSizeTest(unittest.TestCase):
     def test_heading_plus_at_most_five_lines_under_every_valid_setting(self):
+        """Every combination is resolved. The block is rendered once per set of the values it reads: it is the same text
+        for combinations that differ only in an item it does not read, such as the 1,000 values of free_diff_lines."""
         keys = list(role_defaults.DEFAULTS)
         grid = [list(role_defaults.CHOICES[k]) for k in keys]
-        for combo in itertools.product(*grid):
-            roles = role_defaults.resolve({"roles": dict(zip(keys, combo))})
-            with mock.patch.object(role_defaults, "load", return_value=roles):
-                lines = block_text(InstallPaths.for_home(Path("/home/u").absolute())).splitlines()
-            body = lines[lines.index(BEGIN) + 1:lines.index(END)]
-            self.assertTrue(body[0].startswith("## agents-inc delegation"))
-            self.assertLessEqual(len(body[1:]), 5, combo)
-            self.assertNotIn("", body)
-            self.assertTrue(all("\n" not in line for line in body))
+        paths = InstallPaths.for_home(Path("/home/u").absolute())
+        read, rendered = [], set()  # the items any render has read so far; the values of these items already rendered
+        with mock.patch.object(role_defaults, "load") as load:  # one patch for the grid: patching costs more than a render
+            for combo in itertools.product(*grid):
+                roles = role_defaults.resolve({"roles": dict(zip(keys, combo))})
+                if tuple([roles[k] for k in read]) in rendered:
+                    continue
+                load.return_value = seen = _ReadRoles(roles)
+                lines = block_text(paths).splitlines()
+                body = lines[lines.index(BEGIN) + 1:lines.index(END)]
+                self.assertTrue(body[0].startswith("## agents-inc delegation"))
+                self.assertLessEqual(len(body[1:]), 5, combo)
+                self.assertNotIn("", body)
+                self.assertTrue(all("\n" not in line for line in body))
+                if not seen.read <= set(read):  # one more item matters: the values noted without it prove nothing
+                    read, rendered = sorted(seen.read.union(read)), set()
+                rendered.add(tuple([roles[k] for k in read]))
+        self.assertTrue(rendered)
 
 
 if __name__ == "__main__":

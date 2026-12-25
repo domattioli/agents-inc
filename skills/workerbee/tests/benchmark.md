@@ -27,6 +27,8 @@ that were right.
 
 | Version | Date | Metric | Baseline | Observed | Delta | Evidence |
 |---|---|---|---|---|---|---|
+| v1.5.1 | 2026-12-23 | `bytes_read_to_reach_the_end_of_hard_stops_and_cost_discipline` | 44,983 | 2,510 | -42,473 | byte offsets in the two versions of SKILL.md; the headline metric is not measured for this version |
+| v1.5.0 | 2026-12-23 | `skills_loaded_to_find_one_bridge_command` | 2 (`workerbee`, then `codex-bridge`) | 1 (`workerbee`, one reference file) | -1 | counted from the two skill texts, not from sessions; the headline metric is not measured for this version |
 | v1.1.4 | 2026-09-18 | `dispatch_prompts_written_for_sub-3-call_tasks` | not-measured (gate did not exist in this copy pre-port) | not-measured | not-measured | Step 0 gate ported from upstream fork (2026-09-18 batch dispatch session), no counter wired here yet — track next session with the gate active |
 | v1.0 | 2026-09-05 | `unverified_delegate_claims_accepted_per_session` | 3 (pre-harness, same session) | 0 (post-harness) | -3 | session 33338e35; see below |
 

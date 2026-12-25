@@ -79,7 +79,7 @@ RULES: dict[str, dict] = {
                       "remove the web promise and inline the fetched text in INPUTS, or dispatch to a Claude or Codex rung"),
     "free-run-precheck": _r("capability", "a free run passes its precheck before any provider call", "fix the named input or route and rerun"),
     "resume-refused": _r("capability", "a resume needs a recorded session and a --message", "agents-inc dispatch --resume <run-dir> --message <text>"),
-    "slots-unreadable": _r("render", "--slots names a readable JSON object", "agents-inc dispatch --print-template shows a valid slots file"),
+    "slots-unreadable": _r("render", "--slots names a readable JSON object", "write one JSON object to <repo>/.scratch/<task>/slots.json, in a git-ignored .scratch; agents-inc dispatch --print-template shows a valid file"),
     "slot-missing": _r("render", "every required slot is present and non-empty", "agents-inc dispatch --print-template shows every slot"),
     "placeholder-unfilled": _r("render", "no {{NAME}} placeholder may remain after render", "fill the named slot in the slots file"),
     "schema-invalid": _r("render", "the slots file matches dispatch_record.v1 (types and allowed values)",
@@ -157,9 +157,8 @@ def format_refusal(rule_id: str, summary: str, fix: str, value) -> str:
     text = value if isinstance(value, str) else str(hide(value))
     text = " ".join(text.split())
     text = re.sub(r"(?i)(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|xox[bap]-[A-Za-z0-9-]{8,}|bearer\s+[^\s'\"]+|(?:api[_-]?key|token|secret|password|passwd|authorization|auth|credentials?)['\"]?\s*[=:]\s*(?:\"[^\"]*\"|'[^']*'|\S+))", "[secret hidden]", text)
-    raw = text.encode("utf-8")
-    if len(raw) > 200:
-        text = raw[:197].decode("utf-8", "ignore") + "..."
+    raw = text.encode("utf-8", "replace")  # half an emoji (a lone surrogate) becomes "?"
+    text = raw.decode("utf-8") if len(raw) <= 200 else raw[:197].decode("utf-8", "ignore") + "..."
     return f"refused: {rule_id} ({summary})\nvalue: {text}\nfix: {fix}"
 
 

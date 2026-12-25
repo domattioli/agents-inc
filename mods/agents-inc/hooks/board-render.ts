@@ -20,6 +20,8 @@ export const HINT = 'click here to use keys'
 const ALIAS_W = 8
 const TASK_W = 13
 
+// The host refuses the whole pane when a text child holds a control character. Each one becomes a blank.
+export const printable = (s: string): string => s.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
 export const plain = (line: Line): string => line.map(s => s.t).join('')
 export const plainBoard = (r: Rendered): string[] => [...r.lines.map(plain), ...(r.footer ? ['', r.footer] : [])]
 
@@ -65,7 +67,7 @@ function row(s: Entry['section'], e: Entry, n: number, width: number, selected: 
   if (s === 'team') return [{ t: clip(`${selected ? '▸ ' : ''}${e.glyph} ${e.alias.padEnd(NAME_W)}${e.note}`, width), color: e.glyph === '!' ? 'yellow' : undefined, dim: e.glyph === '◌' || undefined }]
   if (s === 'needs') return [{ t: clip(`${lead}${n} ${e.note}`, width), color }]
   if (s === 'fyi') return [{ t: clip(`${lead}· ${e.note}`, width) }]
-  const head = `${lead}${e.glyph} ${e.alias.padEnd(ALIAS_W)}`
+  const head = `${lead}${e.glyph} ${e.alias.padEnd(ALIAS_W - 1)} ` // a name longer than its column still keeps one blank
   const room = Math.max(0, width - head.length)
   const task = `${e.task.padEnd(TASK_W)} `
   const tail = clip(task + e.note, room)

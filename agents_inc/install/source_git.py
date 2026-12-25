@@ -20,16 +20,16 @@ KEEP_ENV = ("GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")  # 
 RELEASE_WORKTREE = ("To develop on a machine that runs the install, install from a release worktree: "
                     "git worktree add <path> <tag>, then agents-inc repair --source <path>.")
 
-def _run(source: Path, *argv: str) -> subprocess.CompletedProcess:
+def _run(source: Path, *argv: str, run=None) -> subprocess.CompletedProcess:
     """git in source with no inherited GIT_* variable that redirects the repo (GIT_DIR, GIT_INDEX_FILE, ...); only the
-    config-file selectors in KEEP_ENV pass through. Launch failure is RuntimeError."""
+    config-file selectors in KEEP_ENV pass through. Launch failure is RuntimeError. run: the runner of a time budget."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in KEEP_ENV}
-    try: return subprocess.run(["git", "--no-optional-locks", "-C", str(source), *argv], env=env, capture_output=True,
+    try: return (run or subprocess.run)(["git", "--no-optional-locks", "-C", str(source), *argv], env=env, capture_output=True,
                                text=True, timeout=60, stdin=subprocess.DEVNULL, check=False, encoding="utf-8")
     except (OSError, subprocess.SubprocessError) as exc: raise RuntimeError(f"git {argv[0]}: {exc}") from exc
 
-def _git(source: Path, *argv: str) -> str:
-    done = _run(source, *argv)
+def _git(source: Path, *argv: str, run=None) -> str:
+    done = _run(source, *argv, run=run)
     if done.returncode != 0: raise RuntimeError(f"git {argv[0]} failed ({done.returncode}): {done.stderr.strip()}")
     return done.stdout
 
@@ -37,12 +37,12 @@ def is_git_checkout(source: Path) -> bool:
     """A `.git` entry at the source root: a directory, or a file for a linked worktree."""
     return (Path(source) / ".git").exists()
 
-def source_state(source: Path) -> dict | None:
+def source_state(source: Path, run=None) -> dict | None:
     """{"head": sha, "clean": bool} for a git checkout; None for any other source or any git failure."""
     if not is_git_checkout(source): return None
     try:
-        head = _git(source, "rev-parse", "--verify", "HEAD^{commit}").strip()
-        dirty = _git(source, "status", "--porcelain", "--untracked-files=normal", "--", *BUNDLE_PATHS).strip()
+        head = _git(source, "rev-parse", "--verify", "HEAD^{commit}", run=run).strip()
+        dirty = _git(source, "status", "--porcelain", "--untracked-files=normal", "--", *BUNDLE_PATHS, run=run).strip()
     except RuntimeError: return None
     return {"head": head, "clean": not dirty} if head else None
 
@@ -59,12 +59,12 @@ def load_record(state_dir: Path) -> dict | None:
             and isinstance(data.get("release"), str) and data["release"]): return data
     return None  # also a record without `release` from before it was added: the caller compares digests
 
-def bundle_changed_since(source: Path, sha: str) -> bool | None:
+def bundle_changed_since(source: Path, sha: str, run=None) -> bool | None:
     """True when HEAD's bundle paths differ from sha's, False when they match, None when sha no longer exists (the
     caller compares digests). RuntimeError when git cannot run or cannot read HEAD."""
-    if _git(source, "rev-parse", "--verify", "HEAD^{commit}").strip() == sha: return False
-    if _run(source, "rev-parse", "--verify", "--quiet", sha + "^{commit}").returncode != 0: return None
-    done = _run(source, "diff-tree", "--quiet", sha, "HEAD", "--", *BUNDLE_PATHS)  # plumbing: no user diff settings
+    if _git(source, "rev-parse", "--verify", "HEAD^{commit}", run=run).strip() == sha: return False
+    if _run(source, "rev-parse", "--verify", "--quiet", sha + "^{commit}", run=run).returncode != 0: return None
+    done = _run(source, "diff-tree", "--quiet", sha, "HEAD", "--", *BUNDLE_PATHS, run=run)  # plumbing: no user diff settings
     if done.returncode in (0, 1): return done.returncode == 1
     raise RuntimeError(f"git diff-tree failed ({done.returncode}): {done.stderr.strip()}")
 

@@ -59,7 +59,9 @@ class TransactionJournal:
             # A crash between mutation and applied-marker leaves intent=false.
             # Revert only when the on-disk result proves our mutation happened.
             proven = op.get("applied") or (op.get("operation") == "symlink" and target.is_symlink() and os.readlink(target) == op.get("result")) \
-                or (op.get("operation") == "file" and _file_matches(target, op.get("result")))
+                or (op.get("operation") == "file" and _file_matches(target, op.get("result"))) \
+                or (op.get("operation") == "unlink" and not os.path.lexists(target)) \
+                or (op.get("operation") == "receipt" and predecessor is not None)  # a backup of the same file: safe to put back
             if not proven: continue
             if op.get("operation") == "file":
                 # predecessor is a byte-exact backup path, or None when the file did not exist.

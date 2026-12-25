@@ -1,0 +1,6 @@
+{
+  "name": "delegate-pane",
+  "version": "0.6.0",
+  "description": "A pane for the delegates of a Claude Code session. This mod adds nothing to Codex.",
+  "hooks": { "hooks": {} }
+}

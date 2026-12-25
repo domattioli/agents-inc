@@ -1,10 +1,12 @@
 """Host hook entry points. Advisory, except the FR-002 persona deny and the opt-in agent gate deny; never break a session, always exit 0."""
 from __future__ import annotations
-import hashlib, json, os, re, sys, tempfile, time
+import codecs, hashlib, json, os, re, stat, sys, tempfile, time
 from datetime import datetime
+from pathlib import Path
 from .. import role_defaults
 from .. import native_names
-from .doctor import check_install, format_age
+from .budget import Budget
+from .doctor import GIT_FAILED, NOT_RUN, OUT_OF_TIME,check_install, format_age
 from . import rules
 from .paths import InstallPaths
 
@@ -29,6 +31,13 @@ AGENT_TOOLS = {"Agent", "Task"}
 AGENT_GATE_ENV = "AGENTS_INC_AGENT_GATE"
 AGENT_GATE_MODES = ("enforce", "advisory", "off")
 GATE_ALLOW = frozenset({"Explore", "Plan", "claude-code-guide", "statusline-setup"})
+# The one allowlisted type that may also run in the background: the scout for searches (it has Bash), under its exact
+# name, in a call that sets nothing but these fields. A call with any other field (a tool set, a permission mode) keeps
+# the foreground rule. For this type a call is in the foreground only when run_in_background is exactly false.
+GATE_BACKGROUND = "Explore"
+GATE_BACKGROUND_FIELDS = frozenset({"description", "prompt", "subagent_type", "run_in_background", "model", "effort"})
+# Limits on reading agent files, so the gate answers within the 5 s hook limit.
+AGENT_FILE_LIMIT, AGENT_FILE_BYTES, AGENT_SCAN_SECONDS = 2000, 65536, 2.0
 # The agents-inc mod's native agent types run a Codex model through `agents-inc run` (spec 028): the persona name is
 # the true model and the call is agents-inc's own route, so neither the FR-002 deny nor the gate applies. The relay type
 # only holds `mcp__agents-inc__run`, so a description such as "Astra analyze" names the model it really runs. Exact names,
@@ -39,15 +48,18 @@ GATE_ALLOW = frozenset({"Explore", "Plan", "claude-code-guide", "statusline-setu
 NATIVE_TYPES = native_names.guest_types() | {native_names.RELAY_TYPE}
 GATE_DENY_REASON = ("agents-inc agent gate: this Agent/Task call is blocked (subagent_type: {subagent}; background: {background}). "
                     "Enforce mode allows {allowed} in the foreground and registered agents-inc types. "
-                    "Respect this denial and continue independent authorized work.")
+                    "{note}Respect this denial and continue independent authorized work.")
 FAN_OUT = "agents-inc: fan-out"
 INFLIGHT_TTL_S = 7200  # a spawn that never reports done stops warning after 2 h
 DISPATCH_RE = re.compile(r"agents-inc\s+dispatch|\b(?:gask|mask|oask|agent)\.sh\b|\bcodex\s+exec\b")
 DELEGATE_RE = re.compile(r"\Amcp__.*__DelegateAgent\Z")
 QUICKREF_HEADER = "agents-inc quickref (skills/workerbee/QUICKREF.md, loaded once per session):"
 
+SESSION_START_BUDGET_S = 6.0  # the hosts stop the hook after 10 s (host_wiring.add_hooks); the rest is process start, imports and local file checks
+
 def session_start(paths: InstallPaths, host: str) -> str:
-    report = check_install(paths)
+    budget = Budget(SESSION_START_BUDGET_S)
+    report = check_install(paths, budget=budget)
     status = "READY" if report.ready else (" ".join(report.codes) or "NOT READY (not tested now: " + ", ".join(report.untested) + ")")
     skill = paths.current / "skills/workerbee/QUICKREF.md"
     # Native Agent calls need a short reminder. Only governed dispatch gets the full reference.
@@ -67,6 +79,11 @@ def session_start(paths: InstallPaths, host: str) -> str:
     for item in report.items:  # FR-030: a stored value is never printed as current
         if item.tested == "record":
             text += f" {item.name}: {item.result} was read from a stored record, not verified now, {format_age(item.age or 0)}."
+    # A skipped required check is named in the sentence above, except beside a failure: then it is named here.
+    skipped = [item for item in report.items if item.detail in (NOT_RUN, OUT_OF_TIME, GIT_FAILED)]
+    if all(item.detail == NOT_RUN for item in skipped): skipped = []  # left out by design: every session would say it
+    not_run = [item.name for item in skipped if not item.required or report.codes]
+    if not_run: text += f" Not tested at session start: {', '.join(not_run)}; `agents-inc doctor` tests them."
     for warning in report.warnings:
         # An install made --without-codex reports WB_CLI_NOT_FOUND as a warning; say what it means so a session
         # does not read "CLI not found" as "dispatch is broken" and avoid it.
@@ -82,9 +99,11 @@ def session_start(paths: InstallPaths, host: str) -> str:
         text += (' WB_SANDBOX_EXCLUDE_MISSING: a sandboxed Bash cannot start a dispatch. Ask the operator once, before the'
                  ' first dispatch, to run `agents-inc repair --yes`, which adds "agents-inc dispatch *" and the other narrow entries to'
                  ' sandbox.excludedCommands in ~/.claude/settings.json.')
-    from .update_check import notice  # at most one PyPI request a day; silent on any failure
-    update = notice(paths.state)
+    from .update_check import OPT_OUT, notice  # at most one PyPI request a day; silent on any failure
+    update, finished = budget.call(lambda: notice(paths.state))
     if update: text += " " + update + " Tell the operator once; do not update without their go-ahead."
+    elif not finished and os.environ.get(OPT_OUT, "").strip() in ("", "0"):
+        text += " The update check did not finish at session start."
     if host == "claude":
         return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})
     return text
@@ -138,7 +157,8 @@ def _nudge_text(paths: InstallPaths, payload: dict) -> str:
 def _is_dispatch(payload: dict) -> bool:
     tool = str(payload.get("tool_name") or "")
     if tool in AGENT_TOOLS or DELEGATE_RE.match(tool): return True
-    return tool == "Bash" and bool(DISPATCH_RE.search(str(_tool_input(payload).get("command") or "")))
+    command = str(_tool_input(payload).get("command") or "")
+    return tool == "Bash" and bool(DISPATCH_RE.search(command)) and not _only_mentions(command)
 
 def _quickref_text(paths: InstallPaths, payload: dict) -> str:
     """Once per session, on the first dispatch-shaped call; a missing file yields a note, never an error."""
@@ -244,12 +264,12 @@ def _parse(s: str, i: int, mode: str):
     backtick). Raises ValueError on an unterminated quote. A heuristic, not a full shell grammar."""
     cmds, ops, subs, cur = [], [], [], []
     word, depth, pending, delim, target, n = None, 0, [], None, False, len(s)
-    herestr = False
+    herestr = newline = False  # newline: a line ended after a command or operator; it counts as `;` only when more follows
     def end_word():
         nonlocal word, delim, target, herestr
         if word is None: return
         if target:  # a redirection operand or heredoc delimiter: data, not a word of the command
-            target = False; _REDIR_TARGETS.append(word)
+            target = False; word.op = ops[-1] if mode == "" and ops else ""; _REDIR_TARGETS.append(word)
             if delim is not None: pending.append((word.text, delim, word.quoted, cur)); delim = None
             elif herestr: _HEREDOC_BODIES.append((cur, word.text))
         else: cur.append(word)
@@ -262,11 +282,12 @@ def _parse(s: str, i: int, mode: str):
         cur = []
     while i < n:
         c = s[i]
+        if newline and c not in " \t\n#": ops.append(";"); newline = False
         if (mode == "tick" and c == "`") or (mode == "paren" and c == ")" and depth == 0):
             end_cmd(); return (cmds, ops, subs), i + 1
         if c in " \t": end_word(); i += 1
         elif c == "\n":
-            end_cmd(); ops.append(";"); i += 1
+            end_cmd(); newline = bool(cmds or ops); i += 1
             if pending: i = _heredocs(s, i, pending, subs); pending = []
         elif c == "#" and word is None:
             i = s.find("\n", i)
@@ -381,6 +402,13 @@ def _data_only(level, command: str) -> bool:
         if not allowed(rest): return False
     return all(_data_only(sub, command) for sub in subs) and all(allowed(owner) for owner, _ in _HEREDOC_BODIES)
 
+def _only_mentions(command: str) -> bool:
+    """True when every command in the call only reads or prints text (grep, cat, git log) and none is the launcher."""
+    _FLAGS.clear(); _HEREDOC_BODIES.clear(); _REDIR_TARGETS.clear()
+    try: level, _ = _parse(command, 0, "")
+    except (ValueError, RecursionError): return False
+    return _data_only(level, command) and not any(_words_dispatch(words) for words in level[0])
+
 def _read_only_launcher(words: list) -> bool:
     if len(words) != 3 or any(w.quoted or w.expands for w in words): return False
     return (os.path.basename(words[0].text) == "agents-inc" and
@@ -395,16 +423,16 @@ def _words_dispatch(words: list) -> bool:
     return (len(words) >= 2 and os.path.basename(words[0].text) == "agents-inc"
             and words[1].text in ("dispatch", "run", "luna"))
 
-def _script_runs_dispatch(script: str) -> str:
+def _script_runs_dispatch(script: str, could_hide: bool = True) -> str:
     """Judge a script string run by eval or sh -c: "" when it only mentions agents-inc, else the offending element.
     Any executed dispatch/run/luna inside denies, compound or not (D72). An unparsable string falls back to the
-    raw-substring rule."""
+    raw-substring rule. An expanded word counts only when the call names agents-inc somewhere (could_hide)."""
     script = _unquote(script)
     try:
         level, _ = _parse(script, 0, "")
     except ValueError:
         return "unparsable script string" if COMPOUND_DISPATCH_RE.search(script) else ""
-    found, ran, _ = _judge(level, True)
+    found, ran, _ = _judge(level, could_hide)
     if found: return found
     return "executed dispatch in script string" if ran else ""
 
@@ -414,8 +442,8 @@ def _judge(level, could_hide: bool) -> tuple[str, bool, bool]:
     dispatch = env_prefix = False
     for words in cmds:
         rest, skipped = list(words), 0
-        while rest and rest[0].assign: rest.pop(0); skipped += 1
-        while rest and rest[0].text in _KEYWORD_HEADS: rest.pop(0)
+        # An assignment may also follow a keyword (`do p=$(dirname x)`): it is not the command word.
+        while rest and (rest[0].assign or rest[0].text in _KEYWORD_HEADS): skipped += bool(rest.pop(0).assign)
         if not rest: continue
         if could_hide:
             if rest[0].expands or "\n" in rest[0].text: return f"expanded command word {rest[0].text!r}", False, False
@@ -441,7 +469,7 @@ def _judge(level, could_hide: bool) -> tuple[str, bool, bool]:
             if c_at is not None and c_at + 1 < len(wrapped):  # words after the script are positional parameters, not code
                 script = wrapped[c_at + 1]
                 if script.expands and "agents-inc" in "".join(w.text for w in wrapped): return f"{name} -c string", False, False
-                if _script_runs_dispatch(script.text): return f"{name} -c string", False, False
+                if _script_runs_dispatch(script.text, could_hide): return f"{name} -c string", False, False
         if os.path.basename(rest[0].text) == "agents-inc" and not rest[0].expands and len(rest) > 1 and rest[1].expands:
             return "unparsed: expanded subcommand word", False, False
         if _words_dispatch(rest) and not _read_only_launcher(rest):
@@ -628,17 +656,114 @@ def write_setting(paths: InstallPaths, key: str, value: object) -> None:
     finally:
         if os.path.exists(raw): os.unlink(raw)
 
+_NAME_KEY_RE = re.compile(r"""\A\s*(["']?)name\1\s*:(?=\s|\Z)(.*)""")
+
+def _may_name(line: str, name: str) -> bool:
+    """True when this frontmatter line sets `name` to the given name, or to a value that one line does not show."""
+    match = _NAME_KEY_RE.match(line)
+    if match is None: return False
+    value = re.sub(r"(?:\A|\s)#.*", "", match.group(2)).strip()
+    if not value or value[0] in ">|&*!{[" or "\\" in value: return True  # block, anchor, tag or escape
+    if value[0] in "\"'" and (len(value) < 2 or value[-1] != value[0]): return True  # quote closed on a later line
+    return value.strip("\"'").strip() == name
+
+def _plain_key(text: str) -> bool:
+    """False when the key of this line cannot be told from the line alone: a complex key, tag, anchor, alias or merge,
+    or a quoted key that is escaped or ends on a later line."""
+    if text[0] in "?!&*<{[": return False
+    if text[0] not in "\"'": return True
+    key = re.match(r"""(["'])(.*?)\1\s*:""", text)
+    return key is not None and "\\" not in key.group(2)
+
+def _front_matter_names(lines: list, name: str) -> bool:
+    """True when the top-level `name` of this frontmatter is, or may be, the given name. Nested keys do not count.
+    A frontmatter that is not a plain block mapping is not read, so it counts."""
+    top = None
+    for line in lines:
+        if line.rstrip() == "---": break  # an indented `---` belongs to a value
+        text = line.lstrip()
+        if not text or text.startswith("#"): continue
+        indent = len(line) - len(text)
+        if top is None:
+            if text[0] in "{[!&*?|>": return True
+            top = indent
+        if indent <= top and (not _plain_key(text) or _may_name(line, name)): return True
+    return False
+
+def _agent_files(folder: Path, deadline: float):
+    """Every .md file below folder, linked subfolders included; raises OSError when a folder cannot be listed and
+    TimeoutError past the deadline."""
+    def failed(error: OSError):
+        if not isinstance(error, (FileNotFoundError, NotADirectoryError)): raise error
+    seen = set()
+    for top, folders, files in os.walk(folder, onerror=failed, followlinks=True):
+        real = os.path.realpath(top)
+        if real in seen: folders.clear(); continue
+        seen.add(real)
+        if time.monotonic() > deadline: raise TimeoutError
+        yield from (Path(top) / file for file in files if file.lower().endswith(".md"))
+
+def _agent_file_cause(file: Path, name: str) -> str:
+    """Why this agent file may redefine the name, else "". Only a regular file is opened, and only its start is read."""
+    if not stat.S_ISREG(os.stat(file).st_mode): return f"{file} is not a regular file"
+    with open(file, "rb") as handle:
+        data = handle.read(AGENT_FILE_BYTES)
+    cut = len(data) == AGENT_FILE_BYTES
+    text = codecs.getincrementaldecoder("utf-8")().decode(data, final=not cut)  # a cut may split a character
+    lines = re.split(r"\r\n?|\n", text.lstrip("\ufeff"))  # form feed and U+2028 do not end a line
+    if lines[0].strip() != "---": return ""
+    closed = any(line.rstrip() == "---" for line in lines[1:])
+    if _front_matter_names(lines[1:], name) or (cut and not closed): return f"the agent file {file} may redefine {name}"
+    return ""
+
+def _redefined_by(paths: InstallPaths, name: str, cwd: object) -> str:
+    """Why this name may not mean the built-in type, else "". A user or project agent file that may carry the name makes
+    Claude Code run that definition, with its own tools. A missing working folder, or a file or folder that cannot be
+    read, counts too. The gate checks user and project agent files only."""
+    where = "the agent folders"
+    try:
+        if not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd):
+            return "the call names no usable working folder, so agent files cannot be checked"
+        roots = [Path(os.environ.get("CLAUDE_CONFIG_DIR") or paths.home / ".claude")]
+        for start in (cwd, os.environ.get("CLAUDE_PROJECT_DIR")):
+            if start: roots += [folder / ".claude" for folder in (Path(start), *Path(start).parents)]
+        deadline, count = time.monotonic() + AGENT_SCAN_SECONDS, 0
+        for root in roots:
+            where = root / "agents"
+            for file in _agent_files(root / "agents", deadline):
+                where, count = file, count + 1
+                if count > AGENT_FILE_LIMIT: return "there are too many agent files to check"
+                if time.monotonic() > deadline: raise TimeoutError
+                cause = _agent_file_cause(file, name)
+                if cause: return cause
+        return ""
+    except TimeoutError:
+        return "checking the agent files took too long"
+    except Exception as error:
+        return f"{getattr(error, 'filename', None) or where} cannot be read"
+
 def gate_deny(paths: InstallPaths, payload: object) -> str:
-    """Second blocking path: under mode 'enforce', only foreground allowlisted subagent types pass. Fails open."""
+    """Second blocking path: under mode 'enforce', only foreground allowlisted subagent types pass, and the built-in
+    Explore type also in the background. Fails open."""
     try:
         if not isinstance(payload, dict) or payload.get("tool_name") not in AGENT_TOOLS: return ""
         tool_input = payload.get("tool_input")
         if not isinstance(tool_input, dict) or agent_gate_mode(paths)[0] != "enforce": return ""
-        subagent, background = tool_input.get("subagent_type"), tool_input.get("run_in_background") is True
+        subagent, flag = tool_input.get("subagent_type"), tool_input.get("run_in_background")
+        background = flag is not False if subagent == GATE_BACKGROUND else flag is True
         if isinstance(subagent, str) and subagent in GATE_ALLOW and not background: return ""
+        note = ""
+        if subagent == GATE_BACKGROUND:
+            extra = ", ".join(sorted(str(key) for key in tool_input.keys() - GATE_BACKGROUND_FIELDS))
+            cause = (f"the call also sets {extra[:200]}" if extra
+                     else _redefined_by(paths, subagent, payload.get("cwd")))
+            if not cause: return ""
+            if background: note = (f"{subagent} was refused in the background because {cause}. "
+                                   "A call with run_in_background set to false is a foreground call. ")
         if _is_native(tool_input): return ""
-        reason = GATE_DENY_REASON.format(subagent=subagent if isinstance(subagent, str) else "omitted",
-                                         background="yes" if background else "no", allowed=", ".join(sorted(GATE_ALLOW)))
+        reason = GATE_DENY_REASON.format(subagent=subagent if isinstance(subagent, str) else "omitted", note=note,
+                                         background="yes" if flag is True else "unset" if background and flag is None else "no",
+                                         allowed=", ".join(sorted(GATE_ALLOW)))
         reason = f"{reason} {rules.one_line('hook-agent-gate', subagent if isinstance(subagent, str) else 'omitted')}"
         return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                   "permissionDecisionReason": reason}})
@@ -653,7 +778,7 @@ def gate_notice(paths: InstallPaths) -> str:
              + 'sandbox.excludedCommands "agents-inc dispatch *" (runs outside the Bash sandbox; a Claude Worker started by the broker runs under '
              "sandbox-exec, a direct Claude delegate does not, and Codex uses its own sandbox, #94). agents-inc run, repair and install are run by the operator in a terminal.",
              f"agent gate: {mode} ({source}). enforce allows foreground "
-             f"{', '.join(sorted(GATE_ALLOW))} and registered agents-inc types."]
+             f"{', '.join(sorted(GATE_ALLOW))}, {GATE_BACKGROUND} also in the background, and registered agents-inc types."]
     if mode == "advisory":
         lines.append("Advisory: Claude Code handles Agent/Task permissions. The supervisor verifies the result.")
     lines += [f"Disable for one session: {AGENT_GATE_ENV}=off claude",
@@ -664,7 +789,7 @@ def gate_notice(paths: InstallPaths) -> str:
 def task_key(payload: dict) -> str:
     def norm(value): return " ".join(str(value or "").lower().split())
     tool_input = _tool_input(payload)
-    return hashlib.sha256((norm(tool_input.get("description")) + "\n" + norm(tool_input.get("prompt"))).encode()).hexdigest()[:16]
+    return hashlib.sha256((norm(tool_input.get("description")) + "\n" + norm(tool_input.get("prompt"))).encode("utf-8", "replace")).hexdigest()[:16]
 
 def _inflight(paths: InstallPaths, key: str): return paths.state / "inflight" / f"{key}.json"
 
@@ -709,6 +834,8 @@ def agent_done(paths: InstallPaths, payload: dict) -> None:
     except Exception:
         pass
     if payload.get("tool_name") not in AGENT_TOOLS or _tool_input(payload).get("run_in_background") is True: return
+    response = payload.get("tool_response")  # the host may run it in the background although the call did not ask for it
+    if isinstance(response, dict) and response.get("status") == "async_launched": return
     path = _inflight(paths, task_key(payload))
     entry = _read_entry(path)
     if entry and entry.get("session_id") == _session(payload): path.unlink(missing_ok=True)

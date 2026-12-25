@@ -6,13 +6,32 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-### Changed
+## [0.11.0] — 2026-12-25
 
-- The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
-- The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
+This release limits what a gate can see and do, and repairs many faults in governed runs, dispatch, the hooks, storage and the Board. Two changes can stop a gate that passed before: gates no longer see your full environment, and a machine without `sandbox-exec` needs your stored consent. Stricter checks can also stop a run or call that passed before; see Breaking. New are native agent types for the Senior, Associate and Junior rungs, a one-message run on a free model, and an example of a gate that catches a planted defect.
+
+### Breaking
+
+- Gates no longer get the full environment. They get a fixed list of names and never a name with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A gate that needs a parent variable fails until you set it with `argv: ["env", "NAME=value", ...]` (D103, #274).
+- A machine without `sandbox-exec` (Linux, Windows) ends `unverified` with reason `gates-unsandboxed` (exit 4) until you store consent: `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Consent labels the outcome line; it does not restrict code that runs as you (D103, #274).
+- In `enforce` mode the agent gate now also lets the built-in `Explore` scout run in the background. `Explore` has Bash; it lacks Edit, Write and NotebookEdit. This can stop a call that passed before: an `Explore` call without `run_in_background` now counts as background, so it is refused when it sets another field (such as `isolation`), when a user or project agent file may redefine `Explore`, or when the gate cannot check that (the call names no working folder, or an agent file or folder cannot be read or checked in time). The gate checks user and project agent files only. Set `run_in_background: false` to run it as before.
+- A workspace grant in `.workerbees/authorization.json` counts only when its value is JSON `true`. Any other value, or a file that cannot be read, means no grant.
+- Workspace records for free providers are read more strictly. A workspace record file (`native-allow.json`) that cannot be read as valid records grants nothing, also under the `all` default, until it is repaired. Native runs on Gemini, Mistral or OpenRouter, and `agents-inc run` on a free model with `--classification`, stop with `records-damaged`. The yes/no flags in `governance.json` must be JSON `true` or `false`.
+- A Codex run is refused when a path in its permission profile holds `*`, `?`, `[` or `]`, which Codex reads as a pattern. The message names the characters.
+- The `WORKERS SPAWNED` line is read more strictly. No longer read: `0 this turn; 1 total`, `0 this turn, 1 total for the run`, a note after `this turn` with a word such as `not` or `maybe`, a count of more than 4 digits, a count line that stands alone in a code fence, two count lines with different counts above 0, a count line of 0 after a higher count, and a count of 0 in a report that also names a higher one. Such a run ends with `workers-spawned-missing`. `0 this turn (1 total)` is still read.
+- A dispatch that would otherwise be green ends `unverified` with reason `output-pipe-left-open` when a process that was not stopped still holds its output pipe. Before, the turn waited for that process and could end green.
+- Workers that agents-inc starts no longer inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in only with one of them, list it in `worker_api_keys` in `~/.config/agents-inc/settings.json`. The value is a JSON list of names, for example `["ANTHROPIC_API_KEY"]`, and a name reaches only a worker of its own vendor, so a Claude worker cannot get `OPENAI_API_KEY`. A worker is not started when a base URL is set for its vendor, a key of that vendor is set, and none of the set keys is listed; the message names both ways out, listing the key or unsetting the base URL. Broker Workers cannot sign in with a key, even a listed one. Not covered: a key that the tool loads from its own settings or login, sessions that you or your host start, `tools/delegation_bench.py`, `tools/demo/opus_demo.py` and `docker/luna_stress.sh`.
+
+### Removed
+
+- The `codex-bridge` skill. `workerbee` now holds its text in `references/bridge-and-free-models.md`. The programs stay in `skills/codex-bridge/`, so no path changes. `agents-inc repair` removes the old skill links, and `agents-inc rollback` puts them back (D114). **Upgrading from a checkout: run `agents-inc repair --source <checkout>` twice.** The first run is still done by the old release, which keeps the links and the old block text. `agents-inc doctor` prints `WB_SKILL_RETIRED` until the second run.
+- The `ollama-guard` skill, unused (D114). The last commit that holds it is `bd5e849`.
 
 ### Added
 
+- The mod registers `agents-inc:senior` (opus), `agents-inc:associate` (sonnet) and `agents-inc:junior` (haiku, read only) as native Claude agent types, so the agent list shows the rung (#197).
+- A dispatch run on the Board can be opened and stopped, and an open failed run shows the recorded reason (#192).
+- The tests of both mods run in CI (#288).
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
 - `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
 - A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
@@ -25,13 +44,14 @@ All notable changes to this project are recorded here. The format follows
 - `agents-inc run --prompt-file <path>` reads the prompt from a file instead of stdin. A missing or non-regular file exits 2 before any model call (#234).
 - `agents-inc run --model <free slug>` sends your prompt unchanged as one message to a free Gemini, Mistral or OpenRouter model and prints only the reply. It writes a usage record (`usage.json` in a run directory, and `--usage-out <file>`), counts toward the daily cap and exits 75 at the cap. `--classification` checks a `native deny` record and a confidential grant. `agents-inc caps` shows each cap and today's count, and a `daily_caps` setting in `settings.json` overrides the cap for every free route (#244).
 
-### Breaking
-
-- Gates no longer get the full environment. They get a fixed list of names and never a name with `KEY`, `TOKEN`, `SECRET`, `PASSWORD` or `CREDENTIAL`. A gate that needs a parent variable fails until you set it with `argv: ["env", "NAME=value", ...]` (D103, #274).
-- A machine without `sandbox-exec` (Linux, Windows) ends `unverified` with reason `gates-unsandboxed` (exit 4) until you store consent: `{"gates": {"unsandboxed": "allow"}}` in `~/.config/agents-inc/settings.json`. Consent labels the outcome line; it does not restrict code that runs as you (D103, #274).
-
 ### Changed
 
+- `agents-inc doctor` has a `worker-keys` line, which shows the key names that are set and whether each is passed, and warns when the setting is unusable. Its `claude-login` check asks with the worker's environment.
+- The `workerbee` skill puts its hard stops and cost rules directly under the introduction, so they are still there when a host brings back only the start of the skill after compaction. It now says that a measurement run is not delegation, and it no longer asks for polling of native background helpers, whose completion the host reports. Every other dispatch that outlives one tool call is still polled.
+- The session on the top rung (fable, astra) may write a small edit itself when a brief would cost more than the edit. Before, the shipped text told it to delegate all writing. `agents-inc repair --role executive_judgment_only=true` brings the old rule back (D115).
+- The `opus` and `sonnet` rungs now run `claude-opus-5-6` and `claude-sonnet-5-6`, and the status line placeholder roster lists the current Claude models.
+- The auto-mode warning for guest agents (hook text and the prompt note) now says the host refuses a Codex or free-model agent's Bash calls (no classifier verdict) and that allow rules do not change that. Write and Edit work inside the session's working directories. The text no longer mentions a session scratchpad. The Codex circuit breaker now reroutes to the Claude rung only after a recorded Bash refusal and only for a dispatch that declares it needs Bash (a `NEEDS_BASH: yes` line in the brief, or `agents-inc native gate --bash`); every other dispatch keeps its Codex rung (#302).
+- The Bash hook no longer refuses a harmless loop that names this repository and sets a variable after `do`, `then` or `{`. The same reading also closes a gap: a launcher held in a variable, behind such a word and an assignment, is refused again. A `bash -c` text with a variable in it passes when the call never names agents-inc.
 - The four rungs are now named Principal (fable, astra), Senior (opus, sol), Associate (sonnet, terra) and Junior (haiku, luna), in the docs, help text and the delegate pane. The old words (Executive, Orchestrator, Workhorse, Grunt) still work everywhere a rung word is read: settings, ledger rows, request files, `--tier junior` (`--tier grunt`), `models chain principal=` (`executive=`) and `--rung`. Stored values and setting keys keep their old spelling, so no install needs a migration. Naming only; no routing or limit changes (D110, #297).
 - The dispatch gate line now sends read-only scouts longer than three tool calls, triage and test runs to the cheap tier (haiku, and luna for test runs). Code edits still go to sonnet. New setting `roles.read_delegate_model` (`"haiku"` or `"sonnet"`) picks the scout model (D108).
 - The Codex route line names luna for test runs and scouts.
@@ -47,11 +67,34 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Safety: API keys are no longer in the arguments of `curl`, the relay redacts whole stderr lines, and the hook keeps its denials when a value holds half an emoji.
+- Checks: a quote cut out of a longer word or number is rejected, each list item of a draft needs its own citation, a draft with uncited sentences asks for a human decision, and malformed model JSON ends as unparsed.
+- Governed runs: a stopped run names its real reason, Ctrl-C or a kill frees the workspace, an unusable store copy no longer breaks the run, and the frontier gate reason reaches the gateway, corrections and the SQLite ledger.
+- Storage: a damaged ledger line no longer costs the rows next to it, two processes can create the store at the same time, and an artifact that is captured again keeps its bytes and gets a new date.
+- Workers: a timeout or Ctrl-C stops the whole process group, a CLI that cannot start is reported, the limit messages of Claude Code pause a run, and a capacity message on a finished run does not (D116, #253).
+- Dispatch: cancel counts a group of zombies as gone, a Codex Worker can run git in its temp folder (#114), a denied command gets only grants that can allow it (#135), and an unreadable slots file gets a refusal with the fix.
+- Hook: a blank or comment line around a dispatch is fine, QUICKREF loads on a dispatch and not on a search for one, and the duplicate claim stays while an agent runs in the background.
+- Mods: the Board survives `/resume` and keeps a blank after a long name, a guest's final report shows as text in its window (#190), a failed agent list no longer answers the step of a plain Claude subagent, and Codex no longer warns about the hooks of both mods (#267).
+- Wrappers: prompts over 128 KB work on Linux, the `@haiku` check-in card runs without tools (#257), and `usage_report.sh` counts days from the real time and accepts rows without a model name.
+- `skills/codex-bridge/scripts/poll.sh` works on Linux. Before, it stopped with an error for a running job, and it either reported a finished job as `DIED` or took its own process for the job. The `workerbee` skill now gives the script's real path.
+- A second `agents-inc repair` of the same release keeps the older release, so `agents-inc rollback` still works. Before, rollback said "nothing to roll back".
+- An interrupted rollback puts the previous release and its receipt back. Before, recovery deleted the receipt.
+- The `@`-alias guide lists the right models and says that Codex aliases need no bridge server.
 - A dispatch that names no helper models no longer gets a helper budget. With `ALLOWLIST` blank or `none` and no `FAN_OUT`, the prompt said "do all work yourself" and also allowed 4 or 6 Workers; the default is now zero. An explicit `FAN_OUT` still wins (D113, #305).
 - The status line `CTX` gauge no longer scales the percentage a second time on Claude Code 2.1.336 and later, so it no longer reads far too high.
 - The price file charges `claude-sonnet-5-5` cache reads at $0.10 per million tokens instead of $0.20.
 - Privacy: before this change a free-model agent (Gemini, Mistral, OpenRouter) was sent the host's instruction files, the memory index, the user-context block (which can hold an email address and git status) and text from the main session. The route now keeps only host notes with a known public head (auto-mode rules, environment, final-report delivery) and drops the rest. In a tool result a dropped note reads `[host note removed]`. The brief, the files the agent reads and command output still go to the provider (D106).
 - The speckit pipeline preflight finds skills through `SPECKIT_SKILL_ROOTS`.
+- On macOS and Linux, a free run that times out or is stopped with Ctrl-C now also stops its provider call.
+- A failing Windows test job now fails the workflow run, and text files are read as UTF-8 on Windows (#138).
+- The `up.sh` and `down.sh` scripts of `codex-bridge` keep the tunnel record across restarts, stop only processes they can identify, report "stopped" only when the process is gone, and keep a record they cannot read.
+- The checks at session start share one time budget. A check that does not finish is named and never counts as passed. A slow `git status` no longer hides a stale install.
+- The check for duplicate MCP servers no longer runs at session start; `agents-inc doctor` still runs it (#267).
+- Board: Stop on an agent is offered only while it is running or waiting, checks the agent again before sending, and says what happened. A failed check is read from the exact reason code. A line says when dispatch runs are not visible because git does not ignore `.scratch` or cannot check it. Board text is cleaned before it is drawn.
+- The relay tool `mcp__agents-inc__run` gives `agents-inc dispatch` the full `slots` and `cwd` paths that it checked, and names a bad one.
+- The old delegate pane, which a session can no longer open, reads the agent list and run files only while open. Before, it did so every second of every session (#192).
+- In a dispatch, and in `agents-inc run` with `--timeout` or `--thread`, a delegate that ends while another process keeps its output pipe open no longer holds up the turn. On macOS and Linux, reading stops after about 1 second of silence, or about 10 seconds in total, and everything left in the delegate's own process group is then stopped. On Windows, reading stops after 11 to 12 seconds, and nothing is stopped. The turn keeps the delegate's own exit code and the output read so far. If a process that was not stopped still holds the output, a dispatch that would otherwise be green ends `unverified` with reason `output-pipe-left-open` (exit 4), also after a resume. A slow live view no longer holds up reading. `agents-inc run --thread` still hands over every event: it waits for its reader, and with `--timeout` it ends with exit 124 when events are missing. Notes in stderr name output that may be cut and live-view lines not shown. On macOS and Linux they also name a leftover process that was stopped.
+- The `WORKERS SPAWNED` line is read by one set of rules in dispatch and the report lint: a line names the count only when a number follows the words, with or without a colon or `=`; a model note stands in parentheses, and a note that expresses doubt is not read; a count of 0 takes only a note such as `none`, or a note without doubt after `this turn`; the last readable count line gives the count, and only the same count or 0 may stand before it; with a count above 0, a different number in a sentence or in a fenced report is ignored; with a count of 0, any higher number gives no count, quoted lines starting with `>` excepted; a line inside a code fence is read only when no line outside names the count, exactly one block names it, and that block holds the whole report; the report lint checks long lines fast; and the brief header says how to write the line.
 - An unreadable roster counts as absent, and the model-map warning no longer prints the error text.
 - The brief pipeline no longer picks an HTTP provider (Gemini, Mistral, OpenRouter) that it cannot run. It falls through to a Claude, Codex or Ollama route instead of ending `blocked`. README and HOW-IT-WORKS state the limit (#256).
 - A brief draft with both a bad citation and an uncited sentence ends `returned`, not `needs-review`. The receipt still lists the uncited sentences (#255).
@@ -66,10 +109,9 @@ All notable changes to this project are recorded here. The format follows
 - The doctor reports a Claude login it cannot read as `could-not-test` (#281). The pipeline receipt names the reviewing model and `accepted=not-recorded` (#279).
 - The status line SESS column for GPT models shows this session's guest-agent tokens and cost; it was always 0.
 - The status line's Claude, Codex and Gemini usage and quota figures are corrected. A Gemini 5-hour bar shows `LOCK` with a countdown when the 7-day quota is used up.
-
 - Auto-mode refusals of guest agent writes: auto mode cannot review a Codex or free-model agent's Bash, Write or Edit calls outside the session scratchpad, so they are refused every time. The native loop now stops at the first refusal (it waited for three) and says it is not an outage. In auto mode a guest agent's prompt carries a note to do read and review work and return changes as a diff, and the Agent hook warns before such a spawn. One recorded stop reroutes Codex write dispatch to the Claude rung (terra to sonnet, sol and astra to opus, luna to haiku) for the rest of that session only; there is no time window and a new session starts clean. The stop hand-back still carries a SALVAGE block with the unwritten Write and Edit content (20 KB cap).
-
 - The default pin `astra` moves to `gpt-6.3-astra`. `gpt-6.2-astra` stays in the catalog.
+- Two `native allow` or `native deny` calls at the same time no longer lose each other's record. A call on Windows that cannot get the lock within about 10 seconds writes nothing and reports an error.
 
 ## [0.10.0] — 2026-12-09
 

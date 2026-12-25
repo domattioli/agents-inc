@@ -6,6 +6,7 @@ import type { Adapter } from './adapter'
 import { CODEX_ADAPTERS, codexAdapter } from './codex'
 import { HTTP_ADAPTERS } from './http'
 import { registerAgent, registerLoops, type Status } from './loop'
+import { registerClaudeRungs } from '../rungs'
 
 // Every guest type registered from the one status read: the Codex nicknames beyond luna (luna registers through its
 // own status verb, luna.ts) and one adapter per free nickname in agents_inc/models.json (Gemini, Mistral, OpenRouter).
@@ -23,8 +24,9 @@ export async function readNativeStatus($: Native$, cwd: string): Promise<ModelSt
   return (await readStatusReport($, cwd)).models
 }
 
-// The whole status answer: the models, and legacy_routes (spec 038 FR-016: true only after install --legacy-routes).
-export async function readStatusReport($: Native$, cwd: string): Promise<{ models: ModelStatus[] | null; legacyRoutes: boolean }> {
+// The whole status answer: the models, legacy_routes (spec 038 FR-016: true only after install --legacy-routes) and
+// claude_rungs as sent (issue #197; undefined from an agents-inc that does not know the key).
+export async function readStatusReport($: Native$, cwd: string): Promise<{ models: ModelStatus[] | null; legacyRoutes: boolean; claudeRungs?: unknown }> {
   const none = { models: null, legacyRoutes: false }
   try {
     // `luna status --all` (same answer as `native status --json`): a luna verb, so hosts and fakes that already allow
@@ -39,11 +41,12 @@ export async function readStatusReport($: Native$, cwd: string): Promise<{ model
       }
       if (n.value.stream === 'stdout') out += n.value.text
     }
-    const report = JSON.parse(out) as { models?: unknown; legacy_routes?: unknown }
+    const report = JSON.parse(out) as { models?: unknown; legacy_routes?: unknown; claude_rungs?: unknown }
     const models = report.models
     return {
       models: Array.isArray(models) ? (models as ModelStatus[]).filter(m => m && typeof m.nickname === 'string') : null,
       legacyRoutes: report.legacy_routes === true,
+      claudeRungs: report.claude_rungs,
     }
   } catch {
     return none
@@ -52,7 +55,7 @@ export async function readStatusReport($: Native$, cwd: string): Promise<{ model
 
 // Returns legacy_routes from the same read, so mod.ts registers the relay route only when it is kept.
 export async function registerNativeAgents($: Native$, e: { cwd: string }): Promise<boolean> {
-  const { models, legacyRoutes } = await readStatusReport($, e.cwd)
+  const { models, legacyRoutes, claudeRungs } = await readStatusReport($, e.cwd)
   if (models === null) $.ui.log('agents-inc native: not registered: agents-inc native status gave no usable answer', { to: 'debug' })
   for (const adapter of ADAPTERS) {
     const m = models?.find(x => x.nickname === adapter.nickname)
@@ -60,6 +63,7 @@ export async function registerNativeAgents($: Native$, e: { cwd: string }): Prom
     const known = m && typeof m.offered === 'boolean' && typeof m.slug === 'string' ? m : null
     await registerAgent($, adapter, e, known)
   }
+  await registerClaudeRungs($, claudeRungs, [codexAdapter.nickname, ...ADAPTERS.map(a => a.nickname), 'relay'])
   return legacyRoutes
 }
 

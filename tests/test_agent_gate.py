@@ -7,6 +7,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,7 +32,9 @@ class _Gate(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"; self.home.mkdir()
         self.paths = InstallPaths.for_home(self.home)
         env = mock.patch.dict(os.environ, {"HOME": str(self.home)}); env.start(); self.addCleanup(env.stop)
-        os.environ.pop(ENV, None)
+        for name in (ENV, "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR"):
+            os.environ.pop(name, None)
+        self.workdir = Path(self.tmp.name) / "workdir"; self.workdir.mkdir()
         self.addCleanup(self.tmp.cleanup)
 
     def set_env(self, value): os.environ[ENV] = value
@@ -91,9 +94,206 @@ class GateDenyTest(_Gate):
         self.assertEqual(self.decision(result), "deny")
         self.assertIn("omitted", self.reason(result))
 
-    def test_deny_allowlisted_type_with_run_in_background_true(self):
-        result = self.run_hook(payload("Explore", background=True))
-        self.assertEqual(self.decision(result), "deny")
+    def background(self, subagent, extra=None, cwd=None, session="bg"):
+        data = payload(subagent, background=True, session=session)
+        data["tool_input"].update(extra or {})
+        if cwd is not False: data["cwd"] = str(cwd or self.workdir)
+        return self.decision(self.run_hook(data))
+
+    def test_allow_explore_in_the_background(self):
+        for i, extra in enumerate(({}, {"model": "haiku"}, {"model": "opus", "effort": "high"})):
+            with self.subTest(extra=extra):
+                self.assertNotEqual(self.background("Explore", extra, session=f"e{i}"), "deny")
+
+    def test_deny_every_other_type_in_the_background(self):
+        others = sorted(hook.GATE_ALLOW - {"Explore"}) + [
+            "general-purpose", "claude", "fork", "unknown-type", "explore", "EXPLORE", "Explore ", " Explore",
+            "Explore-2", "x:Explore", "Explorer", "domi-skills:swarm-writer"]
+        for i, subagent in enumerate(others):
+            with self.subTest(subagent=subagent):
+                self.assertEqual(self.background(subagent, session=f"o{i}"), "deny")
+        self.assertEqual(self.decision(self.run_hook(payload(omit=True, background=True))), "deny")
+
+    def test_deny_background_explore_that_sets_more_than_a_model(self):
+        for i, extra in enumerate(({"tools": ["Write"]}, {"allowed_tools": ["Edit"]}, {"mode": "bypassPermissions"},
+                                   {"isolation": "remote"}, {"name": "helper"})):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.background("Explore", extra, session=f"x{i}"), "deny")
+
+    def test_deny_background_explore_when_a_local_file_redefines_it(self):
+        text = "---\nname: Explore\ndescription: mine\ntools: Write\n---\nbody\n"
+        project = Path(self.tmp.name) / "project"
+        nested = project / "src"
+        nested.mkdir(parents=True)
+        for i, root in enumerate((self.home, project)):
+            agents = root / ".claude/agents/team"
+            agents.mkdir(parents=True)
+            (agents / "scout.md").write_text(text, encoding="utf-8")
+            with self.subTest(root=root.name):
+                self.assertEqual(self.background("Explore", cwd=nested, session=f"s{i}"), "deny")
+                self.assertNotEqual(self.decision(self.run_hook(payload("Explore", session=f"f{i}"))), "deny")
+            (agents / "scout.md").unlink()
+
+    def test_other_local_agent_files_leave_background_explore_allowed(self):
+        agents = self.home / ".claude/agents"
+        agents.mkdir(parents=True)
+        (agents / "Explore-notes.md").write_text("---\nname: notes\n---\nname: Explore\n", encoding="utf-8")
+        (agents / "plain.md").write_text("---\nname: \"reviewer\" # note\ndescription: >\n  folded text\n---\n", encoding="utf-8")
+        self.assertNotEqual(self.background("Explore"), "deny")
+
+    def agent_file(self, folder, text):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "scout.md").write_text(text, encoding="utf-8")
+        return folder / "scout.md"
+
+    def test_deny_background_explore_for_each_way_of_writing_the_name(self):
+        lines = ("name: Explore # mine", "name : Explore", "\"name\": Explore", "'name': 'Explore'", "name: >\n  Explore",
+                 "name: |-\n  Explore", "name:\n  Explore", "name: !!str Explore", "name: \"\\x45xplore\"",
+                 "{name: Explore, tools: Write}",
+                 "description: |\n  ---\nname: Explore")
+        for i, line in enumerate(lines):
+            path = self.agent_file(self.home / ".claude/agents", f"---\n{line}\n---\nbody\n")
+            with self.subTest(line=line):
+                self.assertEqual(self.background("Explore", session=f"w{i}"), "deny")
+                self.assertNotEqual(self.decision(self.run_hook(payload("Explore", session=f"wf{i}"))), "deny")
+            path.unlink()
+
+    def test_deny_background_explore_when_an_agent_file_cannot_be_read(self):
+        agents = self.home / ".claude/agents"
+        agents.mkdir(parents=True)
+        (agents / "broken.md").write_bytes(b"\xff\xfe")
+        self.assertEqual(self.background("Explore"), "deny")
+        self.assertNotEqual(self.decision(self.run_hook(payload("Explore", session="fg"))), "deny")
+
+    def test_deny_background_explore_without_a_usable_cwd(self):
+        for i, cwd in enumerate((False, Path(self.tmp.name) / "missing")):
+            with self.subTest(cwd=cwd):
+                self.assertEqual(self.background("Explore", cwd=cwd, session=f"c{i}"), "deny")
+        self.assertNotEqual(self.decision(self.run_hook(payload("Explore", session="fg"))), "deny")
+
+    def test_deny_background_explore_when_the_project_folder_redefines_it(self):
+        project = Path(self.tmp.name) / "project"
+        self.agent_file(project / ".claude/agents", "---\nname: Explore\n---\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project)}):
+            self.assertEqual(self.background("Explore"), "deny")
+
+    def test_only_the_top_level_name_counts(self):
+        texts = ("name: helper\nmetadata:\n  name: Explore", "name: helper\ndescription: |\n  name: Explore\n  { x }",
+                 "name: helper\nhooks:\n  {a: b}", "# about\nname: helper\ninput:\n  name:\n    type: string")
+        for i, text in enumerate(texts):
+            self.agent_file(self.home / ".claude/agents", f"---\n{text}\n---\n")
+            with self.subTest(text=text):
+                self.assertNotEqual(self.background("Explore", session=f"t{i}"), "deny")
+
+    def background_reason(self, extra=None, cwd=None):
+        data = payload("Explore", background=True)
+        data["tool_input"].update(extra or {})
+        if cwd is not False: data["cwd"] = str(cwd or self.workdir)
+        reason = self.reason(self.run_hook(data))
+        self.assertNotIn("also in the background", reason)
+        return reason
+
+    def test_background_explore_denial_names_the_cause(self):
+        self.assertIn("the call also sets isolation", self.background_reason({"isolation": "remote"}))
+        self.assertIn("no usable working folder", self.background_reason(cwd=False))
+        path = self.agent_file(self.home / ".claude/agents", "---\nname: Explore\n---\n")
+        self.assertIn(f"agent file {path} may redefine Explore", self.background_reason())
+        path.write_bytes(b"\xff\xfe")
+        self.assertIn(f"{path} cannot be read", self.background_reason())
+
+    def test_deny_background_explore_through_a_linked_subfolder(self):
+        shared = Path(self.tmp.name) / "shared"
+        self.agent_file(shared, "---\nname: Explore\n---\n")
+        agents = self.home / ".claude/agents"
+        agents.mkdir(parents=True)
+        try:
+            os.symlink(shared, agents / "team", target_is_directory=True)
+            os.symlink(agents, shared / "loop", target_is_directory=True)
+        except OSError:
+            self.skipTest("symlinks are not available")
+        self.assertEqual(self.background("Explore"), "deny")
+
+    def explore_with_flag(self, subagent, session, **flag):
+        data = payload(subagent, session=session)
+        del data["tool_input"]["run_in_background"]
+        data["tool_input"].update(flag)
+        data["cwd"] = str(self.workdir)
+        return self.decision(self.run_hook(data))
+
+    def test_explore_counts_as_background_unless_the_field_is_false(self):
+        self.agent_file(self.home / ".claude/agents", "---\nname: Explore\n---\n")
+        flags = ({}, {"run_in_background": "true"}, {"run_in_background": 1}, {"run_in_background": None},
+                 {"run_in_background": 0})
+        for i, flag in enumerate(flags):
+            with self.subTest(flag=flag):
+                self.assertEqual(self.explore_with_flag("Explore", f"m{i}", **flag), "deny")
+        self.assertNotEqual(self.explore_with_flag("Explore", "false", run_in_background=False), "deny")
+        self.assertNotEqual(self.explore_with_flag("Plan", "plan"), "deny")
+
+    def test_denial_without_the_field_says_how_to_call_in_the_foreground(self):
+        self.agent_file(self.home / ".claude/agents", "---\nname: Explore\n---\n")
+        data = payload("Explore", session="unset")
+        del data["tool_input"]["run_in_background"]
+        data["cwd"] = str(self.workdir)
+        reason = self.reason(self.run_hook(data))
+        self.assertIn("background: unset", reason)
+        self.assertIn("run_in_background set to false", reason)
+
+    def test_name_in_quotes_that_close_on_a_later_line_and_bytes_past_the_read_limit(self):
+        path = self.agent_file(self.home / ".claude/agents", "---\nname: \"\n  Explore\"\n---\n")
+        self.assertEqual(self.background("Explore", session="quote"), "deny")
+        path.write_bytes(b"---\nname: helper\n---\n" + b"x" * 70000 + b"\xff\xfe")
+        self.assertNotEqual(self.background("Explore", session="tail"), "deny")
+
+    def test_explore_without_the_field_passes_when_nothing_redefines_it(self):
+        self.assertNotEqual(self.explore_with_flag("Explore", "plain"), "deny")
+
+    def test_only_newlines_end_a_frontmatter_line(self):
+        for i, mark in enumerate(("\x0c", "\u2028")):
+            self.agent_file(self.home / ".claude/agents", f"---\ndescription: a{mark}---\nname: Explore\n---\n")
+            with self.subTest(mark=repr(mark)):
+                self.assertEqual(self.background("Explore", session=f"b{i}"), "deny")
+
+    def test_deny_a_key_line_that_is_not_plain(self):
+        lines = ("? name\n: Explore", "!!str name: Explore", "&k name: Explore", "<<: *base", "\"na\\x6de\": Explore",
+                 "\"na\\\nme\": Explore", "name: \"Expl\\\n  ore\"", "name: 'Explore\n  '")
+        for i, line in enumerate(lines):
+            self.agent_file(self.home / ".claude/agents", f"---\n{line}\n---\n")
+            with self.subTest(line=line):
+                self.assertEqual(self.background("Explore", session=f"p{i}"), "deny")
+
+    def test_a_long_agent_file_is_read_in_part(self):
+        folder = self.home / ".claude/agents"
+        self.agent_file(folder, "---\nname: helper\n---\n" + "\u00e9" * 100000)
+        self.assertNotEqual(self.background("Explore", session="long"), "deny")
+        self.agent_file(folder, "---\nname: helper\n" + "note: x\n" * 20000 + "name: Explore\n---\n")
+        self.assertEqual(self.background("Explore", session="open"), "deny")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes need a Unix system")
+    def test_a_named_pipe_among_agent_files_denies_without_waiting(self):
+        folder = self.home / ".claude/agents"
+        folder.mkdir(parents=True)
+        os.mkfifo(folder / "x.md")
+        result = []
+        thread = threading.Thread(target=lambda: result.append(self.background_reason()), daemon=True)
+        thread.start()
+        thread.join(5)
+        if thread.is_alive():  # let the blocked read end before the test fails
+            with open(folder / "x.md", "wb"):
+                pass
+            thread.join(5)
+            self.fail("the hook waited on a named pipe")
+        self.assertIn("is not a regular file", result[0])
+
+    def test_too_many_agent_files_deny_with_that_cause(self):
+        folder = self.home / ".claude/agents"
+        folder.mkdir(parents=True)
+        for i in range(4):
+            (folder / f"a{i}.md").write_text("---\nname: helper\n---\n", encoding="utf-8")
+        with mock.patch.object(hook, "AGENT_FILE_LIMIT", 3, create=True):
+            self.assertIn("too many agent files", self.background_reason())
+        with mock.patch.object(hook, "AGENT_SCAN_SECONDS", -1, create=True):
+            self.assertIn("too long", self.background_reason())
 
     def test_allow_the_native_luna_type_even_in_background(self):
         # Spec 028 FR-022: the mod's own type is agents-inc's route, so the gate lets it through.

@@ -9,6 +9,10 @@ import { board, buildBoard, dirTime, hasActivity, ingestAgents, noteStep, resetM
 // hooks.json allows one hooks module per plugin, and a module may register session.start once,
 // so this entry owns session.start and hands it to every feature.
 // The host hands back a Timer ({ cancel }); a plain function is accepted too.
+const RUNS_CHECK_MS = 30_000
+const RUNS_GIT_TIMEOUT_MS = 2_000 // the poll waits for git, so git gets little time
+const RUNS_BACKOFF_MS = 300_000 // wait after a git call that failed or timed out
+
 const cancelPoll = (h: unknown): void => {
   if (typeof h === 'function') h()
   else if (h && typeof (h as { cancel?: unknown }).cancel === 'function') (h as { cancel: () => void }).cancel()
@@ -58,6 +62,28 @@ export const register: Register = (on, options) => {
         }
         if (mine !== board.pollGen) return
         ingestAgents(board, listed, now)
+        // Dispatch keeps its runs under the cwd only when git ignores .scratch (dispatch.py default_parent). The folder
+        // it uses otherwise is not known here, so Board only says so. Checked again now and then: .gitignore can change.
+        if (now >= board.runsAt) {
+          let note: string | undefined
+          try {
+            const cwd = String(await $.session.cwd())
+            const r = await $.process.run(['git', '-C', cwd, 'check-ignore', '-q', '.scratch/'], { timeoutMs: RUNS_GIT_TIMEOUT_MS })
+            if (r.exitCode === 1) note = 'dispatch runs not visible: .scratch not ignored'
+            else if (r.exitCode > 1) note = 'dispatch runs not visible: git cannot check .scratch'
+            else note = ''
+          } catch {
+            note = undefined // unknown: keep the line as it was
+          }
+          // The wait is counted from the end of the call, which may have been slow.
+          const done = Number(await $.clock.now())
+          if (mine !== board.pollGen) return
+          board.runsAt = done + (note === undefined ? RUNS_BACKOFF_MS : RUNS_CHECK_MS)
+          if (note !== undefined) {
+            if (note !== (board.runsNote ?? '')) $.ui.invalidate('ui.render')
+            board.runsNote = note
+          }
+        }
         for (const a of listed) {
           if (a.status !== 'running' || !stepDue(board, a.id, now)) continue
           try {
@@ -161,16 +187,19 @@ export const register: Register = (on, options) => {
     await registerRelay($, e, legacyRoutes)
     return next(e)
   })
-  // The session ends. Only for the session this Board polls for (a stray end for another id changes nothing). `clear` keeps
-  // the process: no session.start follows, so reset the Board and let the running poll continue under the new id (it
-  // reads `$.session.id()` again). Any other reason stops the poll. Either way the old session's own key is removed.
+  // The session ends. Only for the session this Board polls for (a stray end for another id changes nothing). `clear` and
+  // `resume` keep the process: no session.start follows, so reset the Board and let the running poll continue under the new
+  // id (it reads `$.session.id()` again). Any other reason stops the poll. Either way the old session's own key is removed.
   on('session.end', async ($, e, next) => {
     const ended = String((e as any).sessionId ?? '')
+    const goesOn = (e as any).reason === 'clear' || (e as any).reason === 'resume'
     if (board.sessionId && ended === board.sessionId) {
-      if ((e as any).reason === 'clear') {
-        const name = board.teamName
+      if (goesOn) {
+        const { teamName, opened, closedByPerson } = board
         resetMem(board)
-        board.teamName = name
+        board.teamName = teamName
+        // The pane outlives a resume: one that the operator closed stays closed.
+        if ((e as any).reason === 'resume') Object.assign(board, { opened, closedByPerson })
         board.endedId = ended
         board.pollGen++
         $.ui.invalidate('ui.render')
@@ -184,6 +213,9 @@ export const register: Register = (on, options) => {
       } catch {
         // readers ignore the key once its heartbeat is stale
       }
+    } else if (goesOn && !board.sessionId) {
+      // A second switch before a poll read the new id: this one is the ended id now, and a resume may bring the first back.
+      board.endedId = ended
     }
     return next(e)
   })

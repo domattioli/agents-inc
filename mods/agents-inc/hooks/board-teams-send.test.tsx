@@ -2,6 +2,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { addFyi, newItems } from './board-items'
+import { buildBoard, ingestAgents, newMem, STOP_TEXT } from './board-model'
 import { printsSecretVar, screenText, fillSend, parseSend, parseTell, planSend, settle, MEMO_PREFIX, summary, teamKey } from './board-teams'
 
 const T0 = Date.UTC(2099, 10, 12, 12, 0, 0)
@@ -70,7 +71,8 @@ async function start($: any, on: On, sends: any[], answer: () => unknown, status
   on('session.id', () => ({ value: 'own' }))
   on('ui.log', () => ({ value: undefined }))
   on('command.register', () => ({ value: { command: 'board' } }))
-  on('agent.list', () => ({ value: [{ id: 'a8bb', type: 'agents-inc:haiku', description: 'scan', status: status() }, ...extraAgents] }))
+  // the status 'gone' is the test's own word for an agent the host no longer lists
+  on('agent.list', () => ({ value: status() === 'gone' ? [] : [{ id: 'a8bb', type: 'agents-inc:haiku', description: 'scan', status: status() }, ...extraAgents] }))
   on('session.messages', () => ({ value: [] as any }))
   on('fs.list', () => {
     throw new Error('ENOENT')
@@ -292,4 +294,96 @@ test('/board-memo resolves the ref and the status from one fresh agent list: a n
 test('absolute home paths are screened even bare: /root/.aws, /home/x/.ssh, /Users/x/.gnupg', () => {
   for (const t of ['look in /root/.aws', 'cat /home/dev/.ssh', 'see /Users/me/.gnupg now', 'open $HOME/.netrc', 'try ${HOME}/.aws/credentials']) expect(screenText(t)).toBeDefined()
   expect(screenText('the /root/.awsome dir is fine')).toBeUndefined()
+})
+
+// --- stop on a Claude agent row: a message to a finished agent would resume it ----------------------------------
+
+const saidLines = async ($: any): Promise<string[]> => {
+  const ui = await mount($)
+  const out = (await ui.findAll({ type: 'Text' })).map((x: any) => String(x.text))
+  await ui.unmount()
+  return out
+}
+const stopRow = async ($: any) => {
+  await key($, 'down')
+  await key($, 's')
+}
+
+test('stop on a running agent row sends the stop text once and says it was requested', async ($, on) => {
+  const sends: any[] = []
+  await start($, on, sends, () => ({ isDelivered: true }))
+  await stopRow($)
+  expect(sends).toEqual([{ to: 'a8bb', text: STOP_TEXT }])
+  expect(await saidLines($)).toContain('stop requested: haiku (scan)')
+})
+
+test('stop on a waiting agent row is sent: a waiting agent is held, not ended', async ($, on) => {
+  const sends: any[] = []
+  await start($, on, sends, () => ({ isDelivered: true }), () => 'waiting')
+  await stopRow($)
+  expect(sends).toEqual([{ to: 'a8bb', text: STOP_TEXT }])
+  expect(await saidLines($)).toContain('stop requested: haiku (scan)')
+})
+
+test('an idle or a not yet started agent row offers no stop, since a stop there is never sent', () => {
+  const actions = (status: string) => {
+    const m = newMem()
+    ingestAgents(m, [{ id: 'a1', type: 'agents-inc:haiku', description: 'scan', status }], T0)
+    return buildBoard(m, T0).working[0]!.actions
+  }
+  for (const status of ['idle', 'pending']) expect(actions(status)).toEqual(['open', 'memo'])
+  for (const status of ['running', 'waiting']) expect(actions(status)).toEqual(['open', 'stop', 'memo'])
+})
+
+test('stop on an agent row checks the agent again and sends nothing when it no longer runs', async ($, on) => {
+  const sends: any[] = []
+  let status = 'running'
+  await start($, on, sends, () => ({ isDelivered: true }), () => status)
+  await key($, 'down')
+  status = 'completed' // not yet polled: the row still offers stop
+  await key($, 's')
+  expect(sends).toEqual([])
+  expect(await saidLines($)).toContain('not stopped: haiku (scan): worker is completed')
+})
+
+test('stop on an agent row sends nothing when the agent is no longer listed', async ($, on) => {
+  const sends: any[] = []
+  let status = 'running'
+  await start($, on, sends, () => ({ isDelivered: true }), () => status)
+  await key($, 'down')
+  status = 'gone' // not yet polled: the row still offers stop
+  await key($, 's')
+  expect(sends).toEqual([])
+  expect(await saidLines($)).toContain('not stopped: haiku (scan): worker finished')
+})
+
+test('stop on an agent row sends nothing when the agent list cannot be read', async ($, on) => {
+  const sends: any[] = []
+  let status: () => string = () => 'running'
+  await start($, on, sends, () => ({ isDelivered: true }), () => status())
+  await key($, 'down')
+  status = () => {
+    throw new Error('list broke')
+  }
+  await key($, 's')
+  expect(sends).toEqual([])
+  expect((await saidLines($)).some(t => t.startsWith('not stopped: haiku (scan): '))).toBe(true)
+})
+
+test('stop on an agent row says why when the message is not delivered', async ($, on) => {
+  const sends: any[] = []
+  await start($, on, sends, () => ({ isDelivered: false, reason: 'no live session' }))
+  await stopRow($)
+  expect(sends).toHaveLength(1)
+  expect(await saidLines($)).toContain('not stopped: haiku (scan): no live session')
+})
+
+test('stop on an agent row says why when the send fails', async ($, on) => {
+  const sends: any[] = []
+  await start($, on, sends, () => {
+    throw new Error('send broke')
+  })
+  await stopRow($)
+  // the test engine replaces the thrown text with its own, so only the fixed part of the line is checked
+  expect((await saidLines($)).some(t => t.startsWith('not stopped: haiku (scan): '))).toBe(true)
 })

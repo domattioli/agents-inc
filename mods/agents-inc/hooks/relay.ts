@@ -32,6 +32,23 @@ let sessionCwd = ''
 const isInside = (real: string | undefined, root: string | undefined): boolean =>
   real !== undefined && root !== undefined && (real === root || real.startsWith(root.replace(/\/$/, '') + '/'))
 
+const isAbsolute = (path: string): boolean => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
+
+// The host resolves a relative path from the directory the call works in, the dispatch child from its own start
+// directory. Make each path absolute once, so the path that is checked is the path that dispatch gets.
+async function absolutePath(
+  $: { env: { get: (name: string) => Promise<string | undefined> }; session: { cwd: () => Promise<string> } },
+  path: string,
+): Promise<string> {
+  if (path === '~' || path.startsWith('~/')) {
+    const home = (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE'))
+    return home ? home + path.slice(1) : path
+  }
+  if (path === '' || isAbsolute(path)) return path
+  const base = await $.session.cwd().catch(() => sessionCwd)
+  return `${base.replace(/[\\/]$/, '')}/${path}`
+}
+
 // Called from mod.ts: a plugin's hooks.json names one module, and a module may register session.start once.
 export async function registerRelay(
   $: {
@@ -75,24 +92,42 @@ export const register: Register = on => {
   on('tool.call', { tool: TOOL }, async ($, e, next) => {
     const agentId = e.agentId as string | undefined
     const model = String(e.model ?? '')
-    const slots = String(e.slots ?? '')
+    const slots = await absolutePath($, String(e.slots ?? ''))
     const effort = e.effort === undefined ? undefined : String(e.effort)
 
     // No agentId: the main session called the tool directly (no haiku relay). Rows go to the main transcript, capped lower.
     const cap = agentId ? MAX_NOTICES : MAX_DIRECT_NOTICES
     if (!MODELS.includes(model) && !FREE_MODELS.includes(model))
       return { deny: `unknown model ${model}; use one of ${MODELS.join(' ')} or a free slug: ${FREE_MODELS.join(' ')}` }
-    const slotsReal = (await $.fs.stat(slots, { resolve: true }).catch(() => undefined))?.realPath
+    // Check the kind and the root on the resolved path, and give dispatch that same path: a spelling with a link or
+    // `..` in it may land elsewhere when another process resolves it.
+    const look = (path: string) =>
+      $.fs.stat(path, { resolve: true }).catch((why: unknown) => (/ENOENT/.test(String(why)) ? ('missing' as const) : undefined))
+    const short = slots.slice(0, 200)
+    const slotsFix = `write it to ${sessionCwd}/.scratch/<task>/slots.json, then call again`
+    const unreadable = (what: string) =>
+      ({ deny: `${what}: ${short}. refused: slots-unreadable (--slots names a readable JSON object) value: ${short} fix: ${slotsFix}` })
+    const slotsStat = await look(slots)
+    if (slotsStat === 'missing') return unreadable('slots file not found')
+    if (!slotsStat?.realPath) return unreadable('slots file cannot be read')
+    if (slotsStat.kind !== 'file') return unreadable('slots is not a file')
+    const slotsReal = slotsStat.realPath
     const rootReal = (await $.fs.stat(sessionCwd, { resolve: true }).catch(() => undefined))?.realPath
-    if (!isInside(slotsReal, rootReal)) return { deny: `slots must be a file inside ${sessionCwd}: write it to ${sessionCwd}/.scratch/<task>/slots.json (not the scratchpad or /tmp), then call again. refused: slots-outside-repo (the slots file is inside the dispatch cwd, in a git-ignored .scratch/<task>/) value: ${slots.slice(0, 200)} fix: write it to ${sessionCwd}/.scratch/<task>/slots.json` }
+    if (!isInside(slotsReal, rootReal)) return { deny: `slots must be a file inside ${sessionCwd}: write it to ${sessionCwd}/.scratch/<task>/slots.json (not the scratchpad or /tmp), then call again. refused: slots-outside-repo (the slots file is inside the dispatch cwd, in a git-ignored .scratch/<task>/) value: ${short} fix: write it to ${sessionCwd}/.scratch/<task>/slots.json` }
 
-    const runCwd = e.cwd === undefined ? sessionCwd : String(e.cwd)
-    if (runCwd !== sessionCwd) {
-      const cwdReal = (await $.fs.stat(runCwd, { resolve: true }).catch(() => undefined))?.realPath
-      if (!isInside(cwdReal, rootReal)) return { deny: `cwd must be a directory inside ${sessionCwd}` }
+    let runCwd = rootReal as string // isInside() above holds only with a root
+    if (e.cwd !== undefined) {
+      const asked = await absolutePath($, String(e.cwd))
+      const value = asked.slice(0, 200)
+      const cwdStat = await look(asked)
+      if (cwdStat === 'missing') return { deny: `cwd does not exist: ${value}` }
+      if (!cwdStat?.realPath) return { deny: `cwd cannot be read: ${value}` }
+      if (cwdStat.kind !== 'dir') return { deny: `cwd is not a directory: ${value}` }
+      if (!isInside(cwdStat.realPath, rootReal)) return { deny: `cwd must be a directory inside ${sessionCwd}: ${value}` }
+      runCwd = cwdStat.realPath
     }
 
-    const argv = ['agents-inc', 'dispatch', '--model', model, '--slots', slots, '--cwd', runCwd]
+    const argv = ['agents-inc', 'dispatch', '--model', model, '--slots', slotsReal as string, '--cwd', runCwd]
     if (effort) argv.push('--effort', effort)
 
     let runDir: string | undefined
@@ -148,6 +183,18 @@ export const register: Register = on => {
     }
     next.signal.addEventListener('abort', onAbort)
 
+    // Whole stderr lines only: a line may span two pieces, and half a line gives a wrong run dir or hides a key from redact.
+    let pending = ''
+    const takeLine = (line: string) => {
+      if (!line) return
+      stderr.push(line)
+      const m = !runDir ? RUN_DIR_LINE.exec(line) : null
+      if (m) {
+        runDir = m[1]
+        followerP = follow(runDir).catch(() => undefined)
+      }
+    }
+
     try {
       for await (const piece of $.process.spawn({ argv, cwd: runCwd })) {
         if (aborted) break
@@ -155,16 +202,12 @@ export const register: Register = on => {
           stdout += piece.text
           continue
         }
-        for (const line of piece.text.split('\n')) {
-          if (!line) continue
-          stderr.push(line)
-          const m = !runDir ? RUN_DIR_LINE.exec(line) : null
-          if (m) {
-            runDir = m[1]
-            followerP = follow(runDir).catch(() => undefined)
-          }
-        }
+        pending += piece.text
+        const lines = pending.split('\n')
+        pending = lines.pop() ?? ''
+        lines.forEach(takeLine)
       }
+      takeLine(pending)
       dispatchDone = true
     } finally {
       next.signal.removeEventListener('abort', onAbort)

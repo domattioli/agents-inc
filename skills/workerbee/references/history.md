@@ -19,6 +19,15 @@ defensible `$1.15` to `$33.06`.
 
 ## Version History
 
+- **v1.5.1** (2026-12-23) — Hard stops and Cost discipline move, word for word,
+  from the end to directly under the introduction, because a host may bring back
+  only the start of a skill after compaction. Step 0 says that a measurement run
+  is not delegation. Step 3a leaves native background helpers out of the polling
+  rule and gives the real path of `poll.sh`. The second Step 5 is now Step 5a.
+- **v1.5.0** (2026-12-23) — Takes over the text of the retired `codex-bridge`
+  skill as `references/bridge-and-free-models.md` (D114); the programs keep
+  their folder. The top rung is "judgment first" and may write when a brief
+  costs more than the edit (D115).
 - **Unreleased** — REPORTING CHAIN rendered from the optional slots `DELEGATE`,
   `SUPERVISOR`, `EXECUTIVE` with ladder and settings defaults, `--model` on the
   renderer, `agents-inc models chain`, and the `reporting-chain-inverted` lint

@@ -19,6 +19,13 @@ except ImportError:  # partial tree without the module: refuse decisions (fail c
 
     def valid_scout_decisions(conversation_id, decisions):
         return None, "scout validation unavailable (agents_inc.scout_route missing)"
+try:  # checkout or release bundle
+    from agents_inc import worker_keys
+except ImportError:
+    try:  # pip install: this file is package data inside agents_inc
+        import worker_keys
+    except ImportError:  # partial tree: no key counts as listed
+        worker_keys = None
 SEAT_TIERS = {"luna": "grunt", "terra": "workhorse", "sol": "orchestrator", "astra": "executive"}
 TIMEOUT_BY_EFFORT = {"high": 900, "xhigh": 1800}
 DEFAULT_TIMEOUT = 300
@@ -235,7 +242,7 @@ def _codex_model_rejected(returncode, stderr):
 
 def _codex_auth_failed(stderr):
     return any(AUTH_RE.search(ln) and not MCP_NOISE_RE.search(ln) for ln in (stderr or "").splitlines()
-               if not ln.startswith("CONVERSATION_ID="))
+               if not ln.startswith(("CONVERSATION_ID=", "WB_API_KEY_NOT_PASSED")))  # our own note says "login"
 
 
 def _thread_id(stderr):
@@ -330,7 +337,13 @@ def _result(req_id, text, is_error=False):
 
 def token_preflight(env, codex_home):
     auth = os.path.join(codex_home, "auth.json")
-    if not os.path.isfile(auth) and not env.get("OPENAI_API_KEY") and not env.get("CODEX_API_KEY"):
+    present = [n for n in ("OPENAI_API_KEY", "CODEX_API_KEY") if env.get(n)]
+    passed = worker_keys.listed() if worker_keys else ()  # codexagent.sh withholds every other key
+    if not os.path.isfile(auth) and not any(n in passed for n in present):
+        if present:
+            return (f"Error: DelegateAgent preflight: no Codex token (no {auth}; {', '.join(present)} set but "
+                    "withheld from workers); run codex login in a terminal, or list it in worker_api_keys in "
+                    "~/.config/agents-inc/settings.json")
         return (f"Error: DelegateAgent preflight: no Codex token (no {auth}, OPENAI_API_KEY and "
                 "CODEX_API_KEY unset); run codex login in a terminal")
     try:
@@ -448,6 +461,9 @@ def handle_tools_call(req_id, params):
             return _result(req_id, "%s (%s). %s" % (QUOTA_HINT, quota, msg), True)
         if last:
             msg += ": " + last
+        note = next((ln for ln in stderr.splitlines() if ln.startswith("WB_API_KEY_NOT_PASSED")), "")
+        if note and note != last:
+            msg += "; " + note
         if _codex_model_rejected(proc.returncode, stderr):
             msg += MODEL_REJECT_HINT
         elif _codex_auth_failed(stderr):

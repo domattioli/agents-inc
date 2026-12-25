@@ -108,18 +108,26 @@ def _correction_prompt(source_id: str, mode: str, source: str, rv) -> str:
         + "\n```\n"
     )
 
+def _is_brief_shape(claims, draft) -> bool:
+    """True when the worker sent text where EXTRACT_PROMPT asks for text: valid JSON can hold null or a list."""
+    return isinstance(draft, str) and isinstance(claims, list) and all(
+        isinstance(c, dict) and isinstance(c.get("quote", ""), str) and isinstance(c.get("anchor", ""), str)
+        for c in claims)
+
 def _process_worker_result(source: str, source_id: str, res: WorkerResult) -> tuple[str, Report | None, list[dict], str, dict]:
     if res.status != "returned":
         tail = _paused_tail(res.stderr)
         receipt = {"stderr": tail}
         if res.status == "paused":
-            receipt["paused_reason"] = tail
+            receipt["paused_reason"] = "\n".join(t for t in (_paused_tail(res.output), tail) if t.strip())
         return res.status, None, [], "", receipt
     try:
         stripped = _strip_fence(res.output)
         payload = json.loads(stripped)
         claims, draft = payload.get("claims", []), payload.get("draft", "")
-    except (json.JSONDecodeError, AttributeError):
+        if not _is_brief_shape(claims, draft):
+            raise ValueError("worker JSON has the wrong shape")
+    except (ValueError, AttributeError):  # JSONDecodeError is a ValueError
         return "returned", None, [], res.output, {"source_integrity": "unparsed", "content_review": "not-run"}
     rep = verify(source, source_id, claims)
     receipt = {"source_integrity": "pass" if passed(rep) else "fail",
@@ -195,7 +203,7 @@ def _dispatch_worker(workspace, run_id, route, cmd, stdin, runner, mode, gateway
         budget=dict(run_budget or {}))
     result = gateway.dispatch(env, context={"authenticated_sender": env.sender, "run_id": run_id,
         "codex_executable": codex_executable,
-        "parent_id": parent_id, "edge_type": edge_type}, runner=runner, route=route)
+        "parent_id": parent_id, "edge_type": edge_type, "gate_reason": gate_reason}, runner=runner, route=route)
     if result.status != "allowed" or result.worker_result is None:
         d = result.decision
         return None, result.node_id, False, False, {"reason": d.reason_code if d else "unknown", "governance": {"decision_id": d.decision_id if d else "", "reason": d.reason if d else "", "status": result.status}}
@@ -250,9 +258,10 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         from .router import _TABLE
         worker_timeout = _TABLE.get("local", {}).get("worker_timeout_s")
 
+    worker_gate_reason = gate_reason if route.tier == "executive" else None
     res, worker_node_id, dispatch_ok, return_ok, block_receipt = _dispatch_worker(
         workspace, run_id, route, cmd, stdin, runner, gov_mode, _gateway, _registry, confidential,
-        gate_reason if route.tier == "executive" else None, None, None, run_budget, codex_executable,
+        worker_gate_reason, None, None, run_budget, codex_executable,
         worker_timeout_s=worker_timeout)
     if block_receipt:
         return BriefResult("blocked", route=route, receipt=block_receipt)
@@ -342,7 +351,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
         # Record correction worker dispatch and return (D1 — corrects edge)
         res, correction_node_id, dispatch_ok, return_ok, block_receipt = _dispatch_worker(
             workspace, run_id, route, cmd, stdin, runner, gov_mode, _gateway, _registry, confidential,
-            None, worker_node_id, "corrects", run_budget, codex_executable,
+            worker_gate_reason, worker_node_id, "corrects", run_budget, codex_executable,
             worker_timeout_s=worker_timeout)
         if block_receipt:
             return BriefResult("blocked", route=route, receipt=block_receipt)
@@ -361,7 +370,7 @@ def brief(source_path: Path, source_id: str, mode: str, workspace: Path, confide
             receipt["reviewer"] = {"model": None}  # the new draft is returned unreviewed
             return BriefResult(status, draft=draft, report=rep, route=route, receipt=receipt)
     if status == "verified" and receipt.get("uncited_sentences"):
-        status = "needs-review"
+        status, receipt["human_decision_needed"] = "needs-review", True
     return BriefResult(status, draft=draft, report=rep, route=route, receipt=receipt)
 
 if __name__ == "__main__":

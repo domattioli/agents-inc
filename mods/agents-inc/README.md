@@ -55,6 +55,24 @@ The step loop is shared code in `hooks/native/loop.ts`; everything about Codex (
 - The mod pins the working tree when the agent starts and checks it when the agent ends. A changed tree adds one line under the report.
 - Rollback: `agents-inc luna off` hides the type and keeps the mod. `agents-inc uninstall` removes the plugin. `agents-inc repair --no-mod` repairs without installing the mod, and does not remove one already installed. The pre-028 routes (`agents-inc dispatch --model luna`, `agents-inc run --model luna`, the `@luna` at-route, the broker) are unchanged and keep working.
 
+## The Claude rung types
+
+The mod also registers the Claude rungs as named agent types, so the agent list under the prompt shows the rung and not `general-purpose`:
+
+| Type | Model | Tools |
+|---|---|---|
+| `agents-inc:senior` | opus | the same as the parent |
+| `agents-inc:associate` | sonnet | the same as the parent |
+| `agents-inc:junior` | haiku | `Read`, `Glob`, `Grep` only |
+
+- They are plain Claude subagents. Claude answers every step. The guest loop passes their steps on and starts no process for them.
+- Claude Code adds the `agents-inc:` prefix to each type that a plugin registers. A mod cannot leave it out.
+- The names are the keys of `CLAUDE_RUNG_TYPES` in `agents_inc/native_names.py`, the only place in the code that holds them. The models come from `agents_inc/routing.json`. The mod reads both at session start from `agents-inc luna status --json --all`, key `claude_rungs`.
+- If that answer has no `claude_rungs`, or Claude Code refuses a type, the mod writes one debug line that starts with `agents-inc rungs:` and goes on without the type.
+- The agent gate treats them as `general-purpose`: `enforce` mode denies them. The host ledger writes the usual row for a Claude subagent.
+- A `model` argument in the Agent call still wins over the model of the type, and the list then shows a rung that does not fit. Leave `model` out.
+- For a haiku agent that may write (D95), use `general-purpose` with model haiku.
+
 ## What a guest agent is sent
 
 A guest agent is a native subagent type (`agents-inc:luna`, `agents-inc:codestral` and the others) that the shared loop in `hooks/native/loop.ts` answers through another provider. The loop builds the prompt for every step from the system prompt, a tool catalog and the conversation. What it leaves out depends on the route.
@@ -93,6 +111,11 @@ The fixed part of a Codex guest prompt (everything but the brief) is measured on
 ## Stop a run
 
 Stopping the relay aborts the tool call, and the mod runs `agents-inc dispatch --cancel <run dir>`. You can run that command yourself. It acts only while the run has no final outcome and the recorded process group leader is still the process dispatch started. Otherwise it prints `nothing to cancel`.
+
+## Board limits
+
+- The Board lists dispatch runs from `<session folder>/.scratch/agents-inc-runs` only. It does not read runs kept elsewhere: a session folder where git does not ignore `.scratch` (the Board shows one line saying so, when git answers within 2 seconds; after a failed call it asks again 5 minutes later), a run started with a `cwd` in a subfolder or another folder, or a run given its own `--run-dir`.
+- Stop on a delegate row is offered while the agent is `running` or `waiting`. An `idle` or `pending` agent has no stop, because a message would wake an idle one.
 
 ## Checks
 

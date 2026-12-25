@@ -143,6 +143,16 @@ class PersonaDenyTest(_Home):
                 result, _ = self.run_hook("agent-nudge", raw)
                 self.assertNotEqual(self.decision(result), "deny")
 
+    def test_half_an_emoji_does_not_open_either_deny(self):
+        """A description cut in the middle of an emoji reaches the hook as a lone surrogate, which UTF-8 cannot encode."""
+        result, err = self.run_hook("agent-nudge", payload("sol: review \ud83d"))
+        self.assertEqual((self.decision(result), err), ("deny", ""))
+        data = payload("Haiku scout")
+        data["tool_input"]["subagent_type"] = "general-purpose \ud83d"
+        with mock.patch.dict(os.environ, {"AGENTS_INC_AGENT_GATE": "enforce"}):
+            result, err = self.run_hook("agent-nudge", data)
+        self.assertEqual((self.decision(result), err), ("deny", ""))
+
 
 class DuplicateWarningTest(_Home):
     # FR-006, SC-003
@@ -191,6 +201,35 @@ class DuplicateWarningTest(_Home):
         self.run_hook("agent-done", payload("Workhorse fix parser", session="S1", background=True))
         result, _ = self.run_hook("agent-nudge", payload("Workhorse fix parser", session="S2"))
         self.assertIn("duplicate", self.context(result).lower())
+
+    def test_half_an_emoji_in_the_task_keeps_the_warning_and_the_release(self):
+        task = {"description": "Haiku scout", "prompt": "read the log \ud83d"}
+        result, err = self.run_hook("agent-nudge", payload(**task, session="S1"))
+        self.assertIn("agents-inc reminder", self.context(result))
+        self.assertEqual(err, "")
+        result, _ = self.run_hook("agent-nudge", payload(**task, session="S2"))
+        self.assertIn("duplicate", self.context(result).lower())
+        _, err = self.run_hook("agent-done", payload(**task, session="S2"))
+        self.assertEqual((err, list((self.paths.state / "inflight").glob("*.json"))), ("", []))
+
+    def test_a_launch_that_the_host_moved_to_the_background_keeps_the_entry(self):
+        """Claude Code runs a subagent in the background by default: the call names no run_in_background, and the
+        PostToolUse response says async_launched while the task still runs."""
+        data = payload("Workhorse fix parser", session="S1")
+        del data["tool_input"]["run_in_background"]
+        self.run_hook("agent-nudge", data)
+        self.run_hook("agent-done", {**data, "tool_response": {"status": "async_launched", "agentId": "a1"}})
+        result, _ = self.run_hook("agent-nudge", payload("Workhorse fix parser", session="S2"))
+        self.assertIn("duplicate", self.context(result).lower())
+
+    def test_a_completed_response_releases_the_entry(self):
+        data = payload("Workhorse fix parser", session="S1")
+        del data["tool_input"]["run_in_background"]
+        for response in ({"status": "completed"}, "done", None):
+            with self.subTest(response=response):
+                self.run_hook("agent-nudge", data)
+                self.run_hook("agent-done", {**data, "tool_response": response})
+                self.assertEqual(list((self.paths.state / "inflight").glob("*.json")), [])
 
     def test_unwritable_registry_fails_open(self):
         self.paths.state.mkdir(parents=True, exist_ok=True)

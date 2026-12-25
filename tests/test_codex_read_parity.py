@@ -55,12 +55,12 @@ class ReadParityTest(unittest.TestCase):
             for name in (*SAMPLES, 'ok.txt'):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('sample')
+                path.write_text('sample', encoding="utf-8")
             args = permission_args(root, True, home=root / 'home', read_parity=True)
             for name in (*SAMPLES, 'ok.txt'):
                 with self.subTest(name=name):
                     result = subprocess.run([shutil.which('codex'), 'sandbox', *args, '--', '/bin/cat', str(root / name)],
-                                            cwd=root, capture_output=True, text=True, timeout=60)
+                                            cwd=root, capture_output=True, text=True, timeout=60, encoding="utf-8")
                     if name == 'ok.txt':
                         self.assertEqual((result.returncode, result.stdout), (0, 'sample'))
                     else:
@@ -152,7 +152,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             home, codex = Path(d) / 'h', Path(d) / 'ch'
             home.mkdir(); codex.mkdir()
             auth = codex / 'auth.json'
-            auth.write_text('synthetic\n')
+            auth.write_text('synthetic\n', encoding="utf-8")
             real_auth = os.path.realpath(auth)
             with mock.patch.dict(os.environ, {'CODEX_HOME': str(codex)}):
                 profile = permission_profile(Path(d) / 'w', True, home=home, read_parity=True,
@@ -168,6 +168,72 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             self.assertEqual(profile[f'"{os.path.realpath(store)}"'], 'none')
             self.assertEqual(profile[f'"{os.path.realpath(proj)}"'], 'none')
 
+    def test_denied_path_with_a_glob_character_is_refused(self):
+        # Codex reads a "none" key with * ? [ ] as a glob, which does not match the folder of that very name: the deny
+        # would silently cover nothing. No profile is safer than one with a hole.
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('[id]', 'a*', 'b?'):
+                folder = Path(d) / name
+                with self.subTest(name=name):
+                    with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                        permission_profile(Path(d), True, home=Path(d) / 'h', extra_deny=(folder / 'run',))
+                    with mock.patch.dict(os.environ, {'AGENTS_INC_KEY_STORE': str(folder / 'store')}), \
+                            self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                        permission_profile(Path(d), False, home=Path(d) / 'h', read_parity=True)
+
+    def test_working_folder_with_a_glob_character_is_refused(self):
+        # Codex takes a glob key with "deny" only, so it cannot grant read or write on such a folder either.
+        with tempfile.TemporaryDirectory() as d:
+            for write in (False, True):
+                with self.subTest(write=write), self.assertRaisesRegex(ValueError, r'\* \? \[ \]'):
+                    permission_profile(Path(d) / '[slug]', write, home=Path(d) / 'h')
+
+    def test_home_with_a_glob_character_is_refused(self):
+        # The fixed deny entries under home are built from its path, also when CODEX_HOME points elsewhere.
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'CODEX_HOME': str(Path(d) / 'ch')}):
+            for parity in (False, True):
+                with self.subTest(read_parity=parity), \
+                        self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                    permission_profile(Path(d), True, home=Path(d) / '[h]', read_parity=parity)
+
+    def test_home_is_checked_when_its_readable_folders_resolve_elsewhere(self):
+        with tempfile.TemporaryDirectory() as d:
+            home, plain = Path(d) / '[h]', Path(d) / 'plain'
+            plain.mkdir()
+            (home / '.codex').mkdir(parents=True)
+            for name in ('generated_images', 'skills'):
+                (home / '.codex' / name).symlink_to(plain)
+            with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                permission_profile(Path(d), False, home=home, read_parity=False)
+
+    def test_brace_in_home_is_refused_only_where_a_key_under_it_is_a_glob(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d) / '{a,b}'
+            with self.assertRaisesRegex(ValueError, 'not expressible in permission profile'):
+                permission_profile(Path(d), False, home=home, read_parity=True)
+            self.assertNotIn('.claude.json*', str(permission_profile(Path(d), False, home=home, read_parity=False)))
+            work = Path(d) / '{{cookiecutter.name}}'
+            profile = permission_profile(work, True, home=Path(d) / 'h', read_parity=True)
+            self.assertEqual(profile[f'"{os.path.realpath(work)}"'], 'write')
+
+    def test_refusal_names_the_characters_within_the_first_200(self):
+        with tempfile.TemporaryDirectory() as d:
+            for path, parity, named in ((Path(d) / ('x' * 200) / '[id]', False, '* ? [ ]'),
+                                        (Path(d) / ('x' * 200) / '{a}', True, '{')):
+                with self.subTest(named=named), self.assertRaises(ValueError) as caught:
+                    permission_profile(Path(d), False, home=path if parity else Path(d) / 'h', read_parity=parity,
+                                       extra_deny=() if parity else (path,))
+                self.assertIn(named, f'ValueError: {caught.exception}'[:200])
+
+    def test_braces_and_other_punctuation_stay_exact_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('{a,b}', '!x', '(group)', '@slot'):
+                with self.subTest(name=name):
+                    folder = Path(d) / name
+                    profile = permission_profile(folder, True, home=Path(d) / 'h', extra_deny=(folder / 'run',))
+                    self.assertEqual(profile[f'"{os.path.realpath(folder)}"'], 'write')
+                    self.assertEqual(profile[f'"{os.path.realpath(folder / "run")}"'], 'none')
+
     def test_carried_deny_paths_denied_without_override_vars(self):
         # A scrubbed broker env has no override variable; the resolved paths ride in AGENTS_INC_DENY_PATHS.
         with tempfile.TemporaryDirectory() as d:
@@ -182,7 +248,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             store = Path(d) / 'ks' / 'keys.env'
             seen = {}
             with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': json.dumps([str(store)])}):
-                with open(os.devnull, 'w') as devnull:
+                with open(os.devnull, 'w', encoding="utf-8") as devnull:
                     dispatch._in_worker_scope(Path(d) / 'run', 'r1', devnull,
                                               lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
             self.assertIn(store, seen['deny'])
@@ -211,7 +277,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             self.assertIn(str(weird), json.loads(env['AGENTS_INC_DENY_PATHS']))
             seen = {}
             with mock.patch.dict(os.environ, {'AGENTS_INC_DENY_PATHS': env['AGENTS_INC_DENY_PATHS']}):
-                with open(os.devnull, 'w') as devnull:
+                with open(os.devnull, 'w', encoding="utf-8") as devnull:
                     dispatch._in_worker_scope(Path(d) / 'run', 'r1', devnull,
                                               lambda: seen.setdefault('deny', dispatch._BROKER_DENY) and 0)
             self.assertIn(weird, seen['deny'])
@@ -227,7 +293,7 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             target = Path(d) / 'real' / 'keys.env'
             target.parent.mkdir()
-            target.write_text('synthetic\n')
+            target.write_text('synthetic\n', encoding="utf-8")
             link = Path(d) / 'link.env'
             link.symlink_to(target)
             with mock.patch.dict(os.environ, {'AGENTS_INC_KEY_STORE': str(link)}):
@@ -236,3 +302,95 @@ class ExactDenyAfterGrantsTest(unittest.TestCase):
             self.assertEqual(profile[f'"{os.path.realpath(link)}"'], 'none')
             self.assertEqual(profile[f'"{os.path.realpath(target)}"'], 'none')
             self.assertEqual(os.path.realpath(link), os.path.realpath(target))
+
+
+@unittest.skipIf(os.name == "nt", "Codex permission profiles use POSIX paths (/opt/homebrew, /tmp); Windows realpath adds a drive and backslashes")
+class LinuxGrantsTest(unittest.TestCase):
+    """The Linux sandbox of Codex refuses the D93 profile as a whole (#114): these are the shapes that stop it."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(os.path.realpath(tmp.name))
+        self.home, self.cwd = self.root / 'home', self.root / 'cwd'
+        self.home.mkdir()
+        self.cwd.mkdir()
+        env = {k: v for k, v in os.environ.items() if k != 'CODEX_HOME' and not k.startswith('AGENTS_INC_')}
+        patcher = mock.patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _linux(self, cwd=None, write=True, executable=None, **kw):
+        from agents_inc.install.runtime import linux_grants
+        cwd = cwd or self.cwd
+        grants = permission_profile(cwd, write, home=self.home, read_parity=kw.pop('read_parity', True), **kw)
+        return linux_grants(grants, cwd, executable)
+
+    def _walls(self, grants):
+        return [Path(k.strip('"')) for k, v in grants.items() if v == 'none' and '*' not in k]
+
+    def test_no_read_on_the_whole_disk_and_every_glob_guards_cwd(self):
+        grants = self._linux()
+        self.assertNotIn('"/"', grants)
+        self.assertNotIn(f'"{os.path.realpath("/tmp")}"', grants)  # no glob can guard it, so it is not readable
+        self.assertEqual([k for k in grants if k.startswith('"/**')], [])
+        for glob in SECRET_READ_GLOBS:
+            self.assertEqual(grants[f'"{self.cwd}/{glob}"'], 'none')
+        self.assertEqual(grants[f'"{self.cwd}"'], 'write')
+
+    def test_no_wall_sits_below_another_wall(self):
+        for cwd in (self.cwd, self.root):  # home beside cwd, and home inside a writable cwd
+            walls = self._walls(self._linux(cwd=cwd, extra_deny=(self.root / 'run', self.root / 'run' / 'workers')))
+            self.assertEqual([(a, b) for a in walls for b in walls if a != b and a.is_relative_to(b)], [])
+            self.assertIn(self.root / 'run', walls)
+
+    def test_wall_stays_when_a_write_grant_opens_the_folder_between(self):
+        run, inner = self.root / 'run', self.root / 'run' / 'open'
+        inner.mkdir(parents=True)
+        walls = self._walls(self._linux(cwd=self.root, extra_deny=(run, inner / 'secret'), extra_write=(inner,)))
+        self.assertIn(run, walls)
+        self.assertIn(inner / 'secret', walls)
+
+    def test_wall_around_a_read_grant(self):
+        run = self.root / 'run'
+        run.mkdir()
+        (run / 'snapshot.json').write_text('{}', encoding="utf-8")
+        kw = {'extra_deny': (run,), 'extra_read': (run / 'snapshot.json',)}
+        beside = self._linux(**kw)
+        self.assertNotIn(run, self._walls(beside))  # no readable folder holds run, so it is invisible without a wall
+        self.assertEqual(beside[f'"{run / "snapshot.json"}"'], 'read')
+        self.assertIn(run, self._walls(self._linux(cwd=self.root, **kw)))  # cwd holds run, so the wall must stay
+
+    def test_missing_folders_in_a_writable_cwd_give_one_wall(self):
+        walls = self._walls(self._linux(cwd=self.root))
+        self.assertIn(self.home / 'Library', walls)
+        self.assertEqual(len(walls), len(set(walls)))
+
+    def test_codex_program_is_readable_and_nothing_beside_it(self):
+        scope = self.home / '.local' / 'lib' / 'node_modules' / '@openai'
+        launcher = scope / 'codex' / 'bin' / 'codex.js'
+        platform_package = self.home / 'store' / 'codex-linux-x64'
+        launcher.parent.mkdir(parents=True)
+        platform_package.mkdir(parents=True)
+        launcher.write_text('', encoding="utf-8")
+        (scope / 'codex-linux-x64').symlink_to(platform_package)  # the pnpm layout
+        grants = self._linux(executable=launcher)
+        self.assertEqual(grants[f'"{scope / "codex"}"'], 'read')
+        self.assertEqual(grants[f'"{platform_package}"'], 'read')
+        for closed in (scope, self.home / 'store', self.home / '.local', self.home):
+            self.assertNotEqual(grants.get(f'"{closed}"'), 'read')
+        self.assertNotIn(self.home / '.local', self._walls(grants))  # a wall here would hide the program
+        single = self.home / 'bin' / 'codex'
+        self.assertEqual(self._linux(executable=single)[f'"{single}"'], 'read')
+
+    def test_run_route_keeps_its_own_read_set(self):
+        grants = self._linux(read_parity=False)
+        self.assertEqual(grants[f'"{os.path.realpath("/tmp")}"'], 'read')
+        self.assertEqual([k for k in grants if '*' in k], [])
+
+    def test_only_linux_uses_this_shape(self):
+        for platform, whole_disk in (('linux', False), ('darwin', True)):
+            with mock.patch.object(sys, 'platform', platform):
+                body = ' '.join(permission_args(self.cwd, True, home=self.home, read_parity=True))
+            self.assertEqual('"/"="read"' in body, whole_disk)
+            self.assertEqual('"/**/.env"="none"' in body, whole_disk)

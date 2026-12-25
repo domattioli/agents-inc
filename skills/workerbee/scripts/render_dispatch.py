@@ -37,7 +37,7 @@ import dispatch_schema  # noqa: E402  (#131: loaded from this directory, so a pi
 # agents_inc, so this table and format_refusal are copies of agents_inc/install/rules.py; tests/test_rules_quickref.py pins them equal.
 REFUSAL_RULES = {
     'slots-unreadable': ('--slots names a readable JSON object',
-        'agents-inc dispatch --print-template shows a valid slots file'),
+        'write one JSON object to <repo>/.scratch/<task>/slots.json, in a git-ignored .scratch; agents-inc dispatch --print-template shows a valid file'),
     'control-char': ('a slot may not hold a control or bidi character',
         'remove the named code point and resend'),
     'schema-invalid': ('the slots file matches dispatch_record.v1 (types and allowed values)',
@@ -71,9 +71,8 @@ def format_refusal(rule_id: str, summary: str, fix: str, value) -> str:
     text = value if isinstance(value, str) else str(hide(value))
     text = " ".join(text.split())
     text = re.sub(r"(?i)(sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{8,}|xox[bap]-[A-Za-z0-9-]{8,}|bearer\s+[^\s'\"]+|(?:api[_-]?key|token|secret|password|passwd|authorization|auth|credentials?)['\"]?\s*[=:]\s*(?:\"[^\"]*\"|'[^']*'|\S+))", "[secret hidden]", text)
-    raw = text.encode("utf-8")
-    if len(raw) > 200:
-        text = raw[:197].decode("utf-8", "ignore") + "..."
+    raw = text.encode("utf-8", "replace")  # half an emoji (a lone surrogate) becomes "?"
+    text = raw.decode("utf-8") if len(raw) <= 200 else raw[:197].decode("utf-8", "ignore") + "..."
     return f"refused: {rule_id} ({summary})\nvalue: {text}\nfix: {fix}"
 
 def refusal_lines(rule_id, value, fix=None):
@@ -499,7 +498,7 @@ def main() -> int:
     # Load slots JSON
     try:
         slots_data = json.loads(slots_path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, json.JSONDecodeError) as e:
+    except (OSError, ValueError) as e:  # ValueError: not JSON, or bytes that are not UTF-8
         print(f"Failed to load slots file: {e}", file=sys.stderr)
         print(refusal_lines("slots-unreadable", f"{slots_path}: {e}"), file=sys.stderr)
         return 2

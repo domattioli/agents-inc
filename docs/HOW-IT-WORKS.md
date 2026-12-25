@@ -128,17 +128,17 @@ you (orchestrator)
 
 - Job observation
   - **Rule**
-    - Poll every dispatch that outlives one tool call.
+    - Poll every dispatch that outlives one tool call, except a native background helper: the host reports its completion.
   - **Poll command**
 
 ```bash
-scripts/poll.sh --pid-match <pat> --log <stderr> --out <stdout>
+skills/codex-bridge/scripts/poll.sh --pid-match <pat> --log <stderr> --out <stdout>
 ```
 
   - **Watch command**
 
 ```bash
-scripts/watch.sh <stderr>
+skills/codex-bridge/scripts/watch.sh <stderr>
 ```
 
   - **Boundary**
@@ -255,6 +255,9 @@ ask_mistral: API error: Not enough capacity available for this request, please r
     - Never put keys on a command line, echo them to a log, or paste them into a model prompt.
   - **Dispatch**
     - Name forbidden paths explicitly in every dispatch.
+  - **Worker environment**
+    - Workers agents-inc starts do not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. The routes are listed in the README.
+    - `worker_api_keys` in `~/.config/agents-inc/settings.json` passes a listed name to a worker of its own vendor.
   - **Exposure**
     - If an operator pastes a live key into chat, recommend rotation and continue using the file.
 
@@ -318,7 +321,7 @@ Every dispatch prompt carries a line of the form `REPORTING CHAIN: <delegate> re
 The delegation prompt contract is a binding list of 14 elements in [../skills/workerbee/SKILL.md](../skills/workerbee/SKILL.md) Step 11. Five come up often:
 
 - **Success gate and failure gate**, stated separately. A delegate's own PASS is never the final word.
-- **Effort**: `low|medium|high|xhigh|max` (Claude) or the same plus `ultra` (Codex). Medium is the default.
+- **Effort**: `low|medium|high|max`, plus `ultra` on Codex models that support it. Medium is the default. A native Claude Code Agent call takes its level in the tool's `effort` input (Claude Code 2.1.292 or later). An older host has no such input: the agent runs at its definition's `effort`, else at the session's level.
 - **Scope boilerplate**: repo-scoped writes only, no credential or cross-repo writes. Only the CoS commits and pushes.
 - **CONSTRAINTS and OUT OF SCOPE**: what the delegate must not do and what it must leave alone.
 - **Evidence tags** on every factual claim.
@@ -350,7 +353,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 - Jobs
   - Renders the prompt and lints it, snapshots the tree, launches the delegate, verifies the report and the snapshot, and prints one status line (D47).
 - Launch paths
-  - Claude models launch through `claude -p`. Codex models launch through the Codex runner. Free providers stay on `agent.sh`. No API-key path exists.
+  - Claude models launch through `claude -p`. Codex models launch through the Codex runner. Free providers stay on `agent.sh`. A vendor API key or token reaches a delegate only when `worker_api_keys` lists it; the default is none.
 - Ledger (0.3.0)
   - Each launched dispatch writes one `dispatched` ledger node whose id is the run id. Record the verified return with `agents-inc ledger append --run-id <run> --verdict pass|fail`; `agents-inc ledger pending` lists nodes still marked dispatched.
 - Flags
@@ -389,6 +392,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
   - These tokens come before the resume hint, which stays last.
 - Reasons for `unverified`
   - `gates-unsandboxed`: every gate passed, the gates ran without a sandbox, and there is no consent. Exit code 4.
+  - `output-pipe-left-open`: a process the delegate started still held its output when reading stopped, and dispatch did not stop it. It can write after the check. Exit code 4. A `red` result stays `red`. A process that closed or redirected its output is not seen this way. Such a run stays `unverified` when resumed; start a new dispatch.
   - `consent-changed`: the settings file changed during unsandboxed gates. A file created during the run counts as changed. Exit code 4. A `red` result stays `red`.
   - A failed gate gives `red` with exit code 1.
 - Consent
@@ -416,7 +420,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
   - A cancelled run has `rc` 130.
   - A cancel during a resumed turn stops that turn and keeps the older outcome. The resuming process writes the result of its turn.
   - On Windows there is no process group to signal, so cancel prints `nothing to cancel`.
-  - In a container without an init process, a killed delegate can stay a zombie. Cancel then reports `cancel-unknown`. Start the container with `docker run --init`.
+  - In a container without an init process, a killed delegate can stay a zombie. On Linux cancel reads `/proc` and counts a group of zombies as gone. When `/proc` is hidden or unreadable, cancel reports `cancel-unknown`.
 
 ## Speckit pipeline and grilling
 
@@ -470,8 +474,9 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
   - Mode lives in `~/.config/agents-inc/settings.json` as `model_updates`: `approve` (default) or `auto`. `--scheduled` applies under `auto` and otherwise parks the update in `~/.config/agents-inc/pending-model-update.json`; `--approve` applies it. `--set-mode` and `--get-mode` change and read the mode.
   - Claude aliases are bare (`opus`, `sonnet`, `haiku`), so new Claude releases arrive through Claude Code itself.
 - Doctor
-  - `agents-inc doctor` prints the status on line 1 and one `WARNING:` line per warning. Warnings never change the status. `MODEL_DRIFT <alias>: pinned <slug>, newest <slug>` means the catalog lists a newer slug. `INSTALL_STALE` means the installed release differs from the checkout it was installed from; run `agents-inc repair --source <checkout>`. After an install from a git checkout whose bundle paths were clean, only HEAD moving to a commit whose bundle paths differ counts (a commit, checkout, reset or branch switch); uncommitted and untracked files do not. After an install with uncommitted bundle changes, any further edit counts. When git cannot run, the check reports not stale. `WB_CLI_TEMP_PATH` means the recorded `codex` path is temporary or a shim.
+  - `agents-inc doctor` prints the status on line 1 and one `WARNING:` line per warning. Warnings never change the status. `MODEL_DRIFT <alias>: pinned <slug>, newest <slug>` means the catalog lists a newer slug. `INSTALL_STALE` means the installed release differs from the checkout it was installed from; run `agents-inc repair --source <checkout>`. After an install from a git checkout whose bundle paths were clean, only HEAD moving to a commit whose bundle paths differ counts (a commit, checkout, reset or branch switch); uncommitted and untracked files do not. After an install with uncommitted bundle changes, any further edit counts. When git cannot run or cannot read the recorded checkout, `install-match` is `could-not-test`, not a pass: session start and `agents-inc doctor` name it, no `INSTALL_STALE` warning comes from it, and dispatch still goes on. `WB_CLI_TEMP_PATH` means the recorded `codex` path is temporary or a shim.
   - Host CLI and catalog warnings (spec 047, D52.1). `HOST_CLI_OUTDATED <cli> <installed> < <latest>` means a newer Codex or Claude Code CLI is published; the line names the update command. `CODEX_CATALOG_FOREIGN` means `models_cache.json` was written by a different Codex version than the one installed, so doctor makes no drift claim; update the CLI, then run `codex debug models`. `PIN_NOT_IN_CATALOG <alias>` means the installed CLI's catalog does not list the pinned model, so every call to that alias will fail. `(catalog version unknown)` after a `MODEL_DRIFT` line means doctor could not tell which Codex version wrote the catalog. `host-cli-version: could-not-test` means the latest version could not be looked up (offline); it never changes READY. Doctor and repair look up versions at most once a day; session start only reads the stored result.
+  - Session start runs its checks within a time budget. A check that does not finish in time is named (`Not tested at session start`, or `doctor could not test` for a required one) and never counts as passed; the check for duplicate MCP servers runs only in `agents-inc doctor`.
 - Roster
   - The installer creates an empty `~/.config/agents-inc/roster.json`. Model aliases there or in `AGENTS_INC_MODEL_MAP` (JSON object or file path) override the built-in slugs.
 - DelegateAgent MCP server
@@ -506,7 +511,7 @@ agents-inc dispatch --slots slots.json --model sonnet --dry-run
 
 | provider tool | used | changed | notes |
 |---|---|---|---|
-| Claude Skills | yes | no | `skills/workerbee`, `skills/codex-bridge` |
+| Claude Skills | yes | no | `skills/workerbee` |
 | Claude subagents / Agent tool | no | — | single-vendor; cannot enforce cross-vendor review alone |
 | Claude Code hooks | yes | added | SessionStart, PreToolUse and PostToolUse on Agent spawns, UserPromptSubmit for `@alias` ([../agents_inc/install/host_wiring.py](../agents_inc/install/host_wiring.py)) |
 | MCP | D51 Lead transport only | built | [../agents_inc/install/mcp_broker.py](../agents_inc/install/mcp_broker.py) fronts the dispatch broker for a Codex Lead |

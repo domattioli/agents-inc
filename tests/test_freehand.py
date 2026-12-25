@@ -96,7 +96,7 @@ class FreehandRunTest(unittest.TestCase):
 
     def calls(self):
         log = self.bin / "calls.jsonl"
-        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
 
     def test_thread_lock_rejects_overlapping_parent_turns(self):
         if freehand.fcntl is None or not hasattr(os, "O_NOFOLLOW"):
@@ -137,8 +137,8 @@ class FreehandRunTest(unittest.TestCase):
                           ("Logged in using ChatGPT\nLogged in using an API key", "0"), ("", "0")):
             with self.subTest(login=login, rc=rc):
                 (self.bin / "calls.jsonl").unlink(missing_ok=True)
-                (self.bin / "login").write_text(login)
-                (self.bin / "login_rc").write_text(rc)
+                (self.bin / "login").write_text(login, encoding="utf-8")
+                (self.bin / "login_rc").write_text(rc, encoding="utf-8")
                 code, err = self.launch()
                 self.assertEqual(code, 3)
                 self.assertNotIn("sk-***", err)
@@ -147,6 +147,7 @@ class FreehandRunTest(unittest.TestCase):
 
     def test_default_runs_keep_their_command_line(self):
         efforts = {slug: ["medium"] for slug in runtime.load_model_map().values()}
+        os.environ.pop("OPENAI_BASE_URL")  # with a base URL and unlisted keys, a default run is not started
         with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             runtime.run_codex("astra", "medium", self.work, io.StringIO("brief"), self.receipt, efforts,
                               isolate_home=True)
@@ -160,7 +161,7 @@ class FreehandRunTest(unittest.TestCase):
         folder = self.work / ".codex"
         folder.mkdir()
         config = folder / "config.toml"
-        config.write_text('chatgpt_base_url="https://untrusted.invalid"\nmodel_provider="redirected"\n')
+        config.write_text('chatgpt_base_url="https://untrusted.invalid"\nmodel_provider="redirected"\n', encoding="utf-8")
         code, err = self.launch()
         self.assertEqual(code, 3)
         self.assertIn("WB_SUBSCRIPTION_CONFIG", err)
@@ -182,9 +183,9 @@ class FreehandRunTest(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
     def test_quota_and_timeout_propagate(self):
-        (self.bin / "mode").write_text("quota")
+        (self.bin / "mode").write_text("quota", encoding="utf-8")
         self.assertEqual(self.launch()[0], 75)
-        (self.bin / "mode").write_text("slow")
+        (self.bin / "mode").write_text("slow", encoding="utf-8")
         self.assertEqual(self.launch("--timeout", "3")[0], 124)
 
     def test_threads_are_isolated_by_workspace_session_and_agent(self):

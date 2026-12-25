@@ -287,6 +287,7 @@ Amended by D83 (2026-12-01 back-note: the Rung definition says what a rung decid
 - Codex: `low|medium|high|xhigh|max|ultra` per `workerbee` Step 1c. `ultra` is Codex-only, self-delegates, opt-in only, never default.
 - Agent-tool transport: no per-dispatch effort parameter available. Prompt states `effort control unavailable on this transport; intended level = medium (or <operator-named level>)` so the delegate self-calibrates depth. Never silently omitted.
 - Source: CLAUDE.md "Delegation prompt contract" element (9), operator ruling 2026-09-06.
+- Back-note 2026-12-23: the Agent tool takes an `effort` input since Claude Code 2.1.292, so a native call passes the stated level there. The fallback sentence is only for a transport or an older host without that input.
 
 ## D30 — Edit hygiene (2026-09-06)
 
@@ -504,7 +505,7 @@ Amended by D106 (2026-12-17 back-note, proposed: item 1 no longer keeps every he
 Source: operator grill of 2026-10-03 (operator as CEO, the fable session as CoS).
 Amended by D91 (2026-12-01 back-note): Board Memo from operator to native Worker; chain unchanged.
 Amended by D102 (2026-12-09 back-note: D46.3 now lets any rung call a higher rung, as far as the host allows).
-Amended by D111 (2026-12-20 back-note, proposed: D46.2 gains the explicit-Lead-choice sentences of D111 item 2; the rung limits and defaults are tabled in `docs/governance/DELEGATION-MODEL.md`).
+Amended by D111 (2026-12-20 back-note, accepted: D46.2 gains the explicit-Lead-choice sentences of D111 item 2; the rung limits and defaults are tabled in `docs/governance/DELEGATION-MODEL.md`).
 
 1. **Hierarchy recitation dropped.** The mandatory line "Executive is above Supervisor" before dispatch is removed from `QUICKREF.md` and `SKILL.md` Step 1. The ladder gives rank; the operator never types it.
 2. **Order resolution.** When the operator names two or more models, the ladder (`docs/governance/ROUTING-RANKING.md`) decides who manages: the higher rung manages and the lower reports to it. At the same rung, the CoS asks the operator one interactive question to name the Lead, recommended answer first. The CoS states the resolved chain in one line only when the result is surprising, with a discrete justification.
@@ -523,6 +524,8 @@ Supersedes: the hierarchy-recitation rule in `SKILL.md` Step 1 and `QUICKREF.md`
 Amended by D59 (2026-12-01 back-note: the Agent tool is no longer a Lead sub-delegation route (scoped by D89)).
 
 Amended by D78 (2026-12-01 back-note: D46.5 stays; the small-edit delegate is a native workhorse subagent).
+
+Amended by D115 (2026-12-23 back-note, accepted: D46.5, "every edit goes through a delegate", is no longer the default).
 
 Amended by D83 (2026-12-01 back-note: Lead and Worker aliases retired).
 
@@ -560,7 +563,7 @@ Overage: before going past either cap, the Lead asks the CoS one question, recom
 
 Count source: every Lead report carries the line `WORKERS SPAWNED: n`. `agents-inc dispatch` records it in `run.json` as `workers_spawned`, beside the `fan_out` budget, and marks the run red when n exceeds the total.
 
-Amended by D113 (2026-12-21 back-note, proposed: the rung default applies only when ALLOWLIST names models; a blank or `none` ALLOWLIST defaults to 0/0/0).
+Amended by D113 (2026-12-21 back-note, accepted: the rung default applies only when ALLOWLIST names models; a blank or `none` ALLOWLIST defaults to 0/0/0).
 
 ## D49 — Codex tool access by rung (2026-10-03, status: accepted)
 
@@ -672,6 +675,8 @@ Amended by D67 (2026-12-01 back-note: a gate that writes is red (since retired b
 
 Amended by D70 (2026-12-01 back-note: slots file schema `dispatch_record.v1`).
 
+Amended by D84 (2026-12-23 back-note: gate rows carry `state`, `reason` and `last_line`; `gate-missing` is retired).
+
 Amended by D103 (2026-12-16 back-note, proposed: gates get a fixed environment; no `env` key stays, set values with `argv: ["env", "NAME=value", ...]`).
 
 ## D59 — Sub-delegation only via agents-inc dispatch (2026-10-15, status: accepted, amends D46.3)
@@ -697,6 +702,8 @@ The agent-nudge PreToolUse hook gains a second blocking path after persona_deny:
 Amended by D69 (2026-12-01 back-note: the gate passes `agents-inc:luna` in every mode).
 
 Amended by D78 (2026-12-01 back-note: in enforce mode the gate denies the native edit route).
+
+Back-note 2026-12-24 (operator ruling): enforce mode also allows the Explore scout in the background when the call sets only description, prompt, subagent_type, run_in_background, model and effort, and the gate can check that no user or project agent file redefines Explore. Every other type keeps the earlier rule. This can stop a call that passed before: an Explore call without `run_in_background` now counts as background, so with another field, with no working folder, when a user or project agent file may redefine Explore, or when the gate cannot check that, it is refused. The gate checks user and project agent files only.
 
 ## D62 — At-route persistence, async report-back, and a live view for every delegate (2026-10-18, status: accepted, amends D60)
 
@@ -763,17 +770,23 @@ Amended by D65 (2026-12-01 back-note: dispatch refuses a sandboxed caller).
 
 Amended by D84 (2026-12-01 back-note: a measured verdict: `unverified` exits 4).
 
+Amended by D116 (2026-12-23 back-note: "model is at capacity" before a finished reply is no quota pause).
+
 ## D65 — Dispatch refuses a sandboxed caller; broker Workers turn off the nested Bash sandbox (2026-10-20, status: accepted, amends D64)
 
 Issues #94 and #95. A dispatch started inside the Claude Code Bash sandbox (`SANDBOX_RUNTIME` set) or a Codex sandbox (`CODEX_SANDBOX` set) cannot reach the provider API: the sandbox proxy denies `api.anthropic.com:443` and the child hangs or fails with no clear cause. `launch()` now checks first and raises before any child starts. The run ends red `blocked`, `detail=caller-sandboxed:...` names the signal and the fix, and `agents-inc dispatch` exits 69 on a new run and on `--resume`. The fix text says to rerun outside the sandbox (`sandbox.excludedCommands` with `"agents-inc *"`, or `dangerouslyDisableSandbox`) and not to retry unchanged. `AGENTS_INC_ALLOW_SANDBOXED=1` turns the check off, for tests and for a sandbox whose network allows the provider. A broker Worker skips the check: the broker wraps it in its own `sandbox-exec` profile on purpose. That Worker still read the user's `~/.claude/settings.json`, so a `sandbox.enabled: true` there made its Bash tool nest a second `sandbox-exec`, which fails with rc 71 (`sandbox_apply: Operation not permitted`). Broker Claude Workers now get `--settings '{"sandbox": {"enabled": false}}'`; the broker profile stays the boundary. With its own sandbox off, Claude Code writes its shell cwd file to `/tmp/claude-<hex>-cwd`, so the profile allows writes to that one name (`^/private/tmp/claude-[0-9a-f]+-cwd$`) and nothing else under `/private/tmp`. A live haiku Worker under the profile failed every Bash call without that hole and ran `git status` with it. Without `--settings`, the same Worker failed `printenv` with `sandbox-exec: sandbox_apply: Operation not permitted`, which reproduces the CHILmesh report; only commands Claude Code runs outside its sandbox, such as `git status`, worked. Accepted risks, from the fable review: the hole matches every session's cwd file, so a Worker can rewrite another session's `/tmp/claude-<hex>-cwd` while that command runs (the name is random per command and not known before launch); and the profile has no network rule, so Worker Bash egress is bounded only by its Bash grants. Before this fix such commands failed outright, so the old Worker had no working network filter either. The GRANTS section now says that Edit and Write under `--cwd` come from `PERMISSION_MODE acceptEdits`, so a delegate does not read their absence from ALLOWED as a missing grant. The credential-seeking slot screen matched `token` inside words such as "200k tokens"; it now matches `token` only as a whole word, and the `~/.claude` credential pattern no longer matches `~/.claude/skills/` paths (a `..` segment still matches). A credential-seeking refusal now carries `reason_detail` naming the slot and the matched text, in dispatch and in the broker result. Origin: operator, 2026-10-20, after a CHILmesh session hit the proxy denies. Amended by D71 (2026-11-06): the check now probes `api.anthropic.com` through the proxy; a Claude rung proceeds when it is reachable, and the fix text names two routes.
 
 Amended by D66 (2026-12-01 back-note: fix text names the route that works).
 
+Amended by D71 (2026-12-23 back-note: the check probes the API host through the proxy; a Claude rung proceeds when it is reachable).
+
 Amended by D98 (2026-12-01 back-note: the supported exclusion pattern is `agents-inc dispatch *`).
 
 ## D66 — Sandboxed-caller fix text names the route that works (2026-10-22, status: accepted, amends D65)
 
 D65's fix text offered `dangerouslyDisableSandbox` beside `sandbox.excludedCommands`. In an auto-mode session the permission classifier refuses `dangerouslyDisableSandbox` as a safety bypass, so the advice sent sessions to a dead end. A live check on 2026-10-22 found three facts. First, `agents-inc dispatch` started as one plain command runs outside the sandbox when `"agents-inc *"` is in `sandbox.excludedCommands`, and a luna ping returned pong that way. Second, an env prefix such as `AGENTS_INC_ALLOW_SANDBOXED=1`, a `cd`, or `&&` changes the command text, so the exclusion no longer matches. Third, a Codex delegate started inside the sandbox with `AGENTS_INC_ALLOW_SANDBOXED=1` fails with `sandbox-exec: sandbox_apply: Operation not permitted` (rc 71), because macOS refuses a nested sandbox. `SANDBOX_FIX`, QUICKREF and SKILL.md now name only the exclusion route and its plain-command condition. Open, not covered here: the check still keys on `SANDBOX_RUNTIME` instead of probing provider reachability, and `doctor` does not report a missing exclusion. Origin: operator, 2026-10-22, token bench session. Amended by D71 (2026-11-06): "names only the exclusion route" is replaced; the fix text, QUICKREF and the hook now name two routes (plain command, or `sandbox.network.allowedDomains`), and the "open" items above are built.
+
+Amended by D71 (2026-12-23 back-note: the fix text names two routes; D98 later retired the second one).
 
 Amended by D98 (2026-12-01 back-note: refusal and doctor name `agents-inc dispatch *`; the broad entry no longer counts).
 
@@ -908,6 +921,7 @@ Amended by D80 (2026-12-01 back-note: operator settings override the defaults).
 Amended by D89 (2026-12-01 back-note: rule 3, dispatch by size, is superseded for interactive native delegation; the host's native delegate is preferred where permitted).
 Amended by D95 (2026-12-01 back-note: the grunt read-only default in rule 1 is historical; a grunt writes when the task authorizes it).
 Amended by D108 (2026-12-20 back-note, proposed: rule 3 gains a read route; scouts over three calls, triage and test runs go to the grunt rung; code edits stay on the workhorse).
+Amended by D115 (2026-12-23 back-note, accepted: rule 2, judgment only, is no longer the default; the setting `executive_judgment_only: true` restores it).
 
 ## D79 — Native agent types are the one user-facing route (2026-11-11, status: accepted 2026-11-17 by the operator, with D89; amends D59; spec 038 FR-016, FR-020, SC-004)
 
@@ -925,7 +939,7 @@ The operator can change the D78 defaults without editing code. The settings live
 |---|---|---|---|
 | `write_rung` | `"workhorse"`, `"orchestrator"` | `"workhorse"` | the rung the block names for anything that writes |
 | `grunt_read_only` | `true`, `false` | `false` (was `true`; D95) | `true`: the block says grunts are read-only; `false`: grunts may write when the task authorizes it |
-| `executive_judgment_only` | `true`, `false` | `true` | `false`: the Executive may write when a brief costs more than the edit |
+| `executive_judgment_only` | `true`, `false` | `false` (was `true`; D115) | `true`: the Principal rung keeps judgment only and delegates all writing; `false`: it may write when a brief costs more than the edit |
 | `native_small_edit` | `true`, `false` | `true` | `false`: every edit goes through `agents-inc dispatch`; no native edit route |
 | `native_edit_model` | `"sonnet"`, `"opus"`, `"fable"`, `"haiku"` | `"sonnet"` | the model, and its rung name, for the native small edit |
 | `read_delegate_model` | `"haiku"`, `"sonnet"` | `"haiku"` | the model the gate line names for read-only scouts and triage (D108) |
@@ -939,7 +953,9 @@ Operator surface. `agents-inc doctor` prints one line per item with its effectiv
 
 Grunt writes. The operator ruled on 2026-11-11: "read by default but if the user wants they can write". Superseded by D95 (2026-11-17): the grunt default is write-when-authorized and `grunt_read_only: true` is the opt-in restriction. Original 2026-11-11 text: the grunt rung is read-only by default. The operator opted in to grunt writes in three ways: `grunt_read_only: false`, `--tools --write` for luna (D49.1 stays), or an authorized directory for a free guest agent (D76 stays).
 
+Superseded by D95 (2026-12-23 back-note: only the grunt read-only default; a grunt writes when the task authorizes it).
 Amended by D108 (2026-12-20 back-note, proposed: the `roles` object gains the item `read_delegate_model`).
+Amended by D115 (2026-12-23 back-note, accepted: the default of `executive_judgment_only` is `false`).
 
 ## D81 — A slot may name the tool's own settings directory from a source checkout (2026-11-11, status: accepted 2026-11-11 (the operator approved it in the building session on 2026-11-11; an earlier "Fix the guard first" ruling reached that session only as a relay from another session and was not treated as approval), narrows D51 and the 025 slot screen)
 
@@ -972,7 +988,7 @@ Amended by D97 (2026-12-01 back-note: the SUPERVISOR slot default and the parse-
 
 Amended by D107 (2026-12-20 back-note: task words are a third axis; more retired names).
 
-Superseded in part by D110 (2026-12-20 back-note: items 1, 8 and 11 now use the rung names Principal, Senior, Associate and Junior; the other items stand).
+Superseded by D110 (2026-12-20 back-note, in part: items 1, 8 and 11 now use the rung names Principal, Senior, Associate and Junior; the other items stand).
 
 ## D84 — Measured verdicts: a run reports passed, failed or not checked, and `unverified` exits 4 (2026-11-15, status: accepted by the operator 2026-11-16, amends D64, D67 Q7, D58 and the D70 2026-11-09 amendment; spec 042)
 
@@ -989,7 +1005,7 @@ Until now a dispatch exit of 0 meant "returned", and `unverified` also exited 0,
 9. Amends D64: exit code 4 is `unverified` (D64 listed it under exit 0); the check order of D64 and D70 is replaced by item 4.
 10. D70 2026-11-09 amendment, operator ruling 2026-11-15 ("Missing/empty = red, malformed = unverified"): a missing, empty or whitespace-only report is red `no-report` (exit 1) before the gate and scope steps, with or without gates; a Claude or Codex run with an empty reply already ends `workers-spawned-missing`, which stays. A report with content that breaks the format is never red by itself: `unverified no-gates` with no gates, the gate result with gates, and a `report-fault` line. `report-noncompliant` is retired from dispatch.
 11. Unreadable scope. A scope check that could not read an allowed path ends `unverified` with reason `scope-unreadable` (exit 4) and is never green. In the derivation order it comes after launch reds, failed gates, a declared stop (D85) and `snapshot-skipped`, and before the no-gates reasons.
-12. No-changes (2026-11-18, operator ruling 2026-11-18, #202). A write run (TASK_ACCESS other than `read`, FILES_IN_SCOPE set) whose final verify shows zero in-scope changes and whose gates all passed ends `unverified` with reason `no-changes` (exit 4), never green: passing gates on an untouched tree cannot tell "did nothing" from "done". In-scope changes include new or changed git-ignored files under declared FILES_IN_SCOPE paths (hashed at capture); a run with an unbaselined declared path is not `no-changes`. Derivation order: quota-paused > blocked > timeout > rc-nonzero > fan-out reason > no-report > snapshot-tampered > snapshot-error > gate-refused/gate-timeout/gate-failed > delegate-stopped > scope-foreign-change > snapshot-skipped > scope-unreadable > gates-skipped-broker > no-changes > no-gates > gate-not-runnable > green. A BLOCKED line in report prose stays advisory (D85 items 6 and 9): `warning: report-says-blocked`, no outcome change.
+12. No-changes (2026-11-18, operator ruling 2026-11-18, #202). A write run (TASK_ACCESS other than `read`, FILES_IN_SCOPE set) whose final verify shows zero in-scope changes and whose gates all passed ends `unverified` with reason `no-changes` (exit 4), never green: passing gates on an untouched tree cannot tell "did nothing" from "done". In-scope changes include new or changed git-ignored files under declared FILES_IN_SCOPE paths (hashed at capture); a run with an unbaselined declared path is not `no-changes`. Derivation order: quota-paused > blocked > timeout > rc-nonzero > fan-out reason > no-report > snapshot-tampered > snapshot-error > gate-refused/gate-timeout/gate-failed > delegate-stopped > scope-foreign-change > output-pipe-left-open (a process that dispatch did not stop still held an output pipe of the delegate; never green) > snapshot-skipped > scope-unreadable > gates-skipped-broker > no-changes > no-gates > gate-not-runnable > green. A BLOCKED line in report prose stays advisory (D85 items 6 and 9): `warning: report-says-blocked`, no outcome change.
 
 Amended by D85 (2026-12-01 back-note: claims block extends the report contract).
 
@@ -1180,6 +1196,8 @@ Out of scope. Free-provider models (D76) keep their current reads.
 
 Review. Different-vendor review (D46) by sol: first pass needs-fixes (wall gaps, custom `CODEX_HOME`, wording), fixed in this text and in the code.
 
+Back-note 2026-12-23: on Linux a Codex delegate reads less than the Rule says. The Linux sandbox cannot apply the secret globs to a whole readable disk, so the read on `/` (and `/tmp`) is dropped. It reads its cwd, the system folders, the Codex program, and the folders and files granted one by one. macOS is unchanged. The operator accepted this limit on 2026-12-23.
+
 ## D94 — Install-time default for free-provider guest authorization (2026-12-01, status: accepted by operator ruling 2026-12-01, amends D76 conditions (1) and (2) and the AGENTS.md confidential-inputs rule; spec 051, issue #194)
 
 The first start of a free-provider guest agent in every new workspace ended with `needs-authorization` (seen 2026-11-14), because D76 allowed only a per-workspace record.
@@ -1188,6 +1206,8 @@ The first start of a free-provider guest agent in every new workspace ended with
 2. **Order.** For a directory and a provider: a deny record for that provider on the directory or any ancestor (`agents-inc native deny <p> --workspace <path>`) refuses, even when a deeper allow record exists; else an allow record authorizes; else `all` authorizes with `<current directory>/.scratch` as the write directory for Write, Edit and NotebookEdit (shell commands stay under the host's permission rules, as in D76); else `ask` keeps D76 condition (2) unchanged; else `none` refuses with `needs-authorization` and starts nothing. `native allow` on the same workspace and provider replaces that deny record and no other.
 3. **Confidential inputs.** The native route does not classify content: a guest agent sends the whole conversation and every file it reads. An install-time `all` therefore authorizes ordinary work in every workspace; confidential input still needs an explicit grant, which is a per-workspace `native allow` record (D76) covering the directory. A workspace that holds confidential data and has no such grant must carry a `native deny` record before a guest agent runs there; a `native allow` at the directory where the deny was recorded replaces it. The dispatch path keeps D7 unchanged: only the workspace authorization file permits confidential input, and the machine default is never read there. Under `all` the user also keeps confidential prompts, attachments and readable files out of guest agent runs in unmarked workspaces, since a clean workspace can later receive such input. An existing D76 allow record, including one inherited from an ancestor directory, stays an explicit grant and covers confidential inputs as before. A workspace with no allow record has no grant, whatever the machine default. A user who cannot meet this keeps `ask`.
 4. **Unchanged.** D76 conditions (3) to (5) apply on the `all` path as well (the write check, the probe rule and the $0 rule), and the instruction, memory and skills filtering of D76 condition (2) still runs. The `needs-authorization` disclosure (what is sent, the write directories) is still shown on the `ask` path. The interactive install prompt shows the same disclosure before the choice; setting `all` by flag or by `native default` is an explicit command by the user and counts as the same consent. Codex guest agents still need no record (D69).
+
+Back-note 2026-12-23, to item 2: a record file that cannot be read as valid records grants nothing, also under `all`, until the operator repairs it. A record that has a `deny` key grants only when that value is JSON `false`.
 
 ## D95 — Task-specific grunt authority (2026-11-17, status: accepted 2026-11-17 by the operator, supersedes the grunt read-only default of D78.1 and D80)
 
@@ -1276,6 +1296,7 @@ Amends D67
 1. Rule. The Codex profile is `<home>/.codex`. The model catalog cache, the doctor and the runtime resolve it through one function and do not follow `CODEX_HOME`. When the variable is set, `agents-inc doctor` warns `CODEX_HOME_IGNORED` and names the profile in use, never the value of the variable. The `codex` CLI itself still follows the variable for `bridge.py` and `codex_agent_mcp.py`.
 2. Secret denies. The D93 secret wall stays. A `CODEX_HOME` outside `~/.codex` that holds `auth.json` is still denied to a Codex delegate, so setting the variable never opens a secret file.
 3. Container note. A killed process group can stay as zombies in a container without an init process; cancel then reports `cancel-unknown`. Run such a container with `--init`.
+Back-note 2026-12-23: on Linux a group of zombies now counts as gone, so `--init` is no longer needed for an honest cancel; without a readable `/proc` cancel still reports `cancel-unknown`.
 
 ## D106 — Shorter pasted header; guest agents get a trimmed prompt; a free provider gets no main-session text (2026-12-17, status: proposed 2026-12-17; accepted when the operator merges the PR; amends D45, D69 and D77; spec 053)
 
@@ -1305,7 +1326,7 @@ Amends D77
 11. The `GEMINI` table holds what Antigravity served, Claude models included, split by backend and never by model id alone. A Claude call served this way is in no `CLAUDE` figure. Gemini names carry the version from the model id; an id without a version gets none. Usage that no store records is not estimated.
 12. Scope. `CONTEXT.md` follows this entry, and a term now has a row in one of its two tables only. Other docs, strings and identifiers are not rewritten here, so `tools/check_terms.py` gets no new pattern for these words. Earlier records stay unchanged.
 
-Amended by D112 (2026-12-20 back-note, proposed: item 9 now colors a model name by its rung, four shades of green plus a neutral, and not by six brightness tiers; the model names and the other items stand).
+Amended by D112 (2026-12-20 back-note, accepted: item 9 now colors a model name by its rung, four shades of green plus a neutral, and not by six brightness tiers; the model names and the other items stand).
 
 ## D108 — Scouts, triage and test runs go to the grunt rung; speckit implement runs on the workhorse (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D78 and D80)
 
@@ -1350,7 +1371,7 @@ The operator approved the rename on 2026-12-20, after a four-round debate betwee
 8. Left as written. Dated records, the CHANGELOG past entries, the entries before D110 in this file, `docs/reviews/**`, the stored-token schema notes and the rendered demo clip (its picture, the README alt text and `demo/clip/` still show the old labels until the clip is rendered again).
 9. Not in this entry. Parts 2 to 4 of issue #297: the rung-keyed value table, the amendment to D46.2 (explicit Lead choice) and the four rung colors for the status line.
 
-## D111 — One rung value table; explicit Lead choice (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D46.2; keeps D46.3, D48, D54 and D102; issue #297, parts 2 and 3)
+## D111 — One rung value table; explicit Lead choice (2026-12-20, status: accepted 2026-12-20, merged with PR #300; amends D46.2; keeps D46.3, D48, D54 and D102; issue #297, parts 2 and 3)
 
 Amends D46.2
 
@@ -1364,7 +1385,7 @@ Parts 2 and 3 of issue #297. No behavior changes: every value below is already i
 4. Resume caps stay as shipped (Junior 1, every other rung 2) until second-resume gains are measured. Measuring them is not part of this entry.
 5. Not in this entry. Code for explicit Lead choice. Today the choice is made in prose by the CoS (`skills/workerbee/SKILL.md`, `docs/HOW-IT-WORKS.md`), and no code ranks candidates. Part 4 of the issue (rung colors for the status line) is also separate.
 
-## D112 — Four rung colors in the status line (2026-12-20, status: proposed 2026-12-20; accepted when the operator merges the PR; amends D107.9; issue #297, part 4)
+## D112 — Four rung colors in the status line (2026-12-20, status: accepted 2026-12-20, merged with PR #301; amends D107.9; issue #297, part 4)
 
 Amends D107.9
 
@@ -1377,7 +1398,7 @@ Part 4 of issue #297. Presentation only: no routing, limit or gate changes.
 5. Values. Principal `CR1` 130,245,205; Senior `CR2` 95,182,167; Associate `CR3` 77,151,148; Junior `CR4` 60,120,130. The 256-color indices and the table are in `scripts/statusline.d/SPEC.md`, "Color model".
 6. No change. Item 9's rule that color is presentation only, D107 items 1 to 8 and 10 to 12, and the rung names of D110.
 
-## D113 — A dispatch with no allowed models defaults to no fan-out (2026-12-21, status: proposed 2026-12-21; accepted when the operator merges the PR; amends D48; issue #305)
+## D113 — A dispatch with no allowed models defaults to no fan-out (2026-12-21, status: accepted 2026-12-21, merged with PR #306; amends D48; issue #305)
 
 Amends D48
 
@@ -1387,3 +1408,39 @@ With ALLOWLIST and FAN_OUT both blank, the renderer told an Associate `none -- d
 2. An explicit FAN_OUT slot still wins.
 3. Effect on the run check. A delegate that reports any Worker against a `none` ALLOWLIST now ends red `fan-out-over-total`. Before, up to 4 (Associate) or 6 passed that check.
 4. Unchanged. The D48 table, the lint ceilings, the verification rule and the roster floor.
+
+## D114 — One delegation skill: codex-bridge text moves into workerbee, ollama-guard is retired (2026-12-23, status: accepted 2026-12-23, merged with PR #310; the operator chose this shape on 2026-12-23)
+
+1. `workerbee` is the only delegation skill. The text of `codex-bridge` that is still true is in `skills/workerbee/references/bridge-and-free-models.md`. Text that `workerbee`, `slots.md` or `docs/at-route/AT-ROUTE.md` already holds was not copied.
+2. The programs do not move. `skills/codex-bridge/` keeps `scripts/`, `mcp/`, `reference/` and `tests/`, because the hook path, the MCP server, the bundle and many tests name that folder. It has no `SKILL.md`, so no host loads it as a skill.
+3. Install and repair remove the two `codex-bridge` skill links that an older release made. A link that somebody changed, or a folder that agents-inc did not make, stays. Rollback to an older release puts the links back. Doctor warns `WB_SKILL_RETIRED` while a link is left.
+4. `ollama-guard` is retired and removed. The operator's session log, which is not complete, shows no use, and no other file here names it. The Ollama adapter is a separate part and does not change. The last commit on `development` that holds it is `bd5e849`.
+
+## D115 — The session may write; larger work still goes down (2026-12-23, status: accepted 2026-12-23, merged with PR #310; the operator chose this rule on 2026-12-23; amends D46.5, D78.2 and D80)
+
+D78 told the top rung to delegate all writing. The operator's own rule lets the session write a small edit itself. A session that loaded both got two answers.
+
+1. Default. `executive_judgment_only` is now `false`. The Principal rung judges first and may write itself when a brief costs more than the edit. Everything larger still goes to a less expensive rung.
+2. Setting. `agents-inc repair --role executive_judgment_only=true` brings the old rule back.
+3. Scope. The rule is the same in every repository.
+4. Unchanged. An author never grades their own work (D46.10). Who commits and pushes (D46.10c) and the three-call gate for native edits (D78.3, D89) also stay.
+5. Cost. Edits on the top rung cost more per token. The operator accepted that.
+
+## D116 — "Model is at capacity" before a finished reply is no quota pause (2026-12-23, status: accepted 2026-12-23, merged with PR #314; amends D64; issue #253)
+
+D64 counts a Codex `ERROR:` line with "model is at capacity" as a quota pause on every run. Codex also prints that text for a try that it repeats, then finishes its reply and exits 0. Run `20261203T084402Z-astra-0b6553` replied and still ended `quota-paused`, exit 75 (issue #253).
+
+1. Finished reply. A Codex run is finished when it exits 0 with a reply. On a finished run "model is at capacity" alone no longer counts as quota, in `run_codex` and in `agents-inc dispatch`. The normal checks then judge the run: scope, gates and report.
+2. No finished reply. With an empty reply or a non-zero exit, "model is at capacity" stays `quota-paused`, exit 75, as D64 says.
+3. Unchanged. Every other quota text keeps its D64 rule on a finished run too: a Codex `ERROR:` line with a usage limit, a rate limit or a 429, the limit line of `run_codex`, and a Claude CLI limit sentence.
+
+Evidence: the public Codex source (`openai/codex`, `main`, read 2026-12-23) repeats an overloaded request, prints `Reconnecting... 1/5 (Selected model is at capacity. Please try a different model.)` as an error event for the repeat, and exits 1 only when an error was not repeated or the turn failed. Tests: `tests/test_capacity_not_a_pause.py`.
+
+## D117 — Workers do not inherit API keys (2026-12-24, status: accepted 2026-12-24 by operator ruling)
+
+1. Decision. agents-inc removes `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` and `CODEX_API_KEY` from the environment of every worker it starts. A user passes a name by listing it in `worker_api_keys`, and it reaches only a worker of its own vendor.
+2. Still passed. `CLAUDE_CODE_OAUTH_TOKEN` and the free providers' own keys pass. There is no environment switch.
+3. Base URL. When the vendor's base URL and at least one of its keys are set, and the worker would get none of the set keys, it is not started.
+4. Failed worker. A failed worker names the withheld variable and the setting, never a value.
+5. Reason. A key in the environment can bill a paid account in place of a subscription login. Other users sign in only with a key, so each name can be switched back on.
+6. Limits. Broker Workers get a minimal environment and cannot use a key. Not covered: a key that the tool loads from its own settings or login, sessions that the user or host starts, `tools/delegation_bench.py`, `tools/demo/opus_demo.py` and `docker/luna_stress.sh`. The effect of `CODEX_API_KEY` and `ANTHROPIC_AUTH_TOKEN` rests on documentation and code, not on a live run.

@@ -29,11 +29,11 @@
 
 ## 1. Status & Roadmap
 
-Version 0.10.0. The project is experimental and pre-MVP. The governed path (`WORKERBEES_GOVERNANCE`) is off by default. Changes per release are in the [CHANGELOG](https://github.com/domattioli/agents-inc/blob/main/CHANGELOG.md). The build plan and cut line are in [docs/PLAN-MVP.md](https://github.com/domattioli/agents-inc/blob/main/docs/PLAN-MVP.md). Open work is tracked in [the issues](https://github.com/domattioli/agents-inc/issues).
+Version 0.11.0. The project is experimental and pre-MVP. The governed path (`WORKERBEES_GOVERNANCE`) is off by default. Changes per release are in the [CHANGELOG](https://github.com/domattioli/agents-inc/blob/main/CHANGELOG.md). The build plan and cut line are in [docs/PLAN-MVP.md](https://github.com/domattioli/agents-inc/blob/main/docs/PLAN-MVP.md). Open work is tracked in [the issues](https://github.com/domattioli/agents-inc/issues).
 
-- **Now:** the Board pane is shipped (phases 1 to 3). Measure the token cost of delegation against doing the work in one session, and port the test suite to Windows ([#138](https://github.com/domattioli/agents-inc/issues/138)).
+- **Now:** the Board pane is shipped (phases 1 to 3). Measure the token cost of delegation against doing the work in one session.
 - **Next:** Board phase 4, a Secretary that pulls Items out of chat turns the Chief of Staff left unmarked, once a Mistral free-tier check passes (D90).
-- **Later:** route work by data classification, so unpublished work reaches only approved providers ([#19](https://github.com/domattioli/agents-inc/issues/19)).
+- **Later:** route work by data classification, so unpublished work reaches only approved providers ([#19](https://github.com/domattioli/agents-inc/issues/19)). Gemini agent types wait until the model's search and other tools can be blocked ([#333](https://github.com/domattioli/agents-inc/issues/333)).
 
 <div align="right"><a href="#agents_inc"><sub>^ Back to top</sub></a></div>
 
@@ -95,7 +95,7 @@ A dispatch that starts inside the Claude Code Bash sandbox, with the provider AP
 | Codex delegate | The Codex CLI's sandbox (`read-only` or `workspace-write`, set by agents-inc). | The Codex CLI's sandbox. Not tested here. | The Codex CLI's sandbox. Not tested here. |
 | Guest agent type in Claude Code (`agents-inc:luna` and others) | The host runs the tools, under Claude Code's permission rules and Bash sandbox. agents-inc adds no wrapper. | Same. Not tested. | Same. Not tested. |
 
-On Windows, `agents-inc dispatch --cancel` cannot signal a delegate. It prints `nothing to cancel`. The test suite is not yet ported to Windows ([#138](https://github.com/domattioli/agents-inc/issues/138)).
+On Windows, `agents-inc dispatch --cancel` cannot signal a delegate. It prints `nothing to cancel`. The test suite runs on Windows in CI. Tests that need POSIX features are skipped there, about a quarter of the suite, among them many dispatch, broker and install tests.
 
 Only a route with a review step records a reviewing model. Dispatch records `review=none` and `accepted=not-recorded`. The governed path has a reviewer, and it is off by default.
 
@@ -112,6 +112,18 @@ To store consent, add this to `~/.config/agents-inc/settings.json`. Merge it int
 Dispatch reads the file before each launch. If the file changes between the launch and the end of gates that ran without a sandbox, the result becomes `unverified reason=consent-changed`. A red result stays red.
 
 Consent is a label. It makes the outcome line honest. It is not a barrier against code that runs as you. The gate environment filter does not restrict file access.
+
+### API keys and workers
+
+Workers do not inherit `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `OPENAI_API_KEY` or `CODEX_API_KEY`. If you sign in with one of them instead of a subscription login, list it in `~/.config/agents-inc/settings.json`. Merge it into the existing content.
+
+```json
+{"worker_api_keys": ["ANTHROPIC_API_KEY"]}
+```
+
+A Claude worker can get only the two `ANTHROPIC_` names, and a Codex worker only the two others. Use of a listed key can be billed. `CLAUDE_CODE_OAUTH_TOKEN` is a subscription login and still passes. There is no environment switch. The setting covers only the inherited environment: a key that the tool loads from its own settings (the `env` block, `apiKeyHelper`) is not covered. A worker that fails while a name was withheld from it prints `WB_API_KEY_NOT_PASSED` with that name. When `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` is set and the worker would get none of the names you have set for it, it is not started, because its subscription login would go to that address. A wrong value or an unknown name in `worker_api_keys` is reported in the same message, a list entry by its position. The handling of `ANTHROPIC_AUTH_TOKEN` and `CODEX_API_KEY` is tested with stub programs only, not against the real CLIs.
+
+This covers `agents-inc dispatch` (the Lead too) and `agents-inc run`, the free-provider wrappers, the brief pipeline, reviewer, gateway, the bench in `agents_inc/bench.py`, and the codex-bridge server, job runner, agent scripts and probes. `agents-inc doctor` says which of the four names are set and whether each is passed or withheld. A session that you or your host start yourself gets your environment unchanged, and so do `tools/delegation_bench.py`, `tools/demo/opus_demo.py` and `docker/luna_stress.sh`. For an `@@` alias with a Claude model, the printed start command unsets the withheld names, but your host runs it. A listed name reaches only its own vendor, so a Claude worker cannot get `OPENAI_API_KEY`, for example for tests that need it. A key from a tool's own login is not covered either. Broker Workers cannot sign in with a key, even when it is listed, so a user with only a key cannot use them. An isolated Codex run also needs the file login of `codex login`. The free providers' own keys are not affected.
 
 ### Hooks this installs
 
@@ -146,8 +158,13 @@ describes what each host records.
 **Claude agent gate.** The default `advisory` mode allows host-permitted
 Claude Agent calls. `off` also leaves these calls to the host. `enforce`
 allows the foreground types `Explore`, `Plan`, `claude-code-guide`, and
-`statusline-setup`, plus the registered agents-inc types. All modes retain
-the persona guard. Check the effective mode with `agents-inc doctor` and
+`statusline-setup`, plus the registered agents-inc types. `Explore` may also
+run in the background, unless a user or project agent file redefines that
+name, the call sets another field such as `isolation`, or the gate cannot check:
+the call names no working folder, or an agent file or folder cannot be read or
+checked in time. An `Explore` call counts as background unless it sets
+`run_in_background` to `false`. The gate checks user and project agent files
+only. All modes retain the persona guard. Check the effective mode with `agents-inc doctor` and
 configure it with `agents-inc repair --agent-gate enforce|advisory|off`.
 
 The relay type, `mcp__agents-inc__run` and `@alias` are optional legacy routes.

@@ -60,7 +60,7 @@ class RoleDefaultsTest(unittest.TestCase):
         self.assertEqual(role_defaults.SMALL_TASK_CALLS, 3)
         self.assertIn("task-authorized edits", role_defaults.RUNG_ROLES["grunt"])
         self.assertIn("writes", role_defaults.RUNG_ROLES["workhorse"])
-        self.assertEqual(role_defaults.RUNG_ROLES["executive"], "judgment only")
+        self.assertIn("may write", role_defaults.RUNG_ROLES["executive"])  # D115
 
     def test_gate_line_guides_routine_reads_and_native_edits(self):
         from agents_inc import role_defaults
@@ -216,11 +216,11 @@ class HostWiringTest(unittest.TestCase):
         self._hosts("claude")
         install_host_wiring(self.paths, _receipt())
         target = self.home / ".claude/settings.json"
-        data = json.loads(target.read_text()); data["sandbox"]["excludedCommands"] += old[1:] + ["docker *"]
-        target.write_text(json.dumps(data))
+        data = json.loads(target.read_text(encoding="utf-8")); data["sandbox"]["excludedCommands"] += old[1:] + ["docker *"]
+        target.write_text(json.dumps(data), encoding="utf-8")
         removed = unwire_hooks(self.paths, "claude")
         for e in old: self.assertIn(f"sandbox.excludedCommands: {e}", removed)
-        self.assertEqual(json.loads(target.read_text())["sandbox"], {"excludedCommands": ["docker *"]})
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8"))["sandbox"], {"excludedCommands": ["docker *"]})
 
     def test_no_sandbox_exclude_adds_no_entry(self):
         self._hosts("claude")
@@ -290,17 +290,17 @@ class FreehandWiringTest(unittest.TestCase):
             root = home / '.freehand'
             root.mkdir()
             instructions = root / 'AGENTS.md'
-            instructions.write_text('My instructions\n')
+            instructions.write_text('My instructions\n', encoding="utf-8")
             config = root / 'config.json'
             original = '{"hooks":{"pre_bash":[{"command":"foreign","timeout_s":3}]}}\n'
-            config.write_text(original)
+            config.write_text(original, encoding="utf-8")
             receipt = install_host_wiring(paths, _receipt())
-            once = instructions.read_text()
+            once = instructions.read_text(encoding="utf-8")
             receipt = install_host_wiring(paths, receipt)
-            self.assertEqual(instructions.read_text(), once)
+            self.assertEqual(instructions.read_text(encoding="utf-8"), once)
             self.assertIn('freehand guide', once)
-            self.assertEqual(config.read_text(), original)
+            self.assertEqual(config.read_text(encoding="utf-8"), original)
             self.assertNotIn('freehand:instructions', wiring_problems(paths))
             remove_host_wiring(paths, receipt)
-            self.assertEqual(instructions.read_text(), 'My instructions\n')
-            self.assertEqual(config.read_text(), original)
+            self.assertEqual(instructions.read_text(encoding="utf-8"), 'My instructions\n')
+            self.assertEqual(config.read_text(encoding="utf-8"), original)

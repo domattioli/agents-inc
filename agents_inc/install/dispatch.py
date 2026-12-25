@@ -32,8 +32,8 @@ from pathlib import Path
 from agents_inc.datafiles import repo_file, repo_root
 
 from . import free_launch, live_events, rules
-from .live_events import EventSink, _stream_run
-from .runtime import QUOTA_PATTERN, kill_and_reap
+from .live_events import STDERR_NOTES, EventSink, _stream_run
+from .runtime import LIMIT_PATTERN, QUOTA_PATTERN, kill_and_reap
 from .read_denylist import SECRET_READ_GLOBS, carried_deny_paths
 
 _LIVE_SINK: EventSink | None = None  # spec 027: events.jsonl writer of the dispatch run in progress
@@ -1061,6 +1061,15 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
             from .runtime import MCP_TOOL_TIMEOUT_SEC
             argv += ["--mcp-config", str(Path(lead_dir) / "lead_mcp.json"), "--strict-mcp-config"]
             extra["env"] = dict(os.environ, MCP_TOOL_TIMEOUT=str(MCP_TOOL_TIMEOUT_SEC * 1000))
+        from .. import worker_keys  # API keys reach a worker only when the settings file lists them
+        withheld_keys = []
+        if not _BROKER_SAFE_WRITES:  # a broker Worker's env, set below, holds no key at all
+            base_env = extra.get("env", os.environ)
+            if stop := worker_keys.blocked("claude", base_env):
+                raise RuntimeError(worker_keys.blocked_message("claude", stop))
+            withheld_keys = worker_keys.withheld("claude", base_env)
+            if any(name in base_env for name in worker_keys.WITHHELD):  # else the launch keeps the parent's env
+                extra["env"] = worker_keys.env_for("claude", base_env)
         if _BROKER_SAFE_WRITES:
             if not sandbox_available():
                 raise RuntimeError("no-sandbox-backend")  # never run a broker Claude Worker unconfined
@@ -1079,17 +1088,20 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
             argv = [SANDBOX_EXEC, "-f", str(profile)] + argv
         limit = _turn_timeout()
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=str(cwd), text=True, encoding="utf-8", start_new_session=True, **extra)
+                                cwd=str(cwd), text=True, encoding="utf-8", errors="replace", start_new_session=True, **extra)
         sink = _LIVE_SINK  # spec 027: the run path installs it; None outside a dispatch run
         # kills the group at the deadline (rc 124, TIMEOUT_MARK) and on cancellation (KeyboardInterrupt included)
         rc, stdout, stderr = _stream_run(proc, prompt, limit, (lambda ln: sink.line("claude", ln)) if sink else None,
                                          mark=TIMEOUT_MARK)
         text, session, is_error, usage = parse_claude_output(stdout)
+        if withheld_keys and (rc != 0 or is_error):
+            stderr = worker_keys.add_note(stderr, worker_keys.note(withheld_keys), text)
         return {"rc": rc, "stdout": text, "stderr": stderr, "argv": argv, "session_id": session,
                 "is_error": is_error, "usage": usage, "denied_commands": denied_bash_commands(claude_result_payload(stdout))}
     from .cli import _efforts, _paths
     from .receipt import InstallReceipt
     from .runtime import run_codex
+    from .. import worker_keys
     paths = _paths()
     receipt = InstallReceipt.load(paths.receipt)
     env = None
@@ -1112,7 +1124,7 @@ def launch(kind: str, model: str, effort: str | None, cwd: Path, prompt: str, ru
                        # the verifier copy too, so the delegate can run its own FAILURE GATE check (#66)
                        extra_read=() if read_only else (Path(run_dir) / "pre_dispatch_snapshot.py",
                                                         Path(run_dir) / "snapshot.json"))
-    return {"rc": rc, "stdout": out.getvalue(), "stderr": err.getvalue(),
+    return {"rc": rc, "stdout": out.getvalue(), "stderr": worker_keys.add_note(err.getvalue(), reply=out.getvalue()),
             "argv": ["run_codex", model, effort, str(cwd)] + (["resume", resume] if resume else []),
             "session_id": thread.get("thread_id") or resume, "is_error": False}
 
@@ -1129,9 +1141,46 @@ def _auth_hint(read_only: bool):
         raise
 
 
+# Wrappers that Claude Code strips before it matches a Bash rule, and words that never start a command of their own.
+_STRIPPED_WRAPPERS = frozenset({"timeout", "time", "nice", "nohup", "stdbuf", "command", "builtin"})
+_NEVER_A_PREFIX = frozenset({"cd", "for", "done", "fi", "case", "esac"})
+
+
+def _grant_prefix(words: list) -> str:
+    count = 2 if words[0] in ("python3", "python", "pip", "git", "npm", "uv", "/usr/bin/time") else 1
+    return " ".join(words[:count])
+
+
+def _denied_parts(command: str) -> tuple[list, list, list]:
+    """(word lists of the simple commands, assignments before them, files an output redirect writes) of one Bash call."""
+    from . import hook
+    hook._REDIR_TARGETS.clear()
+    try: (cmds, _, _), _ = hook._parse(command, 0, "")
+    except ValueError: return [command.split()], [], []
+    writes = [w.text for w in hook._REDIR_TARGETS  # op is empty for a target inside $( )
+              if w.op in (">", ">>", ">|", "&>", "&>>") and w.text != "/dev/null"]
+    parts, assigned = [], []
+    for cmd in cmds:
+        while cmd and cmd[0].text in hook._KEYWORD_HEADS: cmd = cmd[1:]
+        while cmd and cmd[0].assign: assigned.append(cmd[0].text); cmd = cmd[1:]
+        words = [w.text for w in cmd]
+        while len(words) > 1 and words[0] in _STRIPPED_WRAPPERS:
+            k = 1
+            while k < len(words) - 1 and (words[k][:1] == "-" or words[k][:1].isdigit()):
+                k += 2 if words[k] in hook._WRAP_OPT_ARG else 1
+            words = words[k:]
+        if words and words[0]: parts.append(words)
+    return parts, assigned, writes
+
+
+def _has_substitution(command: str) -> bool:
+    from . import hook
+    try: return bool(hook._parse(re.sub(r"\$\(\(.*?\)\)", "0", command), 0, "")[0][2])  # $(( )) is arithmetic
+    except ValueError: return False
+
+
 def denied_bash_commands(payload) -> list[dict]:
     """Extract denied Bash commands and their suggested allow prefixes."""
-    import shlex
     out = []
     denials = payload.get("permission_denials", []) if isinstance(payload, dict) else []
     if not isinstance(denials, list): return out
@@ -1140,19 +1189,41 @@ def denied_bash_commands(payload) -> list[dict]:
         inp = denial.get("tool_input")
         command = inp.get("command") if isinstance(inp, dict) else None
         if not isinstance(command, str) or not command.strip(): continue
-        try: words = shlex.split(command, posix=True)
-        except ValueError: words = command.split()
-        if not words: continue
-        count = 2 if words[0] in ("python3", "python", "pip", "git", "npm", "uv", "/usr/bin/time") else 1
-        out.append({"command": command, "prefix": " ".join(words[:count])})
+        words = (_denied_parts(command)[0] or [command.split()])[0]
+        out.append({"command": command, "prefix": _grant_prefix(words)})
     return out
+
+
+def _denial_hint(command: str) -> str:
+    """What would allow one denied Bash call (#135). A prefix that dispatch refuses before launch is never suggested, and
+    a redirect target or a compound command is named, because a prefix alone does not allow it."""
+    parts, assigned, writes = _denied_parts(command)
+    rd = _load("render_dispatch")
+    prefixes, refused = [], []
+    for words in parts:
+        prefix = _grant_prefix(words)
+        if words[0] in _NEVER_A_PREFIX: continue
+        # `git -C` or `/usr/bin/time git` as a prefix would allow every git command, a push too
+        bad = re.search(r"(?:^|[ /])git(?: -\S*)?$", prefix) or rd.DANGER_RE.search(" ".join(words)) or rd.bash_allow_list([prefix])[1]
+        (refused if bad else prefixes).append(prefix)
+    text = (f"to allow it add BASH_ALLOW {json.dumps(list(dict.fromkeys(prefixes)))} to the slots (the default allowlist does not change)"
+            if prefixes else "no BASH_ALLOW entry can allow it")
+    if refused: text += "; dispatch never grants " + ", ".join(f"`{p}`" for p in dict.fromkeys(refused)) + " as used here"
+    if assigned: text += "; run it without " + " ".join(f"`{a}`" for a in assigned)
+    if len(parts) > 1 or any(words[0] in _NEVER_A_PREFIX for words in parts):
+        text += "; the delegate must send one plain command per Bash call, without cd (it starts in --cwd)"
+    if _has_substitution(command): text += "; the command inside $( ) or backticks is judged too: the delegate must run it as a call of its own"
+    if writes:
+        text += ("; BASH_ALLOW does not cover the redirect to " + ", ".join(f"`{w}`" for w in writes)
+                 + ": that needs PERMISSION_MODE acceptEdits and a file under --cwd")
+    return text
 
 
 def record_denied_commands(spec: dict, result: dict) -> None:
     denied = result.get("denied_commands", [])
     spec["denied_commands"] = denied
     for entry in denied:
-        print(f'denied: Bash `{entry["command"]}`; to allow it add BASH_ALLOW {json.dumps([entry["prefix"]])} to the slots (the default allowlist does not change)', file=sys.stderr)
+        print(f'denied: Bash `{entry["command"]}`; {_denial_hint(entry["command"])}', file=sys.stderr)
 
 
 def claude_result_payload(stdout: str):
@@ -1412,13 +1483,124 @@ def _snapshot_verify(spec: dict, run_dir: Path) -> tuple[int, str, str]:
     return src, slog, snap
 
 
-WORKERS_SPAWNED_RE = re.compile(r"^\W*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned:\s*(\d+)(?:\s+this turn\b.*)?\W*$", re.IGNORECASE | re.MULTILINE)
+WORKERS_SPAWNED_RE = re.compile(  # reads the same lines as WORKERS_LINE_RE in check_dispatch_prompt.py
+    r"""^[^\w>"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*:[*_`\s]*(?P<count>\d{1,4})"""
+    r"(?:[*_`]{1,3}(?![*_`]))?"
+    r"(?P<turn>\s+this turn)?(?:\s*\((?P<note>[^()]*)\))?"
+    r"(?:\s*\[(?:verified|inferred|assumed)\])?[^\w?？±≥≤<>%=+~/(-]*$", re.IGNORECASE)
+_NO_WORKER_NOTES = ("none", "no workers", "none needed", "no delegation")
+_UNSURE_RE = re.compile(r"(?<![a-z])(?:maybe|not|actually|unsure|unknown|perhaps|about)(?![a-z])|\?|？", re.IGNORECASE)
+# The report's required parts, the same as REPORT_KEYWORDS in check_dispatch_prompt.py.
+_REPORT_PARTS = {
+    "caveman": ["caveman ultra", "caveman not installed", "caveman: ultra",
+                "caveman: not installed", "caveman: unreadable", "caveman unreadable"],
+    "grill": ["grill"],
+    "provenance-tags": ["[verified]", "[inferred]", "[assumed]"],
+    "out-of-scope-incomplete": ["out of scope / incomplete:"],
+    "gate-exit-codes": ["exit code", "exit=", "rc=", "exit 0", "exit 1"],
+}
+
+
+def _line_count(line: str) -> int | None:
+    """The count a line gives, else None. A note on a count above 0 is free text without doubt in it; a count of 0 takes
+    a `none` kind of note, or any such text after `this turn`."""
+    m = WORKERS_SPAWNED_RE.match(line.strip())
+    if not m:
+        return None
+    count, note = int(m["count"]), m["note"]
+    if note is None:
+        return count
+    note = " ".join(note.split()).lower()
+    if not note or _UNSURE_RE.search(note):
+        return None
+    if count:
+        return None if note in _NO_WORKER_NOTES else count
+    return count if m["turn"] or note in _NO_WORKER_NOTES else None
+
+
+_FENCE = r"\s*(`{3,}|~{3,})(.*)$"
+_FENCE_OPEN = r"\s*(?:(?:[-*+]|\d{1,9}[.)])\s+)?(`{3,}|~{3,})(.*)$"  # a fence may open inside a list item
+
+
+def _closes(line: str, fence: str) -> bool:
+    mark = re.match(_FENCE, line)
+    return bool(mark and mark[1].startswith(fence) and not mark[2].strip())
+
+
+def _unfenced_lines(text: str, fenced: list | None = None):
+    """The lines of `text` outside fenced code blocks: a line inside one quotes the report format. A fence that never
+    closes hides nothing, and one fence around the whole report is only its wrapping. `fenced` collects the lines
+    of each closed block as a list, claims and diff blocks excepted."""
+    lines = text.strip().splitlines()
+    whole = re.match(_FENCE_OPEN, lines[0]) if len(lines) > 1 else None
+    if whole and _closes(lines[-1], whole[1]) and not any(_closes(line, whole[1]) for line in lines[1:-1]):
+        lines = lines[1:-1]
+    fence, held = "", []
+    for line in lines:
+        if fence:
+            held.append(line)
+            if _closes(line, fence):
+                tag = re.match(_FENCE_OPEN, held[0])[2].split()[:1]
+                if fenced is not None and held[0].rstrip() != "```claims" and tag not in (["diff"], ["patch"]):
+                    fenced.append(held[1:-1])
+                fence, held = "", []
+            continue
+        mark = re.match(_FENCE_OPEN, line)
+        if mark and not (mark[1][0] == "`" and "`" in mark[2]):
+            fence, held = mark[1], [line]
+        else:
+            yield line
+    yield from held
+
+
+def _workers_count(text: str) -> int | None:
+    """The count of the last readable WORKERS SPAWNED line, else None; quoted `>` lines are not asked. Only a count of 0
+    may stand before a higher one. A count of 0 also needs every other number after the words to be 0: on lines that are not readable and in a fenced block that holds
+    the report's required parts. When no line outside fences names a count, the one line of the one fenced block that
+    names it counts, if that block is such a report."""
+    def numbers(line):
+        # a line names the count only when a number follows the words; other mentions are prose
+        return re.findall(r"workers spawned[\s*_`]*(?:[:=][\s*_`]*)?(\d+)", line, re.IGNORECASE)
+
+    def naming(lines):
+        return [line for line in lines if numbers(line)]
+
+    fenced: list = []
+    outside = list(_unfenced_lines(text, fenced))
+    reports = [block for block in fenced
+               if all(any(word in "\n".join(block).lower() for word in words) for words in _REPORT_PARTS.values())]
+    found, others = naming(outside), []
+    if found:
+        lines = [line for line in found if not line.lstrip().startswith(">")]
+        others = [line for block in reports for line in naming(block)]
+    else:
+        # a line that opens as the count line but holds no number stands outside all the same; headings and table
+        # rows do not count as such a line
+        if any(re.match(r"""[^\w>#|"'“”‘’]*(?:\[(?:verified|inferred|assumed)\]\s*)?workers spawned[*_`]*\s*[:=]""",
+                        line.strip(), re.IGNORECASE) for line in outside):
+            return None
+        blocks = [block for block in fenced if naming(block)]
+        if len(blocks) != 1 or len(naming(blocks[0])) != 1 or blocks[0] not in reports:
+            return None
+        lines = naming(blocks[0])
+    # lines written as the count line, with one number; the last readable one gives the count
+    shaped = [(line, int(m["count"])) for line in lines
+              if (m := WORKERS_SPAWNED_RE.match(line.strip())) and len(set(numbers(line))) == 1]
+    good = [(at, value) for at, (line, value) in enumerate(shaped) if _line_count(line) is not None]
+    if not good:
+        return None
+    last, count = good[-1]
+    if any(value not in (0, count) for _, value in good) or (count and any(not v for _, v in shaped[last + 1:])):
+        return None
+    # only a false 0 does harm; digits are stripped as text because int() refuses a very long run of them
+    if count == 0 and any(digits.lstrip("0") for line in lines + others for digits in numbers(line)):
+        return None
+    return count
 
 
 def parse_workers_spawned(text: str) -> int | None:
-    """Return n from the last `WORKERS SPAWNED: <integer>` report line (D48), else None."""
-    hits = WORKERS_SPAWNED_RE.findall(strip_claims_fences(text or ""))
-    return int(hits[-1]) if hits else None
+    """Return n from the one `WORKERS SPAWNED: <integer>` report line (D48), else None."""
+    return _workers_count(strip_claims_fences(text or ""))
 
 
 def parse_fan_out(prompt: str, scripts: Path = SCRIPTS) -> dict | None:
@@ -1590,6 +1772,7 @@ def _last_line(text: str) -> str:
 _CLAUDE_QUOTA = r"hit your (?:session |usage )?limit|usage limit reached|rate limit exceeded|quota exceeded"
 CLAUDE_QUOTA_RE = re.compile(_CLAUDE_QUOTA, re.I)
 QUOTA_RE = re.compile(_CLAUDE_QUOTA + "|" + QUOTA_PATTERN, re.I)
+LIMIT_RE = re.compile(_CLAUDE_QUOTA + "|" + LIMIT_PATTERN, re.IGNORECASE)  # D116: the same without "model is at capacity"
 
 
 BLOCKED_RE = re.compile(r"Couldn't connect|ERR_PROXY_TUNNEL|API Error: Connection|ECONNREFUSED|ENOTFOUND", re.I)
@@ -1603,10 +1786,10 @@ def _outcome(spec: dict, report: str, vrc: int, rc: int, fan_reason: str | None,
              gated: bool = False, quota: bool = False, snap: str = "", blocked: bool = False, is_error: bool = False,
              timed_out: bool = False, no_report: bool = False, stopped: bool = False,
              broker_skipped: bool = False, scope_unreadable: bool = False,
-             no_changes: bool = False) -> tuple[str, str | None]:
+             no_changes: bool = False, pipe_left_open: bool = False) -> tuple[str, str | None]:
     """Return (outcome, reason), first match wins (spec 042, data-model.md "Run outcome"): launch-level reds (quota
     pause, blocked, timeout, rc-nonzero, fan-out, no report, snapshot tampered or error); a failed gate; a declared stop; a
-    change outside the scope (unverified); a skipped snapshot; an unreadable allowed path (scope-unreadable); a broker child; no gates; a gate that could not start, gates without a sandbox or consent, a settings file changed during them (unverified); a report fault with no gate evidence;
+    change outside the scope (unverified); a process that still holds an output pipe; a skipped snapshot; an unreadable allowed path (scope-unreadable); a broker child; no gates; a gate that could not start, gates without a sandbox or consent, a settings file changed during them (unverified); a report fault with no gate evidence;
     green only when gates ran and passed. The caller scopes quota and blocked to the text it may trust (see _finish)."""
     if quota:
         return "red", "quota-paused"
@@ -1633,6 +1816,8 @@ def _outcome(spec: dict, report: str, vrc: int, rc: int, fan_reason: str | None,
         return "unverified", "delegate-stopped"
     if snap.startswith("CHANGED:") or vrc != 0:  # 042: a change outside the scope is not checked work, never red
         return "unverified", "scope-foreign-change"
+    if pipe_left_open:  # it can write after the check: never green
+        return "unverified", "output-pipe-left-open"
     if snap == SNAPSHOT_SKIPPED:  # never a pass: no write check ran
         return "unverified", "snapshot-skipped"
     if scope_unreadable:  # 042 G6: an allowed path could not be read, so the scope check is incomplete; never green
@@ -1674,7 +1859,7 @@ def gate_has_run(spec: dict) -> bool:
 def _stderr_detail(stderr: str | None) -> str:
     """First non-empty stderr line, screened, at most 200 bytes, whitespace replaced by `_` (one status-line token)."""
     for line in (stderr or "").splitlines():
-        if line.strip():
+        if line.strip() and line not in STDERR_NOTES:  # notes of the runner are not the child's own words
             return re.sub(r"\s+", "_", screen_text(line.strip(), 200).strip())
     return ""
 
@@ -1898,11 +2083,11 @@ def _finish(spec: dict, run_dir: Path, out_path: Path, result: dict, home_repo: 
         text = stderr[-4000:] if failed else ""
         cls = free_launch.classify_rc(result["rc"], stdout, stderr, spec.get("model")) if failed else cls
         quota = cls.reason == "quota-paused" or bool(QUOTA_RE.search(text))
-    elif failed or parse_workers_spawned(stdout) is None:
-        quota = bool(QUOTA_RE.search(text))
+    elif failed or parse_workers_spawned(stdout) is None:  # D116: a finished reply is no capacity pause, report or not
+        quota = bool((LIMIT_RE if not failed and stdout.strip() else QUOTA_RE).search(text))
     else:  # clean turn with a report: only an anchored stderr line counts, not an incidental 429 or "rate limit"
         quota = any(("hit a usage or rate limit" in ln or CLAUDE_QUOTA_RE.search(ln)
-                     or (ln.startswith("ERROR:") and QUOTA_RE.search(ln))) for ln in stderr[-4000:].splitlines())
+                     or (ln.startswith("ERROR:") and LIMIT_RE.search(ln))) for ln in stderr[-4000:].splitlines())
     blocked = bool(BLOCKED_RE.search(text)) or cls.reason == "blocked"
     timed_out = result["rc"] == 124 and TIMEOUT_MARK in stderr
     # A free reply is not a delegate report: the format check never decides it. Gates green, no gates unverified (FR-008).
@@ -1916,10 +2101,12 @@ def _finish(spec: dict, run_dir: Path, out_path: Path, result: dict, home_repo: 
             _write_json(run_dir / "claims.json", spec["claims"])
     no_changes = (not free and spec.get("task_access") != "read" and bool((spec.get("gates") or {}).get("allow"))
                   and _snapshot_aware(spec) and not evidence.get("in_scope") and not evidence.get("unbaselined"))
+    if live_events.PIPE_LEFT_OPEN.is_set():  # kept for every later turn: that process may still run
+        spec["output_pipe_left_open"] = True
     outcome, reason = _outcome(spec, "COMPLIANT" if free and report != "none" else report, vrc, result["rc"], fan_reason,
                                gate_reason, gated, quota, snap, blocked, is_error, timed_out,
                                no_report=_report_empty(out_path), stopped=bool(claims.pop("stopped", False)),
-                               broker_skipped=skipped,
+                               broker_skipped=skipped, pipe_left_open=bool(spec.get("output_pipe_left_open")),
                                scope_unreadable=bool(spec["scope"].get("unreadable")), no_changes=no_changes)
     if free and cls.reason in FREE_WRAPPER_REASONS:  # spec 037 R6: the wrapper's own refusal names the reason
         outcome, reason = "red", cls.reason
@@ -2201,6 +2388,7 @@ def run(args) -> int:
         slots = json.loads(slots_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         print(f"dispatch: cannot read slots: {exc}", file=sys.stderr)
+        _emit_refusal("slots-unreadable", f"{slots_path}: {exc}")
         return EXIT_USAGE
     # #264: slot EFFORT drives the real setting. --effort and a slot level that differ are refused, never guessed.
     from_slot = slot_effort(slots) if kind != "free" else None  # free models take no effort setting
@@ -2216,6 +2404,7 @@ def run(args) -> int:
         return EXIT_USAGE
     if not isinstance(slots, dict):
         print(f"dispatch: slots must be a JSON object, got {type(slots).__name__}: {slots_path}", file=sys.stderr)
+        _emit_refusal("slots-unreadable", f"{slots_path}: {type(slots).__name__}")
         return EXIT_USAGE
     hit = credential_hit(slots, args.cwd or os.getcwd())  # 025 (#105): the broker's request text screen, before anything is written
     if hit:
@@ -2245,6 +2434,7 @@ def run(args) -> int:
     print(f"agents-inc dispatch: run {run_id} dir {run_dir}", file=sys.stderr)  # 027 FR-007
     global _LIVE_SINK
     sink = _LIVE_SINK = EventSink(run_dir, safe_writes=_BROKER_SAFE_WRITES)
+    live_events.PIPE_LEFT_OPEN.clear()
     sink.emit("agents-inc", {"type": "run.start", "run_id": run_id, "model": model, "kind": kind})
     code, outcome = EXIT_RED, "red"
     saved_handlers = _install_cancel_handlers()
@@ -2359,8 +2549,36 @@ def _record_child(spec: dict, run_dir: Path, pid: int, turn: int | None = None) 
 CANCEL_KILL_WAIT_S = 2.0  # `--cancel`: seconds to confirm the group is gone after SIGKILL
 
 
+def _zombie_group(pgid: int, proc: Path = Path("/proc")) -> frozenset:
+    """The pids of the group's members when /proc shows each of them as a zombie. Empty when one is alive, when none is
+    found, and when /proc cannot answer: not Linux, a /proc of another PID namespace, hidden or unreadable processes."""
+    try:
+        if os.readlink(proc / "self") != str(os.getpid()):
+            return frozenset()
+        options = [ln.split()[3].split(",") for ln in (proc / "self/mounts").read_text(encoding="utf-8", errors="replace").splitlines()
+                   if ln.split()[1:2] == [str(proc)]]
+        if not options or any(o.startswith("hidepid=") and o not in ("hidepid=0", "hidepid=off") for o in options[-1]):
+            return frozenset()
+        zombies = set()
+        for pid in (name for name in os.listdir(proc) if name.isdigit()):
+            try:
+                fields = (proc / pid / "stat").read_text(encoding="utf-8", errors="replace").rsplit(")", 1)[1].split()
+            except (FileNotFoundError, ProcessLookupError):
+                continue  # it ended and was reaped since the listing
+            if int(fields[2]) != pgid:
+                continue
+            if fields[0] != "Z" or int(fields[17]) > 1:  # state Z with more threads: only the main thread has ended
+                return frozenset()
+            zombies.add(int(pid))
+        return frozenset(zombies)
+    except (OSError, ValueError, IndexError):
+        return frozenset()
+
+
 def _group_gone(pgid: int, wait_s: float = 0.0) -> bool:
-    """True when no process of the group exists, seen within wait_s. EPERM means the group exists."""
+    """True when no process of the group runs any more, seen within wait_s. EPERM means the group exists. killpg also
+    succeeds for a group of zombies, and a PID 1 that reaps late or never (a container without an init process) keeps
+    them: such a group is gone too. Two equal scans are asked for, because a member can fork and end during one scan."""
     deadline = time.monotonic() + wait_s
     while True:
         try:
@@ -2369,6 +2587,9 @@ def _group_gone(pgid: int, wait_s: float = 0.0) -> bool:
             return True
         except PermissionError:
             pass
+        zombies = _zombie_group(pgid)
+        if zombies and zombies == _zombie_group(pgid):
+            return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.05)
@@ -2949,6 +3170,7 @@ def _resume_turn(args, holder: dict) -> int:
             return EXIT_USAGE
     try:
         holder["refusal"] = "refused-resume"
+        live_events.PIPE_LEFT_OPEN.clear()
         live_events.CHILD_START = lambda pid: _record_child(spec, run_dir, pid, n)
         result = launch(kind, spec["model"], spec["effort"], Path(spec["cwd"]), args.message, run_dir,
                         spec.get("permission_mode", DEFAULT_PERMISSION_MODE), resume=spec["session_id"],
