@@ -3,12 +3,14 @@ import contextlib
 import io
 import json
 import os
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from agents_inc.install import antigravity, cli, native
+from agents_inc.install import antigravity, cli, native, no_verdict
 from agents_inc.install.paths import InstallPaths
 
 QUOTA = json.dumps({"status": "SUCCESS", "command": {"data": {"groups": [{"name": "Gemini Models", "buckets": [
@@ -16,8 +18,8 @@ QUOTA = json.dumps({"status": "SUCCESS", "command": {"data": {"groups": [{"name"
 REPLY = '{"say": "", "tools": [{"name": "Read", "input": {"file_path": "a.txt"}}]}'
 
 
-def stream(model, *steps):
-    events = [{"event": "init", "init": {"model": model}},
+def stream(model, *steps, mode="strict", tools=("run_command", "view_file")):
+    events = [{"event": "init", "init": {"model": model, "permission_mode": mode, "tools": list(tools)}},
               *({"event": "step_update", "step_update": s} for s in steps),
               {"event": "result", "result": {"conversation_id": "c", "status": "SUCCESS", "response": REPLY,
                                              "usage": {"input_tokens": 30, "cache_read_tokens": 10, "output_tokens": 7}}}]
@@ -25,14 +27,18 @@ def stream(model, *steps):
 
 
 class Agy:
-    def __init__(self, *steps):
-        self.steps, self.calls = steps, []
+    def __init__(self, *steps, rc=0, stderr="", **init):
+        self.steps, self.calls, self.rc, self.stderr, self.init, self.seen = steps, [], rc, stderr, init, 0
 
-    def __call__(self, argv, cwd, env, timeout, payload=b""):
+    def __call__(self, argv, cwd, env, timeout, payload=b"", on_line=None):
         self.calls.append((argv, payload))
         if argv[1] == "login": return 0, "Signed in as a@b.c (Google OAuth).\n", ""
         if argv[1] == "usage": return 0, QUOTA, ""
-        return 0, stream(argv[argv.index("--model") + 1], *self.steps), ""
+        out = stream(argv[argv.index("--model") + 1], *self.steps, **self.init)
+        for line in out.splitlines():
+            self.seen += 1
+            if on_line: on_line(line)
+        return self.rc, out, self.stderr
 
 
 @unittest.skipIf(os.name == "nt", "fake-home setup is POSIX-only")
@@ -95,9 +101,12 @@ class AntigravityGuest(unittest.TestCase):
         argv, payload = agy.calls[-1]
         self.assertEqual(argv[argv.index("--model") + 1], "gemini-4-neon-medium")
         self.assertIn("--sandbox", argv)
-        self.assertEqual(argv[argv.index("--mode") + 1], "plan")
+        self.assertNotIn("--mode", argv)
+        self.assertIn("--no-server", argv)
         self.assertNotIn("--dangerously-skip-permissions", argv)
-        permissions = json.loads(argv[argv.index("--settings") + 1])["permissions"]
+        settings = json.loads(argv[argv.index("--settings") + 1])
+        self.assertEqual(settings["toolPermission"], "strict")
+        permissions = settings["permissions"]
         self.assertEqual(set(permissions), {"deny"})
         self.assertEqual(set(permissions["deny"]), {f"{a}(*)" for a in (
             "command", "read_file", "write_file", "read_url", "execute_url", "download_url", "mcp")})
@@ -107,12 +116,83 @@ class AntigravityGuest(unittest.TestCase):
         self.assertEqual(self.step(agy, effort="high")[0], 0)
         self.assertIn("gemini-4-neon-high", agy.calls[-1][0])
 
-    def test_reply_is_discarded_when_agy_used_its_own_tool(self):
+    def test_first_step_that_is_not_plain_text_stops_the_run(self):
         native.allow(self.paths, "antigravity", str(self.ws))
-        for used in ({"step_type": "tool", "tool_name": "run_command"}, {"step_type": "other", "subagent_info": {}}):
-            code, out, err = self.step(Agy(used))
-            self.assertEqual((code, out), (77, ""))
+        for used in ({"step_type": "tool", "tool_name": "run_command"}, {"step_type": "other"},
+                     {"step_type": "agent_response", "subagent_info": {}}, {}):
+            agy = Agy(used, {"step_type": "agent_response"})
+            code, out, err = self.step(agy)
+            self.assertEqual((code, out, agy.seen), (77, "", 2), used)
             self.assertIn("WB_NATIVE_OWN_TOOL", err)
+        ok = Agy({"step_type": "user_input"}, {"step_type": "agent_response"}, {"step_type": "checkpoint"})
+        self.assertEqual(self.step(ok)[:2], (0, REPLY))
+
+    def test_init_must_report_strict_mode_and_only_denied_tools(self):
+        native.allow(self.paths, "antigravity", str(self.ws))
+        for init in ({"mode": "request-review"}, {"tools": ("run_command", "search_web")},
+                     {"tools": ("invoke_subagent",)}):
+            agy = Agy(**init)
+            code, out, err = self.step(agy)
+            self.assertEqual((code, out, agy.seen), (78, "", 1), init)
+            self.assertIn("WB_NATIVE_AGY_SETUP", err)
+
+    def test_global_hooks_plugins_or_mcp_stop_offer_and_step(self):
+        native.allow(self.paths, "antigravity", str(self.ws))
+        base = self.paths.home / ".gemini"
+        (base / "config").mkdir(parents=True)
+        (base / "config" / "mcp_config.json").write_text("", encoding="utf-8")  # an empty file configures nothing
+        (base / "config" / "config.json").write_text(json.dumps({"plugins": {"a": {"enabled": False}}}), encoding="utf-8")
+        self.assertTrue(native.status_one(self.paths, "neon", str(self.ws))["offered"])
+        for name, text in (("config/hooks.json", '{"h": {}}'), ("antigravity-cli/hooks.json", "not json"),
+                           ("config/mcp_config.json", '{"mcpServers": {"s": {}}}'),
+                           ("config/plugins/p/plugin.json", "{}"), ("config/plugins.json", '{"entries": [{}]}'),
+                           ("config/config.json", '{"plugins": {"a": {"enabled": true}}}'),
+                           ("antigravity-cli/settings.json", '{"mcpServers": {"s": {}}}')):
+            path = base / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            old = path.read_text(encoding="utf-8") if path.exists() else None
+            path.write_text(text, encoding="utf-8")
+            agy = Agy()
+            code, _, err = self.step(agy)
+            self.assertEqual((code, agy.calls), (78, []), name)
+            self.assertIn("nothing was sent", err)
+            self.assertFalse(native.status_one(self.paths, "neon", str(self.ws))["offered"], name)
+            if old is None:
+                path.unlink()
+                if path.parent.name == "p": path.parent.rmdir()
+            else:
+                path.write_text(old, encoding="utf-8")
+
+    def test_exit_three_and_print_timeout_are_not_a_reply(self):
+        native.allow(self.paths, "antigravity", str(self.ws))
+        code, out, err = self.step(Agy(rc=3, stderr="AGY_ERROR: x"))
+        self.assertEqual((code, out), (3, ""))
+        self.assertIn("exit 3", err)
+        code, out, _ = self.step(Agy(stderr="[agy] print timeout after 5s with turn in progress; returning partial output"))
+        self.assertEqual((code, out), (124, ""))
+
+    def test_windows_is_not_offered_and_the_allow_command_is_quoted(self):
+        spaced = self.ws / "a b"; spaced.mkdir()
+        self.assertIn(f"--workspace '{os.path.realpath(spaced)}'",
+                      native.needs_authorization("neon", "antigravity", str(spaced))["allow"])
+        native.allow(self.paths, "antigravity", str(self.ws))
+        with mock.patch.object(antigravity, "unsupported_platform", return_value=True):
+            self.assertFalse(native.status_one(self.paths, "neon", str(self.ws))["offered"])
+            agy = Agy()
+            self.assertEqual((self.step(agy)[0], agy.calls), (78, []))
+
+    def test_execute_kills_the_child_on_the_first_rejected_line(self):
+        def reject(line): raise antigravity.DelegateError("stop", 77)
+        script = "import time; print('x', flush=True); time.sleep(30)"
+        start = time.monotonic()
+        with self.assertRaises(antigravity.DelegateError):
+            antigravity.execute([sys.executable, "-c", script], ".", dict(os.environ), 20, on_line=reject)
+        self.assertLess(time.monotonic() - start, 10)
+
+    def test_bash_refusal_breaker_covers_the_new_types(self):
+        for nick in native.ANTIGRAVITY_NICKS:
+            no_verdict.record(self.paths, nick, "Bash", f"s-{nick}")
+            self.assertEqual(no_verdict.gate(self.paths, nick, True, f"s-{nick}")["to"], "sonnet")
 
     def test_over_size_prompt_and_unknown_effort_start_nothing(self):
         native.allow(self.paths, "antigravity", str(self.ws))

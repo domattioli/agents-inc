@@ -98,7 +98,7 @@ test('no-verdict text names the tool, has no retry-later advice and maps the Cod
   const text = noVerdict([{ role: 'assistant' as const, content: [{ type: 'tool_use', id: 'call', name: 'Write', input: {} }] }, noVerdictTurn()]) ?? ''
   expect(text).toContain("agent's Write call")
   expect(text).toContain(NO_VERDICT)
-  expect(text).toContain('terra to sonnet, sol and astra to opus, luna to haiku')
+  expect(text).toContain('terra, carbon, neon and hydrogen to sonnet, sol and astra to opus, luna to haiku')
   expect(text.toLowerCase()).not.toContain('retry later')
 })
 

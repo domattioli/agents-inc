@@ -7,9 +7,11 @@ agent types (below), and a source adapter for one-off text review.
 
 `carbon`, `neon` and `hydrogen` are native types `agents-inc:<nick>`. They have
 the same tools as the Codex types: the Claude Code host runs each tool the reply
-names, under its own permission checks. `agy` runs no tool itself; a reply in
-which it did is discarded. A type is offered when `agy` is installed, its switch
-is on and the workspace holds an allow record that only the operator grants:
+names, under its own permission checks. `agy` is configured to run no tool
+itself, and a step is stopped if its stream reports another permission mode, an
+uncovered active tool or a tool step. A type is offered when `agy` is installed, its switch
+is on, the workspace holds an allow record that only the operator grants, the
+host is not Windows and `agy` has no global hooks, plugins or MCP servers:
 
 ```bash
 agents-inc native allow antigravity --workspace /absolute/workspace
@@ -17,6 +19,9 @@ agents-inc native allow antigravity --workspace /absolute/workspace
 
 Effort is medium unless the host sets one. Each step sends the whole
 conversation, without host session notes, up to 128,000 bytes. No probe runs.
+`agy` also sends its global rule files under `~/.gemini` and keeps transcripts.
+No failed or unparsable step is sent again automatically. Not verified live: a
+default `agy` agent that lists tools the deny rules do not cover is refused.
 The rest of this file is the one-off adapter.
 
 ## One-off adapter

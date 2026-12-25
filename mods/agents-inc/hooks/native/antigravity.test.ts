@@ -45,6 +45,19 @@ test('a discarded reply that used agy\'s own tool is a failure that runs nothing
   const out = neon.classify(77, 'agents-inc native step: WB_NATIVE_OWN_TOOL', 'why', 60)
   expect(out?.failed).toBe(true)
   expect(out?.fail).toContain('WB_NATIVE_OWN_TOOL')
+  expect(out?.retry).toBe(false)
+})
+
+test('no failed or unparsable run is sent again', async () => {
+  for (const reply of [{ out: 'not json' }, { out: 'I cannot run tools here.' }, { out: '', code: 3, err: 'agents-inc native step: exit 3' }]) {
+    const fake = { ...neon, argv: () => ['step'], cli: ['agents-inc', 'neon'] }
+    const h = harness(fake, { replies: [reply, { out: CALL }], toolList: TOOLS })
+    await registerAgent(h.$ as never, fake, { cwd: '/w' })
+    await h.spawn('a1')
+    const { result } = await h.step('a1')
+    expect(h.runs.length).toBe(1)
+    expect(result.toolUses).toEqual([])
+  }
 })
 
 test('needs-authorization names the antigravity allow command and no write directories', () => {
@@ -52,4 +65,6 @@ test('needs-authorization names the antigravity allow command and no write direc
   const out = neon.classify(3, err, 'why', 60)
   expect(out?.fail).toContain('agents-inc native allow antigravity --workspace /w')
   expect(out?.fail).not.toContain('write-dir')
+  const spaced = neon.classify(3, `agents-inc native step: WB_NATIVE_NEEDS_AUTHORIZATION: ${JSON.stringify({ workspace: '/w d' })}`, 'why', 60)
+  expect(spaced?.fail).toContain("--workspace '/w d'")
 })

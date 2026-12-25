@@ -17,8 +17,11 @@ from .. import native_names
 from .paths import InstallPaths
 
 FILE = "no-verdict.jsonl"
-REROUTE = {"terra": "sonnet", "sol": "opus", "astra": "opus", "luna": "haiku"}
-MAPPING = "terra to sonnet, sol and astra to opus, luna to haiku"
+REROUTE = {"terra": "sonnet", "sol": "opus", "astra": "opus", "luna": "haiku",
+           **dict.fromkeys(native_names.ANTIGRAVITY_NICKS, "sonnet")}
+MAPPING = "terra, carbon, neon and hydrogen to sonnet, sol and astra to opus, luna to haiku"
+# The guest types whose Bash refusals are counted: the Codex rungs and the Antigravity types.
+GATED = (*native_names.CODEX_NICKS, *native_names.ANTIGRAVITY_NICKS)
 
 
 def path(paths: InstallPaths) -> Path:
@@ -51,7 +54,7 @@ def refused_rungs(paths: InstallPaths, session: str | None) -> list[str]:
     if not session: return []
     seen: list[str] = []
     for row in _rows(paths):
-        if (row["session"] == session and row.get("tool") == "Bash" and row["rung"] in native_names.CODEX_NICKS
+        if (row["session"] == session and row.get("tool") == "Bash" and row["rung"] in GATED
                 and row["rung"] not in seen): seen.append(row["rung"])
     return seen
 
@@ -64,7 +67,7 @@ def status_line(paths: InstallPaths, session: str | None = None) -> str:
 
 def gate(paths: InstallPaths, rung: str, bash: bool, session: str | None = None) -> dict:
     """Decision for one dispatch. allow: a non-Codex rung, a dispatch that does not declare it needs Bash, or no Bash refusal in this session. reroute: the Claude rung to use."""
-    if rung not in native_names.CODEX_NICKS or rung not in refused_rungs(paths, session) or not bash:
+    if rung not in GATED or rung not in refused_rungs(paths, session) or not bash:
         return {"action": "allow", "rung": rung, "text": ""}
     claude = REROUTE[rung]
     text = (f"Auto mode refused Bash from {rung} in this session; use {claude} for work that needs Bash ({MAPPING}). "

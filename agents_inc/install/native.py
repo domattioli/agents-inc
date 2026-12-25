@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
@@ -35,7 +36,9 @@ ANTIGRAVITY = "antigravity"
 ANTIGRAVITY_NICKS = native_names.ANTIGRAVITY_NICKS
 ANTIGRAVITY_EFFORT = "medium"
 ANTIGRAVITY_SENDS = ("the conversation on every step (the task, the system prompt, the tool catalog and every tool result, "
-                     "including the contents of files the agent reads), with host session notes left out, to Google")
+                     "including the contents of files the agent reads), with host session notes left out, to Google; agy also sends "
+                     "the global rule files it finds (~/.gemini/AGENTS.md, ~/.gemini/GEMINI.md, ~/.gemini/config/rules) "
+                     "and keeps transcripts of each step on this computer")
 GRANT_PROVIDERS = (*FREE_PROVIDERS, ANTIGRAVITY)
 
 
@@ -392,7 +395,8 @@ def needs_authorization(nick: str, provider: str, cwd: str, scope: str | None = 
             "write_dirs": [os.path.join(ws, ".scratch")],
             "allow": f"agents-inc native allow {provider} --workspace {ws}"}
     if provider == ANTIGRAVITY:
-        result.update(sends=ANTIGRAVITY_SENDS, write_dirs=[])
+        result.update(sends=ANTIGRAVITY_SENDS, write_dirs=[],
+                      allow=f"agents-inc native allow {provider} --workspace {shlex.quote(ws)}")
     if scope == "none": result["machine_default"] = "none"
     if scope == "workspace-deny": result["denied"] = True
     if scope == DAMAGED:
@@ -479,15 +483,18 @@ def antigravity_status(paths: InstallPaths, nick: str, cwd: str = ".") -> dict:
     process and no provider request; the sign-in and quota are checked at each step."""
     entry = model(nick)
     switch, installed = read_switch(paths, nick), shutil.which("agy") is not None
+    windows, found = antigravity.unsupported_platform(), antigravity.configured_extensions(paths.home)
     record, source = effective_authorization(paths, ANTIGRAVITY, cwd)
     if switch == "off": reason = f"switched off (agents-inc native on {nick})"
+    elif windows: reason = "not offered on Windows"
     elif not installed: reason = "Antigravity agy is not installed"
+    elif found: reason = f"agy has {found}"
     elif source == DAMAGED: reason = damaged_text(paths)
     elif source == "workspace-deny": reason = "denied for this workspace"
-    elif record is None: reason = f"needs workspace allow: operator runs `agents-inc native allow {ANTIGRAVITY} --workspace {_canon(cwd)}`"
+    elif record is None: reason = f"needs workspace allow: operator runs `agents-inc native allow {ANTIGRAVITY} --workspace {shlex.quote(_canon(cwd))}`"
     else: reason = "ready (workspace record)"
     return {"nickname": nick, "provider": ANTIGRAVITY, "slug": entry["slug"], "kind": "stateless",
-            "offered": switch == "on" and installed and record is not None, "reason": reason, "switch": switch,
+            "offered": switch == "on" and not windows and installed and not found and record is not None, "reason": reason, "switch": switch,
             "needs_allow": record is None, "authorized": record is not None, "auth_source": source, "tools": True,
             "max_input_chars": entry["max_input_chars"]}
 
