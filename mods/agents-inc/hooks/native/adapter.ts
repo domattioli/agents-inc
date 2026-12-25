@@ -14,9 +14,13 @@ export type Reply = { say: string; tools: { name: string; input: unknown }[] }
 export type Outcome = { reply: Reply | string | null; failed: boolean; fail?: string; retry?: boolean; asked?: boolean }
 
 export interface Adapter {
-  provider: 'codex' | 'gemini' | 'mistral' | 'openrouter'
+  provider: 'codex' | 'antigravity' | 'gemini' | 'mistral' | 'openrouter'
   kind: AdapterKind // 'thread': the provider keeps the thread and reports running usage totals; 'stateless': neither
   auth: AdapterAuth
+  // A stateless adapter that is offered the whole tool catalog, as a thread guest is; absent: the core tools only.
+  fullCatalog?: boolean
+  // A failed, timed-out or unparsable run ends the step: the loop never sends the conversation again by itself.
+  noResend?: boolean
   nickname: string // the type is `agents-inc:<nickname>`; also the prefix of every failure text
   cli: readonly string[] // argv prefix of the status|begin|end verbs, e.g. ['agents-inc', 'luna']
   description(slug: string): string // the registered type's description

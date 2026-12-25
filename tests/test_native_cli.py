@@ -65,7 +65,7 @@ class NativeCli(unittest.TestCase):
         self.assertEqual(json.loads(out), json.loads(ref))
 
     def test_each_nickname_maps_to_one_free_model_and_one_provider(self):
-        roster = {n: m for n, m in native.NATIVE_MODELS.items() if n not in native.CODEX_NICKS}
+        roster = {n: m for n, m in native.NATIVE_MODELS.items() if n not in (*native.CODEX_NICKS, *native.ANTIGRAVITY_NICKS)}
         self.assertIn("gemini-flash", roster)
         self.assertEqual(roster["gemini-flash"]["provider"], "gemini")
         for nick, m in roster.items():

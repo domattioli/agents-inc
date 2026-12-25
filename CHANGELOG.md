@@ -29,6 +29,7 @@ This release limits what a gate can see and do, and repairs many faults in gover
 
 ### Added
 
+- Guest agent types `agents-inc:carbon`, `agents-inc:neon` and `agents-inc:hydrogen` (Gemini through the Antigravity CLI), with the same host-run tools as the Codex types. They are offered only when `agy` is installed and the operator ran `agents-inc native allow antigravity --workspace <path>`; `agy` is configured to use no tool of its own, and a step is stopped if its stream shows otherwise, which may refuse every step on a default `agy` setup. They are not offered on Windows or when `agy` has global hooks, plugins or MCP servers. `agy` also sends its global rule files and keeps transcripts (D118, #197).
 - The mod registers `agents-inc:senior` (opus), `agents-inc:associate` (sonnet) and `agents-inc:junior` (haiku, read only) as native Claude agent types, so the agent list shows the rung (#197).
 - A dispatch run on the Board can be opened and stopped, and an open failed run shows the recorded reason (#192).
 - The tests of both mods run in CI (#288).

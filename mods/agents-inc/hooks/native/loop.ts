@@ -286,7 +286,7 @@ function resultText(content: unknown): string {
 // The caller's declaration that a dispatch needs Bash: a line `NEEDS_BASH: yes` in the brief (no declaration: no Bash needed).
 export const declaresBash = (brief: string): boolean => /^\s*NEEDS[_ ]BASH:\s*(yes|true)\b/im.test(brief)
 
-const CLAUDE_FOR = 'terra to sonnet, sol and astra to opus, luna to haiku'
+const CLAUDE_FOR = 'terra, carbon, neon and hydrogen to sonnet, sol and astra to opus, luna to haiku'
 
 // Auto mode cannot review a guest agent's Bash calls, so the host refuses them; the first refusal in the latest tool-result turn
 // ends the run: a retry gets the same refusal. A user message with no tool result resets.
@@ -1158,7 +1158,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     // Circuit breaker: after a Bash refusal in this session, a dispatch whose brief declares it needs Bash (a line
     // `NEEDS_BASH: yes`) is refused with the Claude rung to use; any other task runs. The brief is the carrier because it
     // is the one thing the caller writes and this hook already reads. One gate call per agent; a failed call lets the step run.
-    if (adapter.provider === 'codex' && !gated.has(id)) {
+    if ((adapter.provider === 'codex' || adapter.provider === 'antigravity') && !gated.has(id)) {
       gated.add(id)
       const bash = declaresBash(brief0)
       const g = await verbCli($, adapter, ['gate', '--model', S.agent, '--session', S.sessionId, ...(bash ? ['--bash'] : [])]).then(r => (r.code === 0 ? JSON.parse(r.out) as { action?: string; text?: string } : null), () => null)
@@ -1329,7 +1329,9 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       return { turnId: e.turnId, index: e.index, answer: text, toolUses: out.tools, stopReason, usage: null }
     }
     // A chat-only model gets an empty catalog; the hand-back tool stays, because it is how the turn ends.
-    const offeredTools = S.chatOnly ? [] : adapter.kind === 'stateless' ? guestTools(tools) : tools.filter(t => t.name !== 'ToolSearch')
+    // Thread guests and full-catalog guests (antigravity) get every tool but ToolSearch, rarely used ones by name.
+    const wide = adapter.kind === 'thread' || adapter.fullCatalog === true
+    const offeredTools = S.chatOnly ? [] : wide ? tools.filter(t => t.name !== 'ToolSearch') : guestTools(tools)
     const names = [...offeredTools.filter(t => t.name !== HANDBACK).map(t => t.name), ...(hand ? [HANDBACK] : [])]
     const allowed = new Set(names)
     const composed = await $.prompt.compose({ tools: names }).catch(() => ({ sections: [] }))
@@ -1345,7 +1347,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     S.agents.set(id, st)
     // Thread guests: full entries for the core tools, the tools the brief names and the tools already opened; names for the rest.
     const brief = taskText(messages)
-    const catalogText = () => catalog(offeredTools, types, hand, adapter.kind === 'thread' ? fullTools(offeredTools, brief, st.opened) : undefined)
+    const catalogText = () => catalog(offeredTools, types, hand, wide ? fullTools(offeredTools, brief, st.opened) : undefined)
     let freshOpened: Set<string> | null = null
     const commit = (r: { failed: boolean; reply: unknown }) => {
       if (!r.failed && r.reply !== null && freshOpened) st.opened = freshOpened
@@ -1354,7 +1356,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     const full = () => {
       // The entries this prompt carries are the entries this thread has seen.
       // Recorded as delivered only when the send completes (see `commit`).
-      if (adapter.kind === 'thread') freshOpened = fullTools(offeredTools, brief, st.opened)
+      if (wide) freshOpened = fullTools(offeredTools, brief, st.opened)
       return buildPrompt(adapter, S.slug, system, catalogText(), sentMessages, hand, S.chatOnly)
     }
     // A stateless adapter keeps no thread: every run gets the whole conversation, and a correction or push rides after
@@ -1388,7 +1390,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     // An entry counts as delivered only once the send worked; a failed start leaves the state unchanged.
     commit(run)
     if (!run.failed && run.reply !== null) for (const n of entries.names) st.opened.add(n)
-    if (run.failed && run.retry !== false) {
+    if (run.failed && run.retry !== false && !adapter.noResend) {
       // A thread that failed may be half-written: start another one with the whole conversation.
       restartAgent(st, S, id, 'failed-step')
       bumpedAt = chars
@@ -1401,13 +1403,15 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
     }
     // After a retry too: the fresh thread answered in prose once and the step ended "unparsable reply" with no
     // correction (macOS, 2026-11-11, rollout 01a1cb16-2b78).
-    if (!run.failed && typeof run.reply === 'string') {
+    if (!run.failed && typeof run.reply === 'string' && !adapter.noResend) {
       // The thread already holds the prompt: the correction alone is enough.
       prompt = more(CORRECTION(run.reply))
       chars += prompt.length
       run = yield* ask(prompt, threadPath(S, id, st.n), allowed)
     }
-    if (!run.failed && !S.chatOnly && skipsTools(run.reply, ranTool(messages, taskText(messages), names), taskText(messages), names)) {
+    // Under noResend an unparsed reply gets no push either: a push would send the conversation again.
+    const pushable = !(adapter.noResend && typeof run.reply === 'string')
+    if (pushable && !run.failed && !S.chatOnly && skipsTools(run.reply, ranTool(messages, taskText(messages), names), taskText(messages), names)) {
       // One push; a second reply without tools stands as luna's answer.
       prompt = more(adapter.pushes.refusal)
       chars += prompt.length
@@ -1426,19 +1430,19 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
         commit(fresh)
         if (!fresh.failed && fresh.reply !== null && typeof fresh.reply !== 'string' && (fresh.reply.tools.length > 0 || fresh.reply.say)) run = fresh
       }
-    } else if (!run.failed && !S.chatOnly && stopsEarly(run.reply)) {
+    } else if (pushable && !run.failed && !S.chatOnly && stopsEarly(run.reply)) {
       // One push to go on; a second early stop stands as luna's answer.
       prompt = more(adapter.pushes.unfinished)
       chars += prompt.length
       const again = yield* ask(prompt, threadPath(S, id, st.n), allowed)
       if (!again.failed && again.reply !== null && typeof again.reply !== 'string' && (again.reply.tools.length > 0 || again.reply.say)) run = again
-    } else if (!run.failed && !S.chatOnly && ungroundedValues(run.reply, messages, taskText(messages)).length > 0) {
+    } else if (pushable && !run.failed && !S.chatOnly && ungroundedValues(run.reply, messages, taskText(messages)).length > 0) {
       // One push naming the pairs (built here, since it needs the list); a second ungrounded report stands as the answer.
       prompt = more(ungroundedPush(ungroundedValues(run.reply, messages, taskText(messages))))
       chars += prompt.length
       const again = yield* ask(prompt, threadPath(S, id, st.n), allowed)
       if (!again.failed && again.reply !== null && typeof again.reply !== 'string' && (again.reply.tools.length > 0 || again.reply.say)) run = again
-    } else if (!run.failed && !S.chatOnly && admitsGap(run.reply, messages, taskText(messages))) {
+    } else if (pushable && !run.failed && !S.chatOnly && admitsGap(run.reply, messages, taskText(messages))) {
       // One push; a second admitting reply stands as the answer. The chain is else-if: at most one push per step.
       prompt = more(GAP_PUSH)
       chars += prompt.length
@@ -1482,7 +1486,7 @@ export function registerLoops(on: Parameters<Register>[0], adapters: readonly Ad
       let silent = false // the retry came back with no tool call but a reason: one more ask
       let silentSpent = false // that extra ask has its own budget of one per step
       let heldNames: string[] = []
-      while (!run.failed && !S.chatOnly && adapter.kind === 'thread' && run.reply !== null && typeof run.reply !== 'string') {
+      while (!run.failed && !S.chatOnly && wide && run.reply !== null && typeof run.reply !== 'string') {
         const seen = new Set<string>([...CORE_FULL, ...st.opened])
         const cold = [...new Set(run.reply.tools.map(t => t.name))].filter(n => n !== HANDBACK && offeredTools.some(t => t.name === n) && !seen.has(n))
         if (!silent && cold.length === 0) break

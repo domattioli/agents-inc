@@ -40,7 +40,7 @@ def _names_read(text: str) -> bool:
 def probe_one(paths: InstallPaths, nick: str, env: dict | None = None, now: float | None = None) -> dict:
     """Probe one model and store the result. Never raises for a provider failure: the record says why."""
     entry = native.model(nick)
-    if entry["provider"] == "codex": raise ValueError(f"{nick} is not a free guest agent model")
+    if entry["provider"] not in native.FREE_PROVIDERS: raise ValueError(f"{nick} is not a free guest agent model")
     rec = {"result": "unavailable", "at_epoch": now if now is not None else time.time(), "slug": entry["slug"], "reason": ""}
     key = native_http.read_key(paths.home, entry["provider"])
     if key is None:
@@ -70,7 +70,7 @@ def probe_one(paths: InstallPaths, nick: str, env: dict | None = None, now: floa
 
 def run(paths: InstallPaths, target: str | None, out=None, env: dict | None = None) -> int:
     out = out or sys.stdout
-    nicks = [n for n, m in native.NATIVE_MODELS.items() if m["provider"] != "codex"] if target in (None, "all") else [target]
+    nicks = [n for n, m in native.NATIVE_MODELS.items() if m["provider"] in native.FREE_PROVIDERS] if target in (None, "all") else [target]
     code = 0
     for nick in nicks:
         try:
