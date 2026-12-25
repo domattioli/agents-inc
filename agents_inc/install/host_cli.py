@@ -215,17 +215,23 @@ def cached(state: Path, now: float, path: str | None = None) -> dict:
     return out
 
 
+def is_older(installed, latest) -> bool:
+    """True only when both are dotted versions and `latest` is higher."""
+    if not (isinstance(installed, str) and isinstance(latest, str)):
+        return False
+    try:
+        return _vkey(latest) > _vkey(installed)
+    except ValueError:
+        return False
+
+
 def outdated_lines(records: dict, method=None, path: str | None = None) -> list[str]:
     method = method or (lambda name, pkg: install_method(name, pkg, path=path))
     lines = []
     for name, rec in records.items():
         if name not in CLIS: continue
         inst, latest = rec.get("installed"), rec.get("latest")
-        if not (isinstance(inst, str) and isinstance(latest, str)): continue
-        try:
-            if _vkey(latest) <= _vkey(inst): continue
-        except ValueError:
-            continue
+        if not is_older(inst, latest): continue
         pkg, brew = CLIS[name]
         lines.append(f"HOST_CLI_OUTDATED {name} {inst} < {latest}; update: {update_command(method(name, pkg), pkg, brew)}")
     return lines

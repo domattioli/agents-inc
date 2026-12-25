@@ -13,6 +13,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- `agents-inc repair` can update an outdated `codex` or `claude` CLI. It asks first and can remember the answer (`--cli-updates ask|auto|off`, D113).
 - `agents-inc example` shows one gate that catches a planted defect, without keys, a model call or a write to your home folder (#280).
 - `agents-inc statusline install|remove|set|show|list` sets up and changes the status line. A user file, `~/.config/agents-inc/statusline.json`, chooses the layout, the table sections, their titles and your own command sections.
 - A `session` status line layout with cache figures for the current session (`WARM`, `RISK`, `LAST`, `SESS`, `SAVE`, `WRIT`).
