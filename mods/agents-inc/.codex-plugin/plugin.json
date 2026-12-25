@@ -1,6 +1,6 @@
 {
   "name": "agents-inc",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "agents-inc native agent types and Board pane for Claude Code. This mod adds nothing to Codex.",
   "hooks": { "hooks": {} }
 }
