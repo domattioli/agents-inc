@@ -33,7 +33,7 @@ Version 0.11.0. The project is experimental and pre-MVP. The governed path (`WOR
 
 - **Now:** the Board pane is shipped (phases 1 to 3). Measure the token cost of delegation against doing the work in one session.
 - **Next:** Board phase 4, a Secretary that pulls Items out of chat turns the Chief of Staff left unmarked, once a Mistral free-tier check passes (D90).
-- **Later:** route work by data classification, so unpublished work reaches only approved providers ([#19](https://github.com/domattioli/agents-inc/issues/19)).
+- **Later:** route work by data classification, so unpublished work reaches only approved providers ([#19](https://github.com/domattioli/agents-inc/issues/19)). Gemini agent types wait until the model's search and other tools can be blocked ([#333](https://github.com/domattioli/agents-inc/issues/333)).
 
 <div align="right"><a href="#agents_inc"><sub>^ Back to top</sub></a></div>
 
